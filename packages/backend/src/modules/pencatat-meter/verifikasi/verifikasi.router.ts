@@ -32,6 +32,7 @@ import {
 } from "@cater/backend/domain/taksasi/taksasi.engine";
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
 import { evaluasiGuardBacaanMeter } from "@cater/backend/domain/cater/guard-bacaan.engine";
+import { isExplicitSameUsageOverrideForReversedStand } from "@cater/backend/domain/cater/reversed-meter-correction";
 import { aturanAnomaliService } from "@/server/services/cater/aturan-anomali.service";
 
 const READ_ROLES: AppRole[] = [
@@ -107,6 +108,8 @@ function maxRing(roles: readonly string[] | string[]): 1 | 2 | 3 | null {
   if (roles.includes("VERIFIKATOR_1")) return 1;
   return null;
 }
+
+const MAX_CONCURRENT_VERIFIKASI_MASSAL = 4;
 
 export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   .use(authPlugin)
@@ -789,32 +792,44 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         gagal: 0,
         masalah: [] as { nomorLangganan: string; pesan: string }[],
       };
-      for (const id of body.ids) {
-        try {
-          if (body.ring === 3)
-            await caterVerifikasiService.verifikasiV3(
-              { caterId: id },
-              user!.id,
-            );
-          else if (body.ring === 2)
-            await caterVerifikasiService.verifikasiV2(
-              { caterId: id, action: "APPROVE" },
-              user!.id,
-            );
-          else
-            await caterVerifikasiService.verifikasiV1(
-              { caterId: id, action: "APPROVE" },
-              user!.id,
-            );
-          result.berhasil++;
-        } catch (error) {
-          result.gagal++;
-          result.masalah.push({
-            nomorLangganan: id,
-            pesan: errorMessage(error),
-          });
-        }
-      }
+      let nextIndex = 0;
+      const workerCount = Math.min(
+        MAX_CONCURRENT_VERIFIKASI_MASSAL,
+        body.ids.length,
+      );
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const index = nextIndex++;
+            if (index >= body.ids.length) return;
+            const id = body.ids[index]!;
+            try {
+              if (body.ring === 3)
+                await caterVerifikasiService.verifikasiV3(
+                  { caterId: id },
+                  user!.id,
+                );
+              else if (body.ring === 2)
+                await caterVerifikasiService.verifikasiV2(
+                  { caterId: id, action: "APPROVE" },
+                  user!.id,
+                );
+              else
+                await caterVerifikasiService.verifikasiV1(
+                  { caterId: id, action: "APPROVE" },
+                  user!.id,
+                );
+              result.berhasil++;
+            } catch (error) {
+              result.gagal++;
+              result.masalah.push({
+                nomorLangganan: id,
+                pesan: errorMessage(error),
+              });
+            }
+          }
+        }),
+      );
       return { success: true, data: result };
     },
     {
@@ -1281,7 +1296,15 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             : String(stmaEfektifUntukSimpan);
 
       // Normalisasi pakaiM3Revisi: jika bukan MB/Rollover dan seluruh stand, kondisi, & pakai kembali persis ke nilai asli petugas -> NULL
+      const konfirmasiPemakaianMeterMundur =
+        isExplicitSameUsageOverrideForReversedStand({
+          standAwal: stml,
+          standAkhir: stma,
+          pemakaianAsli: pakaiAsli,
+          pemakaianRevisi: body.pemakaianRevisi,
+        });
       const kembaliKeAsliMurni =
+        !konfirmasiPemakaianMeterMundur &&
         !isKondisiMB &&
         !isKondisiMudaKembali &&
         stmlRevisi == null &&
@@ -1429,6 +1452,8 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             ? `[Koreksi Muda Kembali/Rollover ${digitRolloverFinal} Digit (${(10 ** (digitRolloverFinal ?? 4)).toLocaleString("id-ID")})] ST Awal=${stml} -> ST Akhir=${stma}, Pakai=${pakaiM3} m³.`
             : kembaliKeAsliMurni
               ? `[Reset ke Bacaan Asli] Dikembalikan ke data asli petugas (ST Akhir=${stmaAsli}, Pakai=${pakaiAsli} m³).`
+              : konfirmasiPemakaianMeterMundur
+                ? `[Konfirmasi Pemakaian Meter Mundur] Stand fisik=${stml} -> ${stma}, Pakai=${pakaiM3} m³ dikonfirmasi operator.`
               : stmaEfektifUntukSimpan !== stmaSblmNum
                 ? `[Koreksi Stand] ST Akhir: ${stmaSblmNum} → ${stmaEfektifUntukSimpan}, Pakai: ${pakaiSblmNum} → ${pakaiM3} m³.`
                 : pakaiM3 !== pakaiSblmNum

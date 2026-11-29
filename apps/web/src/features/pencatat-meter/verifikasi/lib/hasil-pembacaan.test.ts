@@ -141,6 +141,22 @@ describe("tentukanHasilPembacaan", () => {
     })
   })
 
+  it("uses explicit pemakaianRevisi instead of a negative delta on a reversed stand", () => {
+    expect(
+      tentukanHasilPembacaan({
+        standAwal: 57,
+        standAkhir: 0,
+        pemakaian: -57,
+        pemakaianRevisi: 10,
+        kondisi: "TIDAK_DIPAKAI",
+      }),
+    ).toEqual({
+      standAwal: 57,
+      standAkhir: 0,
+      pemakaian: 10,
+    })
+  })
+
   it("reverts immediately to standAkhir - standAwal when pemakaianRevisi is reset to null (e.g. 5 -> 10 -> 5)", () => {
     expect(
       tentukanHasilPembacaan({

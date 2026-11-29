@@ -7,6 +7,7 @@ export { ClosingSubNavBar } from './components/ClosingSubNavBar';
 export { ClosingWizardStepper } from './components/ClosingWizardStepper';
 export { ClosingPerbandinganSection } from './components/ClosingPerbandinganSection';
 export { ClosingStandAngkatSection } from './components/ClosingStandAngkatSection';
+export { UploadMasterPelangganView } from './components/UploadMasterPelangganView';
 
 export * from './types';
 export * from './lib/closing-format';

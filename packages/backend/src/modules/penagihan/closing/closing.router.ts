@@ -10,6 +10,7 @@ import {
   bukaBulanBaruBodySchema,
   postingDatameterBodySchema,
   verifikasiStandAngkatBodySchema,
+  uploadMasterPelangganBodySchema,
   inputPasangBaruBodySchema,
   inputPerubahanKategoriBodySchema,
   simpanBacaanPbpkBodySchema,
@@ -345,6 +346,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
           periode: body.periode,
           items: body.items,
           userId: user?.id ?? 'ADMIN_SYSTEM',
+          userName: user?.name,
         });
         return { ...result, data: result };
       } catch (err: any) {
@@ -381,7 +383,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
     async ({ body, userRoles, set }: any) => {
       try {
         verifyClosingPermission(userRoles);
-        const result = await closingService.validasiUploadMasterPelanggan(body.periode);
+        const result = await closingService.validasiUploadMasterPelanggan(
+          body.periode,
+          body.csvText,
+          body.konfirmasi === true
+        );
         return { success: true, ...result, data: result };
       } catch (err: any) {
         set.status = err.message?.startsWith('AKSES_DITOLAK:') ? 403 : 400;
@@ -389,7 +395,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       }
     },
     {
-      body: postingDatameterBodySchema,
+      body: uploadMasterPelangganBodySchema,
     }
   )
 

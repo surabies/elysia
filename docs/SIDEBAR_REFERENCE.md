@@ -80,19 +80,42 @@ Modul pelaporan komprehensif untuk keperluan audit, penagihan, dan manajerial.
 ---
 
 ## 7. Tool Tutup Bulan (Closing Period)
-Prosedur administratif akhir bulan untuk mengunci periode pembacaan dan membuka siklus penagihan baru.
-1. **PBPK:** Finalisasi data pasang baru dan perubahan kategori[cite: 10].
-2. **Stand Angkat:** Penguncian stand akhir meter[cite: 10].
-3. **Update Zonasi:** Pembaruan data struktur zonasi wilayah[cite: 10].
-4. **Posting Datameter:** Publikasi data meter final untuk sistem billing utama[cite: 10].
-5. **Create Closed DRD:** Pembuatan data DRD terkunci (closing)[cite: 10].
-6. **Create Perbandingan:** Pembuatan data pembandingan antar bulan[cite: 10].
-7. **Create Bulan Baru:** Inisialisasi periode pembacaan bulan berikutnya[cite: 10].
-8. **Upload Master Pelanggan:** Sinkronisasi database master pelanggan baru[cite: 10].
-9. **Sync Pelanggan Baru:** Sinkronisasi data pelanggan dari sistem pendaftaran[cite: 10].
-10. **Update Data Pelanggan:** Pembaruan massal data pelanggan[cite: 10].
-11. **Cek Selisih Pelanggan:** Audit rekonsiliasi jumlah pelanggan aktif[cite: 10].
-12. **Monitoring Ttp Bulan:** Pantauan status proses tutup bulan[cite: 10].
+Daftar berikut berasal dari referensi aplikasi lama Aurora. Nama menu dipertahankan sebagai jejak migrasi dan katalog pemetaan, tetapi **urutan legacy tidak boleh dijadikan urutan eksekusi mutlak pada sistem baru**.
+
+### Audit tahapan lama versus sistem baru
+
+Sistem baru menggunakan **4 gerbang operasional** untuk operator:
+
+1. **Cek Kesiapan Data:** DPM 100%, stand angkat selesai, rute dan tarif valid, serta rekonsiliasi pelanggan.
+2. **Sahkan Bacaan Meter:** anomali diselesaikan dan pembacaan sah menjadi dasar DRD.
+3. **Tinjau & Kunci DRD:** pratinjau tagihan, tetapkan jatuh tempo, terbitkan DRD resmi, kunci bacaan, dan kunci periode.
+4. **Buka Bulan Baru:** validasi dan konfirmasi PEL N+1, terbitkan DPM bulan baru, lalu lakukan carry-forward stand.
+
+Daftar legacy 12 tahap dipetakan ke gerbang tersebut sebagai berikut:
+
+| Legacy | Fungsi pada sistem baru | Gerbang |
+|---|---|---|
+| 1. PBPK | Mutasi/pelanggan baru dan perubahan kategori sebelum pembacaan atau pada persiapan periode | 1 |
+| 2. Stand Angkat | Persetujuan pergantian meter dan stand angkat/pasang | 1 |
+| 3. Update Zonasi | Validasi dan sinkronisasi rute/kelurahan pelanggan | 1 |
+| 4. Posting Datameter | Pengesahan massal bacaan menjadi status final billing | 2 |
+| 5. Create Closed DRD | Penerbitan rekening DRD, snapshot tagihan, dan kunci periode | 3 |
+| 6. Create Perbandingan | Analisis pembandingan DPM/DRD antarperiode; bukan prasyarat kunci periode | 3 |
+| 7. Create Bulan Baru | Inisialisasi DPM N+1 setelah periode sumber dikunci | 4 |
+| 8. Upload Master Pelanggan | Upload/pratinjau dan konfirmasi PEL N+1; hanya diperbolehkan setelah periode sumber terkunci | 4 |
+| 9. Sync Pelanggan Baru | Tidak boleh menambah DPM di luar PEL yang dikonfirmasi; sinkronisasi mengikuti roster PEL resmi | 4 |
+| 10. Update Data Pelanggan | Sequencing nomor urut rute dan pembaruan atribut operasional | 4 |
+| 11. Cek Selisih Pelanggan | Rekonsiliasi Master, DPM, bacaan, dan DRD | 1 / 3 |
+| 12. Monitoring Tutup Bulan | Konsol status, audit, dan rekomendasi tindakan | Semua gerbang |
+
+### Keputusan desain
+
+- Urutan legacy **tidak disalin mentah**. Urutan baru menekankan kondisi data dan transaksi atomik.
+- PEL **bukan sinkronisasi umum** dan tidak boleh mengubah periode sumber yang belum terkunci.
+- Konfirmasi PEL adalah otoritas roster untuk periode N+1; pelanggan nonaktif atau dicabut tidak boleh masuk DPM target.
+- Rekonsiliasi identitas Master–DPM–bacaan adalah guard wajib: selisih jumlah maupun NOLG yang hilang/asing memblokir penguncian, termasuk ketika jumlah total kebetulan sama.
+- Perbandingan dan monitoring tetap bersifat audit/pengawasan; hasilnya tidak menggantikan penguncian periode.
+- Nama 12 menu legacy dapat dipertahankan untuk kompatibilitas navigasi dan pelacakan pekerjaan, tetapi status eksekusi ditampilkan dalam model 4 gerbang.
 
 ---
 

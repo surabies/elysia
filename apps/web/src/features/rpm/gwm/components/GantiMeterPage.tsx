@@ -1,7 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { RefreshCw, Wrench, CheckCircle2, Clock, XCircle, Search, Gauge } from "lucide-react";
+import {
+  RefreshCw,
+  Wrench,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Search,
+  Gauge,
+  AlertTriangle,
+} from "lucide-react";
 import { toast } from "sonner";
 import { PERIODE_BERJALAN_AKTIF } from "@/config/periode";
 import { Button } from "@/components/ui/button";
@@ -28,7 +37,11 @@ type AlasanMutasi =
   | "UKURAN_BERUBAH"
   | "LAINNYA";
 
-type StatusMutasi = "PENDING" | "APPROVED" | "REJECTED";
+type StatusMutasi =
+  | "DATA_METER_BELUM_LENGKAP"
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED";
 
 interface MutasiMeter {
   id: string;
@@ -40,8 +53,8 @@ interface MutasiMeter {
   alasan: AlasanMutasi;
   keterangan: string | null;
   noMeterLama: string;
-  standAngkat: number;
-  noMeterBaru: string;
+  standAngkat: number | null;
+  noMeterBaru: string | null;
   merkBaru: string | null;
   ukuranBaru: string | null;
   standPasang: number;
@@ -457,6 +470,9 @@ export function GantiMeterPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Status</SelectItem>
+                <SelectItem value="DATA_METER_BELUM_LENGKAP">
+                  Data Meter Belum Lengkap
+                </SelectItem>
                 <SelectItem value="PENDING">Menunggu Verifikasi</SelectItem>
                 <SelectItem value="APPROVED">Telah Disetujui</SelectItem>
                 <SelectItem value="REJECTED">Ditolak</SelectItem>
@@ -526,11 +542,16 @@ export function GantiMeterPage() {
                       {row.statusVerifikasi === "APPROVED" && <CheckCircle2 className="size-3" />}
                       {row.statusVerifikasi === "REJECTED" && <XCircle className="size-3" />}
                       {row.statusVerifikasi === "PENDING" && <Clock className="size-3" />}
+                      {row.statusVerifikasi === "DATA_METER_BELUM_LENGKAP" && (
+                        <AlertTriangle className="size-3" />
+                      )}
                       {row.statusVerifikasi === "PENDING"
                         ? "Menunggu Verifikasi"
                         : row.statusVerifikasi === "APPROVED"
                         ? "Disetujui"
-                        : "Ditolak"}
+                        : row.statusVerifikasi === "REJECTED"
+                        ? "Ditolak"
+                        : "Data Meter Belum Lengkap"}
                     </span>
                   </div>
 
@@ -541,7 +562,12 @@ export function GantiMeterPage() {
                       <dd className="font-medium text-foreground mt-0.5">
                         No: <span className="font-mono font-semibold">{row.noMeterLama}</span>
                         <div className="text-label-11 text-muted-foreground">
-                          Stand Angkat: <strong className="text-foreground font-mono tabular-nums">{row.standAngkat.toLocaleString("id-ID")} m³</strong>
+                          Stand Angkat:{" "}
+                          <strong className="text-foreground font-mono tabular-nums">
+                            {row.standAngkat == null
+                              ? "Belum dicatat"
+                              : `${row.standAngkat.toLocaleString("id-ID")} m³`}
+                          </strong>
                         </div>
                       </dd>
                     </div>
@@ -549,7 +575,7 @@ export function GantiMeterPage() {
                     <div>
                       <dt className="text-muted-foreground">Meter Baru Terpasang</dt>
                       <dd className="font-medium text-foreground mt-0.5">
-                        No: <span className="font-mono font-semibold">{row.noMeterBaru}</span> ({row.merkBaru ?? "ITRON"})
+                        No: <span className="font-mono font-semibold">{row.noMeterBaru ?? "Belum dicatat"}</span> ({row.merkBaru ?? "Belum ditentukan"})
                         <div className="text-label-11 text-muted-foreground">
                           Stand Pasang: <strong className="text-foreground font-mono tabular-nums">{row.standPasang.toLocaleString("id-ID")} m³</strong>
                         </div>

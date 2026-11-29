@@ -30,9 +30,13 @@ import {
   waterMeterMutasi,
   wilayahAdministrasi,
   zonaDistribusi,
+  getActivePeriode,
 } from "@cater/db";
 import { hitungDeviasiPersentase } from "@cater/backend/domain/cater/anomali-evaluator";
-import { evaluasiGuardBacaanMeter } from "@cater/backend/domain/cater/guard-bacaan.engine";
+import {
+  evaluasiGuardBacaanMeter,
+  perluKoreksiBacaanMeter,
+} from "@cater/backend/domain/cater/guard-bacaan.engine";
 
 type GridQuery = {
   id?: string;
@@ -346,6 +350,8 @@ export class VerifikasiGridService {
 
   async getLaporanRows(query: GridQuery) {
     const period = query.periode ? String(query.periode) : undefined;
+    const filterClosingBlockers =
+      query.filterPemakaian?.trim().toUpperCase() === "PERLU_KOREKSI";
     const pageSize = Math.max(1, Math.min(Number(query.pageSize ?? 100), 5000));
     const offset = Math.max(
       0,
@@ -466,6 +472,8 @@ export class VerifikasiGridService {
 
       if (modePakai === "MINUS") {
         conditions.push(sqlIsMinus);
+      } else if (modePakai === "PERLU_KOREKSI") {
+        conditions.push(sql`${pelanggan.status} != 'DICABUT'`);
       } else if (modePakai === "NOL") {
         conditions.push(
           sql`(COALESCE(${caterBacaMeter.pakaiM3Revisi}, ${caterBacaMeter.pakaiM3})::numeric = 0 AND NOT (${sqlIsMinus}))`,
@@ -514,7 +522,7 @@ export class VerifikasiGridService {
         standAngkatLama: waterMeterMutasi.standAngkat,
         standPasang: waterMeterMutasi.standPasang,
         noMeterBaru: waterMeterMutasi.noMeterBaru,
-        ukuranMeter: pelanggan.ukuranMeter,
+        ukuranMeter: sql<string>`coalesce(${waterMeter.ukuran}, ${pelanggan.ukuranMeter})`,
         jumlahDigitAset: waterMeter.jumlahDigit,
         pakaiM3: caterBacaMeter.pakaiM3,
         pakaiTagih: caterBacaMeter.pakaiTagih,
@@ -547,16 +555,49 @@ export class VerifikasiGridService {
       .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
       .leftJoin(ruteCater, eq(caterBacaMeter.ruteKode, ruteCater.kode));
 
-    const [countRow] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(caterBacaMeter)
-      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-      .where(where);
-    const rows = await base
-      .where(where)
-      .orderBy(desc(caterBacaMeter.tglCatat))
-      .limit(query.id ? 1 : pageSize)
-      .offset(query.id ? 0 : offset);
+    const closingBlockerRows = filterClosingBlockers
+      ? (await base.where(where).orderBy(desc(caterBacaMeter.tglCatat))).filter(
+          (row) =>
+            perluKoreksiBacaanMeter({
+              stml: row.stml,
+              stma: row.stma,
+              stmlRevisi: row.stmlRevisi,
+              stmaRevisi: row.stmaRevisi,
+              pakaiM3: row.pakaiM3,
+              pakaiM3Revisi: row.pakaiM3Revisi,
+              pakaiTagih: row.pakaiTagih,
+              tmss: row.tmss,
+              ketCatat: row.ketCatat,
+              ketCatatRevisi: row.ketCatatRevisi,
+              standAngkatRevisi: row.standAngkatRevisi,
+              standMeterBaruRevisi: row.standMeterBaruRevisi,
+              standAngkatMutasi: row.standAngkatLama,
+              mbTanpaStandAngkat: row.mbTanpaStandAngkat,
+              digitRollover: row.digitRollover,
+              ukuranMeter: row.ukuranMeter,
+              jumlahDigitAset: row.jumlahDigitAset,
+              statusVerifikasi: row.statusVerifikasi,
+            }),
+        )
+      : null;
+    const [countRow] = closingBlockerRows
+      ? []
+      : await db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(caterBacaMeter)
+          .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+          .where(where);
+    const rows = closingBlockerRows
+      ? closingBlockerRows.slice(
+          query.id ? 0 : offset,
+          query.id ? 1 : offset + pageSize,
+        )
+      : await base
+          .where(where)
+          .orderBy(desc(caterBacaMeter.tglCatat))
+          .limit(query.id ? 1 : pageSize)
+          .offset(query.id ? 0 : offset);
+    const total = closingBlockerRows?.length ?? countRow?.total ?? 0;
 
     const ids = rows.map((row) => row.id);
     const logs = ids.length
@@ -778,12 +819,13 @@ export class VerifikasiGridService {
             : null,
         };
       }),
-      total: countRow?.total ?? 0,
+      total,
     };
   }
 
   async getBelumDibaca(query: GridQuery) {
     const period = query.periode ? String(query.periode) : undefined;
+    const targetPeriod = period ?? (await getActivePeriode());
     const pageSize = Math.max(1, Math.min(Number(query.pageSize ?? 100), 5000));
     const offset = Math.max(0, Number(query.offset ?? 0));
     const conditions = [eq(daftarCatat.status, "BELUM_DICATAT")];
@@ -811,10 +853,14 @@ export class VerifikasiGridService {
       .innerJoin(pelanggan, eq(daftarCatat.nolg, pelanggan.nolg))
       .where(where);
 
-    if (!countRow || countRow.total === 0) {
+    const [rosterCount] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(daftarCatat)
+      .where(eq(daftarCatat.periode, targetPeriod));
+
+    if ((rosterCount?.total ?? 0) === 0) {
       // Fallback robust: Jika daftarCatat periode ini belum dibuat/kosong,
       // tampilkan seluruh pelanggan aktif yang belum tercatat di cater_baca_meter pada periode ini.
-      const targetPeriod = period ?? "202611";
       const pConditions = [
         or(
           eq(pelanggan.status, "PELANGGAN AKTIF"),

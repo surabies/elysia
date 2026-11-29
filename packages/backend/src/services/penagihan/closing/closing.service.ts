@@ -22,6 +22,7 @@ import {
   kelurahan,
   user,
   nextPeriode,
+  carryForwardPeriode,
   type PeriodePenagihan,
 } from '@cater/db';
 import {
@@ -30,12 +31,36 @@ import {
   tentukanBlok,
   type HargaBlok,
 } from "@cater/backend/domain/tagihan/tagihan.engine";
-import { evaluasiGuardBacaanMeter } from "@cater/backend/domain/cater/guard-bacaan.engine";
+import {
+  evaluasiGuardBacaanMeter,
+  perluKoreksiBacaanMeter,
+} from "@cater/backend/domain/cater/guard-bacaan.engine";
 import { hitungKubikasiGantiMeter } from "@cater/backend/domain/gwm/gwm.engine";
+import { normalizePelNolg } from "./normalize-pel-nolg";
+import {
+  getAffectedMasterDpmAccounts,
+  reconcileMasterDpm,
+  type MasterDpmReconciliation,
+} from "./closing-reconciliation";
 
 const UKURAN_BATCH = 500;
 const MAKS_CONTOH_HAMBATAN = 20;
 const closingInFlightLocks = new Set<string>();
+const masterPelInFlightLocks = new Set<string>();
+
+function statusLayakClosing(periode: string) {
+  // The period DPM remains authoritative if current Master status has since changed to DICABUT.
+  // Raw readings alone must not make accounts outside that period's roster billable.
+  return sql`(
+    ${pelanggan.status} NOT IN ('DICABUT', 'NON AKTIF', 'NON AKTIF (R)', 'TUTUPAN PS', 'MENUNGGU KONFIRMASI PEMUTUSAN')
+    OR EXISTS (
+      SELECT 1
+      FROM daftar_catat AS dpm_periode
+      WHERE dpm_periode.nolg = ${pelanggan.nolg}
+        AND dpm_periode.periode = ${periode}
+    )
+  )`;
+}
 
 export interface ClosingAuditInfo {
   ditutupAt: string | null;
@@ -116,10 +141,12 @@ export interface WorkflowStageInfo {
 export interface CekSelisihRuteItem {
   ruteKode: string;
   namaRute: string;
-  totalPelanggan: number;
+  totalMasterPelanggan: number;
+  totalDpmTarget: number;
   terbaca: number;
   belumTerbaca: number;
   terbitDrd: number;
+  selisihMasterDpm: number;
   selisih: number;
   status: 'SEIMBANG' | 'SELISIH';
 }
@@ -206,6 +233,54 @@ export class ClosingService {
       .limit(1);
     return { id: u?.id ?? null, name: u?.name ?? null };
   }
+
+  private async getMasterDpmReconciliation(periode: string) {
+    const [masterRows, dpmRows, readingRows, eligibleReadingRows] =
+      await Promise.all([
+        db
+          .select({ nolg: pelanggan.nolg })
+          .from(pelanggan)
+          .where(statusLayakClosing(periode)),
+        db
+          .select({ nolg: daftarCatat.nolg })
+          .from(daftarCatat)
+          .where(
+            and(
+              eq(daftarCatat.periode, periode),
+              sql`${daftarCatat.status} <> 'DICABUT'`,
+            ),
+          ),
+        db
+          .select({ nolg: caterBacaMeter.nolg })
+          .from(caterBacaMeter)
+          .where(eq(caterBacaMeter.thbl, periode)),
+        db
+          .select({ nolg: caterBacaMeter.nolg })
+          .from(caterBacaMeter)
+          .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+          .where(
+            and(
+              eq(caterBacaMeter.thbl, periode),
+              statusLayakClosing(periode),
+            ),
+          ),
+      ]);
+
+    return reconcileMasterDpm(
+      masterRows.map((row) => row.nolg),
+      dpmRows.map((row) => row.nolg),
+      readingRows.map((row) => row.nolg),
+      eligibleReadingRows.map((row) => row.nolg),
+    );
+  }
+
+  private formatMasterDpmMismatch(
+    reconciliation: MasterDpmReconciliation,
+  ) {
+    const affectedCount = getAffectedMasterDpmAccounts(reconciliation).length;
+    return `Closing tertahan: roster Master–DPM belum sinkron (${affectedCount.toLocaleString('id-ID')} pelanggan). Buka 3. Cek Selisih sebelum kunci.`;
+  }
+
   /**
    * Mengambil seluruh blok tarif, golongan tarif, dan biaya tetap yang berlaku pada periode penagihan.
    * ATURAN KETAT: Tidak ada fallback angka default (15000/5000/0).
@@ -346,7 +421,8 @@ export class ClosingService {
       .where(eq(periodePenagihan.periode, periodeStr));
 
     // Sinkronisasi otomatis DPM periode berjalan:
-    // 1) Injeksi pelanggan aktif yang SUDAH memiliki bacaan lapangan di periode ini namun belum ada di daftar_catat (sebagai PBPK)
+    // 1) Injeksi pelanggan yang SUDAH memiliki bacaan lapangan di periode ini namun belum ada di daftar_catat.
+    //    DICABUT tetap ditagih untuk periode ini jika ada di DPM; status N+1 ditentukan lewat konfirmasi PEL.
     //    CATATAN PENTING: Hanya yang memiliki bacaan di periode ini (c.id IS NOT NULL) agar pelanggan baru PBPK
     //    yang diantrekan di akhir bulan (tgl 29) untuk siklus N+1 tidak ketarik mundur menghambat tutup buku N!
     // 2) Tandai DICATAT bila sudah ada laporan bacaan di cater_baca_meter periode ini
@@ -375,7 +451,15 @@ export class ClosingService {
         INNER JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${periodeStr}
         LEFT JOIN daftar_catat dc ON dc.nolg = p.nolg AND dc.periode = ${periodeStr}
         WHERE dc.id IS NULL
-          AND p.status != 'DICABUT'
+          AND (
+            p.status NOT IN ('NON AKTIF', 'NON AKTIF (R)')
+            OR EXISTS (
+              SELECT 1 FROM daftar_catat AS dpm_r_nomor
+              WHERE dpm_r_nomor.nolg = p.nolg
+                AND dpm_r_nomor.periode = ${periodeStr}
+                AND dpm_r_nomor.sumber = 'R_NOMOR'
+            )
+          )
         ON CONFLICT (periode, nolg) DO NOTHING
       `);
 
@@ -411,7 +495,7 @@ export class ClosingService {
       }
     }
 
-    // 2. Data Transaksi Pembacaan & Verifikasi Pelanggan Aktif (diluar DICABUT)
+    // Verification covers every recorded reading; invoice eligibility is resolved separately from the period DPM.
     const caterRows = await db
       .select({
         id: caterBacaMeter.id,
@@ -436,6 +520,7 @@ export class ClosingService {
         ukuranMeterPelanggan: pelanggan.ukuranMeter,
         ukuranMeterAset: waterMeter.ukuran,
         jumlahDigitAset: waterMeter.jumlahDigit,
+        layakDitagih: sql<boolean>`${statusLayakClosing(periodeStr)}`,
       })
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
@@ -445,10 +530,7 @@ export class ClosingService {
         sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
       )
       .where(
-        and(
-          eq(caterBacaMeter.thbl, periodeStr),
-          sql`${pelanggan.status} != 'DICABUT'`
-        )
+        eq(caterBacaMeter.thbl, periodeStr)
       );
 
     // Fallback DPM jika daftarCatat belum diisi di legacy data:
@@ -465,7 +547,7 @@ export class ClosingService {
     const barisSiapDisahkan: string[] = [];
 
     for (const c of caterRows) {
-      const guard = evaluasiGuardBacaanMeter({
+      if (perluKoreksiBacaanMeter({
         stml: c.stml,
         stma: c.stma,
         stmlRevisi: c.stmlRevisi,
@@ -484,12 +566,10 @@ export class ClosingService {
         ukuranMeter: c.ukuranMeterAset ?? c.ukuranMeterPelanggan,
         jumlahDigitAset: c.jumlahDigitAset,
         statusVerifikasi: c.statusVerifikasi,
-      });
-
-      if (FINAL_VERIFIKASI_STATUSES.has(c.statusVerifikasi) && guard.lolosDataMurni) {
-        verifSelesaiV3++;
-      } else if (!guard.lolos) {
+      })) {
         barisButuhKoreksi.push(c.nolg);
+      } else if (FINAL_VERIFIKASI_STATUSES.has(c.statusVerifikasi)) {
+        verifSelesaiV3++;
       } else {
         barisSiapDisahkan.push(c.nolg);
       }
@@ -504,6 +584,20 @@ export class ClosingService {
     const setSudahDitagih = new Set(existingDrd.map((d) => d.nolg));
 
     const hambatan: HambatanClosing[] = [];
+
+    const masterDpmReconciliation =
+      await this.getMasterDpmReconciliation(periodeStr);
+    if (!masterDpmReconciliation.matches) {
+      const affectedNolgs = getAffectedMasterDpmAccounts(
+        masterDpmReconciliation,
+      );
+      hambatan.push({
+        kode: 'REKONSILIASI_MASTER_DPM',
+        pesan: this.formatMasterDpmMismatch(masterDpmReconciliation),
+        jumlah: affectedNolgs.length,
+        contoh: affectedNolgs.slice(0, MAKS_CONTOH_HAMBATAN),
+      });
+    }
 
     // Cek apakah masih ada mutasi ganti meter (Stand Angkat) yang belum disetujui
     const periodeNum = Number(periodeStr);
@@ -597,7 +691,7 @@ export class ClosingService {
     const barisAnomaliTarif: string[] = [];
 
     for (const c of caterRows) {
-      if (setSudahDitagih.has(c.nolg)) continue;
+      if (!c.layakDitagih || setSudahDitagih.has(c.nolg)) continue;
       akanDitagihCount++;
       const volumeM3 = Math.max(0, Number(c.pakaiTagih ?? c.pakaiM3Revisi ?? c.pakaiM3));
       perkiraanTotalM3 += volumeM3;
@@ -689,6 +783,7 @@ export class ClosingService {
       peringatan,
       bisaDitutup:
         statusPeriode !== 'TERKUNCI' &&
+        masterDpmReconciliation.matches &&
         pendingMutasiRows.length === 0 &&
         verifBelumSelesai === 0 &&
         dpmBelumSelesai === 0 &&
@@ -732,6 +827,12 @@ export class ClosingService {
         );
       }
 
+      const masterDpmReconciliation =
+        await this.getMasterDpmReconciliation(periodeStr);
+      if (!masterDpmReconciliation.matches) {
+        throw new Error(this.formatMasterDpmMismatch(masterDpmReconciliation));
+      }
+
       // Guard 1: Pastikan tidak ada mutasi ganti meter yang masih PENDING
       const periodeNum = Number(periodeStr);
       const [pendingMutasi] = await db
@@ -771,7 +872,7 @@ export class ClosingService {
           mbTanpaStandAngkat: caterBacaMeter.mbTanpaStandAngkat,
           digitRollover: caterBacaMeter.digitRollover,
           standAngkatMutasi: waterMeterMutasi.standAngkat,
-          ukuranMeter: pelanggan.ukuranMeter,
+          ukuranMeter: sql<string>`coalesce(${waterMeter.ukuran}, ${pelanggan.ukuranMeter})`,
           jumlahDigitAset: waterMeter.jumlahDigit,
           statusVerifikasi: caterBacaMeter.statusVerifikasi,
         })
@@ -783,10 +884,7 @@ export class ClosingService {
           sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
         )
         .where(
-          and(
-            eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
-          )
+          eq(caterBacaMeter.thbl, periodeStr)
         );
 
       if (guardRowsClosing.length === 0) {
@@ -798,11 +896,11 @@ export class ClosingService {
       let butuhKoreksiClosing = 0;
       let belumDisahkanClosing = 0;
       for (const r of guardRowsClosing) {
-        const g = evaluasiGuardBacaanMeter({
+        const perluKoreksi = perluKoreksiBacaanMeter({
           ...r,
           ukuranMeter: r.ukuranMeter,
         });
-        if (!g.lolos || !g.lolosDataMurni) {
+        if (perluKoreksi) {
           butuhKoreksiClosing++;
         } else if (!FINAL_VERIFIKASI_STATUSES.has(r.statusVerifikasi)) {
           belumDisahkanClosing++;
@@ -849,7 +947,7 @@ export class ClosingService {
 
       const konteksTarif = await this.muatKonteksTarif(periodeStr);
 
-      // Ambil pembacaan meter pelanggan aktif periode ini beserta tarif & ukuran meter (diluar DICABUT agar sambungan dicabut tidak ditagih biaya beban)
+      // DPM adalah roster periode; status DICABUT saat ini tidak menghapus tagihan periode yang masih memiliki target dan bacaan.
       const caterList = await db
         .select({
           id: caterBacaMeter.id,
@@ -867,7 +965,7 @@ export class ClosingService {
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
+            statusLayakClosing(periodeStr),
           )
         );
 
@@ -1087,10 +1185,7 @@ export class ClosingService {
           sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
         )
         .where(
-          and(
-            eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
-          )
+          eq(caterBacaMeter.thbl, periodeStr)
         );
 
       const blockingRows = allRowsPosting
@@ -1118,12 +1213,7 @@ export class ClosingService {
         })
         .from(caterBacaMeter)
         .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .where(
-          and(
-            eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
-          )
-        );
+        .where(eq(caterBacaMeter.thbl, periodeStr));
 
       if (!caterCounts || caterCounts.total === 0) {
         throw new Error(
@@ -1190,7 +1280,7 @@ export class ClosingService {
           tanpaUrutan: sql<number>`count(case when ${pelanggan.noUrutRute} is null then 1 end)::int`,
         })
         .from(pelanggan)
-        .where(sql`${pelanggan.status} != 'DICABUT'`),
+        .where(statusLayakClosing(periodeStr)),
       db
         .select({
           total: sql<number>`count(*)::int`,
@@ -1210,10 +1300,7 @@ export class ClosingService {
         .from(caterBacaMeter)
         .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
         .where(
-          and(
-            eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
-          )
+          eq(caterBacaMeter.thbl, periodeStr)
         ),
       db
         .select({
@@ -1246,6 +1333,10 @@ export class ClosingService {
     ]);
 
     const isPeriodLocked = periodeRow[0]?.status === 'TERKUNCI';
+    const targetPeriodePel = nextPeriode(periodeStr);
+    const isPelConfirmedForNext =
+      Boolean(periodeRow[0]?.masterPelConfirmedAt) &&
+      periodeRow[0]?.masterPelTarget === targetPeriodePel;
     const totalMaster = pelangganCounts[0]?.total ?? 0;
     const totalCater = caterStatusCounts[0]?.total ?? 0;
     const totalDrdSl = drdAgg[0]?.totalSl ?? 0;
@@ -1349,14 +1440,24 @@ export class ClosingService {
         id: 'create-bulan-baru',
         nama: 'Create Bulan Baru (Inisialisasi Periode N+1)',
         kategori: 'PASCA_CLOSING',
-        status: (nextPeriodeRow && nextPeriodeRow.length > 0) ? 'SELESAI' : isPeriodLocked ? 'SIAP' : 'MENUNGGU',
-        deskripsi: 'Inisialisasi siklus penagihan bulan berikutnya dan penerbitan target DPM baru.',
+        status: (nextPeriodeRow && nextPeriodeRow.length > 0)
+          ? isPelConfirmedForNext ? 'SELESAI' : 'PERLU_TINDAKAN'
+          : isPeriodLocked
+            ? isPelConfirmedForNext ? 'SIAP' : 'PERLU_TINDAKAN'
+            : 'MENUNGGU',
+        deskripsi: 'Membuka target DPM N+1 hanya dari roster PEL yang telah dikonfirmasi manusia.',
         metrikUtama: (nextPeriodeRow && nextPeriodeRow.length > 0)
           ? `Periode ${nextPeriodeRow[0].periode} Aktif (${nextDpmCount[0]?.count ?? 0} DPM)`
-          : isPeriodLocked ? 'Siap Diinisialisasi' : 'Menunggu Closing Selesai',
-        canExecute: isPeriodLocked && (!nextPeriodeRow || nextPeriodeRow.length === 0),
+          : isPeriodLocked
+            ? isPelConfirmedForNext ? 'Siap Diinisialisasi dari PEL' : 'Menunggu konfirmasi PEL'
+            : 'Menunggu Closing Selesai',
+        canExecute: isPeriodLocked && isPelConfirmedForNext,
         routeUrl: '/tools-tutup/create-bulan-baru',
-        detail: { hasNextPeriod: !!(nextPeriodeRow && nextPeriodeRow.length > 0) },
+        detail: {
+          hasNextPeriod: !!(nextPeriodeRow && nextPeriodeRow.length > 0),
+          pelConfirmedForNext: isPelConfirmedForNext,
+          targetPeriode: targetPeriodePel,
+        },
       },
       // 8. Upload Master Pelanggan
       {
@@ -1364,12 +1465,19 @@ export class ClosingService {
         id: 'upload-master-pelanggan',
         nama: 'Upload Master Pelanggan',
         kategori: 'PASCA_CLOSING',
-        status: 'SELESAI',
-        deskripsi: 'Sinkronisasi database induk master pelanggan ke server dan perangkat pembaca.',
-        metrikUtama: `${totalMaster.toLocaleString('id-ID')} Pelanggan Terverifikasi`,
-        canExecute: true,
+        status: isPelConfirmedForNext ? 'SELESAI' : 'PERLU_TINDAKAN',
+        deskripsi: 'Setelah periode sumber dikunci, konfirmasi PEL untuk memperbarui master dan menyiapkan DPM N+1.',
+        metrikUtama: isPelConfirmedForNext
+          ? `PEL ${targetPeriodePel}: roster dikonfirmasi untuk DPM`
+          : 'BELUM ADA PEL yang dikonfirmasi manusia',
+        canExecute: isPeriodLocked && !isPelConfirmedForNext,
         routeUrl: '/tools-tutup/upload-master-pelanggan',
-        detail: { totalMaster },
+        detail: {
+          totalMaster,
+          confirmed: Boolean(periodeRow[0]?.masterPelConfirmedAt),
+          confirmedForTarget: isPelConfirmedForNext,
+          target: periodeRow[0]?.masterPelTarget ?? null,
+        },
       },
       // 9. Sync Pelanggan Baru
       {
@@ -1377,12 +1485,17 @@ export class ClosingService {
         id: 'sync-pelanggan-baru',
         nama: 'Sync Pelanggan Baru ke Rute',
         kategori: 'PASCA_CLOSING',
-        status: (pelangganCounts[0]?.tanpaRute ?? 0) === 0 ? 'SELESAI' : 'PERLU_TINDAKAN',
-        deskripsi: 'Sinkronisasi pelanggan pendaftaran baru ke buku rute DPM periode mendatang.',
-        metrikUtama: `${(pelangganCounts[0]?.tanpaRute ?? 0) === 0 ? 'Semua Pelanggan Masuk Rute' : `${pelangganCounts[0]?.tanpaRute} Butuh Penugasan Rute`}`,
-        canExecute: true,
-        routeUrl: '/tools-tutup/sync-pelanggan-baru',
-        detail: { tanpaRute: pelangganCounts[0]?.tanpaRute ?? 0 },
+        status: isPelConfirmedForNext ? 'TERKUNCI' : 'MENUNGGU',
+        deskripsi: 'Roster target mengikuti PEL; sinkronisasi umum tidak boleh menambah rekening di luar PEL.',
+        metrikUtama: isPelConfirmedForNext
+          ? 'Dikelola oleh roster PEL'
+          : 'Menunggu pratinjau dan konfirmasi PEL',
+        canExecute: false,
+        routeUrl: '/tools-tutup/upload-master-pelanggan',
+        detail: {
+          tanpaRute: pelangganCounts[0]?.tanpaRute ?? 0,
+          pelConfirmedForNext: isPelConfirmedForNext,
+        },
       },
       // 10. Update Data Pelanggan
       {
@@ -1432,12 +1545,14 @@ export class ClosingService {
 
   /**
    * Tahap 3 (Cek Selisih Pelanggan):
-   * Rekonsiliasi 4 Pilar Aktif (diluar DICABUT): Master vs DPM vs Bacaan vs DRD.
+   * Rekonsiliasi 4 pilar mengikuti roster periode: Master vs DPM vs Bacaan vs DRD.
    * Mendukung mode adaptif:
    * - PRA_CLOSING (periode BERJALAN & DRD belum terbit): mendeteksi rute yang masih memiliki meter BELUM_DICATAT.
    * - PASCA_CLOSING (periode TERKUNCI / DRD sudah terbit): mengaudit kesamaan 100% Master = DPM = Baca = DRD.
    */
   async getCekSelisihPelanggan(periodeStr: string): Promise<CekSelisihPelangganResult> {
+    const masterDpmReconciliation =
+      await this.getMasterDpmReconciliation(periodeStr);
     const [
       periodeRowRes,
       masterCountRes,
@@ -1457,7 +1572,7 @@ export class ClosingService {
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(pelanggan)
-        .where(sql`${pelanggan.status} != 'DICABUT'`),
+        .where(statusLayakClosing(periodeStr)),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(daftarCatat)
@@ -1474,7 +1589,8 @@ export class ClosingService {
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`
+            statusLayakClosing(periodeStr),
+            sql`${pelanggan.status} <> 'DICABUT'`,
           )
         ),
       db
@@ -1491,7 +1607,7 @@ export class ClosingService {
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            sql`(${pelanggan.status} != 'DICABUT' OR ${rekeningDrd.nolg} IS NOT NULL)`
+            sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`
           )
         ),
       db
@@ -1504,17 +1620,13 @@ export class ClosingService {
     ]);
 
     const isLocked = periodeRowRes[0]?.status === 'TERKUNCI';
-    const snapshotSl = periodeRowRes[0]?.jumlahSl ?? null;
     const totalDrd = drdCountRes[0]?.count ?? 0;
 
     const modeAudit: 'PRA_CLOSING' | 'PASCA_CLOSING' =
       isLocked || totalDrd > 0 ? 'PASCA_CLOSING' : 'PRA_CLOSING';
 
     const rawDpm = dpmCountRes[0]?.count ?? 0;
-    const totalMaster =
-      modeAudit === 'PASCA_CLOSING'
-        ? (snapshotSl ?? (rawDpm > 0 ? rawDpm : totalDrd))
-        : (masterCountRes[0]?.count ?? 0);
+    const totalMaster = masterCountRes[0]?.count ?? 0;
     const totalDpm =
       modeAudit === 'PASCA_CLOSING'
         ? (rawDpm > 0 ? rawDpm : totalMaster)
@@ -1522,74 +1634,124 @@ export class ClosingService {
     const totalCater =
       modeAudit === 'PASCA_CLOSING'
         ? (caterBilledOrActiveCountRes[0]?.count ?? 0)
-        : (caterActiveCountRes[0]?.count ?? 0);
+        : rawDpm > 0
+          ? Math.max(
+              0,
+              totalDpm - masterDpmReconciliation.dpmWithoutReading.length,
+            )
+          : (caterActiveCountRes[0]?.count ?? 0);
 
-    const totalBelumTerbaca = Math.max(0, totalDpm - totalCater);
+    const totalBelumTerbaca =
+      modeAudit === 'PRA_CLOSING' && rawDpm > 0
+        ? masterDpmReconciliation.dpmWithoutReading.length
+        : Math.max(0, totalDpm - totalCater);
+    const totalMasterDpmMismatch =
+      getAffectedMasterDpmAccounts(masterDpmReconciliation).length;
     const totalSelisihUnbilled =
       modeAudit === 'PASCA_CLOSING'
         ? Math.max(totalBelumTerbaca, Math.abs(totalCater - totalDrd))
-        : Math.max(Math.abs(totalMaster - totalDpm), totalBelumTerbaca);
+        : Math.max(
+            Math.abs(totalMaster - totalDpm),
+            Math.abs(totalDpm - totalCater),
+            totalBelumTerbaca,
+            totalMasterDpmMismatch,
+          );
 
     const mapNamaRute = new Map(
       masterRuteRows.map((r) => [r.kode, r.seksiNama ?? `Wilayah ${r.kode}`])
     );
 
-    const [ruteMasterRows, caterPerRute, drdPerRute] = await Promise.all([
-      db
-        .select({
-          ruteKode: pelanggan.ruteKode,
-          totalPelanggan: sql<number>`count(*)::int`,
-        })
-        .from(pelanggan)
-        .where(sql`${pelanggan.status} != 'DICABUT'`)
-        .groupBy(pelanggan.ruteKode)
-        .orderBy(asc(pelanggan.ruteKode)),
-      modeAudit === 'PASCA_CLOSING'
-        ? db
-            .select({
-              ruteKode: pelanggan.ruteKode,
-              terbaca: sql<number>`count(*)::int`,
-            })
-            .from(caterBacaMeter)
-            .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-            .leftJoin(
-              rekeningDrd,
-              and(
-                eq(caterBacaMeter.nolg, rekeningDrd.nolg),
-                eq(rekeningDrd.thbl, periodeStr)
-              )
+    const [ruteMasterRows, dpmPerRute, caterPerRute, drdPerRute] =
+      await Promise.all([
+        db
+          .select({
+            ruteKode: pelanggan.ruteKode,
+            totalPelanggan: sql<number>`count(*)::int`,
+          })
+          .from(pelanggan)
+            .where(statusLayakClosing(periodeStr))
+          .groupBy(pelanggan.ruteKode)
+          .orderBy(asc(pelanggan.ruteKode)),
+        db
+          .select({
+            ruteKode: daftarCatat.ruteKode,
+            totalDpm: sql<number>`count(*)::int`,
+          })
+          .from(daftarCatat)
+          .where(
+            and(
+              eq(daftarCatat.periode, periodeStr),
+              sql`${daftarCatat.status} != 'DICABUT'`
             )
-            .where(
-              and(
-                eq(caterBacaMeter.thbl, periodeStr),
-                sql`(${pelanggan.status} != 'DICABUT' OR ${rekeningDrd.nolg} IS NOT NULL)`
+          )
+          .groupBy(daftarCatat.ruteKode),
+        modeAudit === 'PASCA_CLOSING'
+          ? db
+              .select({
+                ruteKode: pelanggan.ruteKode,
+                terbaca: sql<number>`count(*)::int`,
+              })
+              .from(caterBacaMeter)
+              .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+              .leftJoin(
+                rekeningDrd,
+                and(
+                  eq(caterBacaMeter.nolg, rekeningDrd.nolg),
+                  eq(rekeningDrd.thbl, periodeStr)
+                )
               )
-            )
-            .groupBy(pelanggan.ruteKode)
-        : db
-            .select({
-              ruteKode: pelanggan.ruteKode,
-              terbaca: sql<number>`count(*)::int`,
-            })
-            .from(caterBacaMeter)
-            .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-            .where(
-              and(
-                eq(caterBacaMeter.thbl, periodeStr),
-                sql`${pelanggan.status} != 'DICABUT'`
+              .where(
+                and(
+                  eq(caterBacaMeter.thbl, periodeStr),
+                  sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`
+                )
               )
-            )
-            .groupBy(pelanggan.ruteKode),
-      db
-        .select({
-          ruteKode: pelanggan.ruteKode,
-          terbitDrd: sql<number>`count(*)::int`,
-        })
-        .from(rekeningDrd)
-        .innerJoin(pelanggan, eq(rekeningDrd.nolg, pelanggan.nolg))
-        .where(eq(rekeningDrd.thbl, periodeStr))
-        .groupBy(pelanggan.ruteKode),
-    ]);
+              .groupBy(pelanggan.ruteKode)
+          : rawDpm > 0
+            ? db
+                .select({
+                  ruteKode: daftarCatat.ruteKode,
+                  terbaca: sql<number>`count(distinct ${daftarCatat.nolg})::int`,
+                })
+                .from(daftarCatat)
+                .innerJoin(
+                  caterBacaMeter,
+                  and(
+                    eq(caterBacaMeter.nolg, daftarCatat.nolg),
+                    eq(caterBacaMeter.thbl, periodeStr),
+                  ),
+                )
+                .where(
+                  and(
+                    eq(daftarCatat.periode, periodeStr),
+                    sql`${daftarCatat.status} <> 'DICABUT'`,
+                  ),
+                )
+                .groupBy(daftarCatat.ruteKode)
+            : db
+                .select({
+                  ruteKode: pelanggan.ruteKode,
+                  terbaca: sql<number>`count(*)::int`,
+                })
+                .from(caterBacaMeter)
+                .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+                .where(
+                  and(
+                    eq(caterBacaMeter.thbl, periodeStr),
+                    statusLayakClosing(periodeStr),
+                  ),
+                )
+                .groupBy(pelanggan.ruteKode),
+        db
+          .select({
+            ruteKode: pelanggan.ruteKode,
+            terbitDrd: sql<number>`count(*)::int`,
+          })
+          .from(rekeningDrd)
+          .innerJoin(pelanggan, eq(rekeningDrd.nolg, pelanggan.nolg))
+          .where(eq(rekeningDrd.thbl, periodeStr))
+          .groupBy(pelanggan.ruteKode),
+      ]);
 
     const mapCater = new Map(
       caterPerRute.map((c) => [c.ruteKode ?? 'TANPA_RUTE', c.terbaca])
@@ -1597,9 +1759,13 @@ export class ClosingService {
     const mapDrd = new Map(
       drdPerRute.map((d) => [d.ruteKode ?? 'TANPA_RUTE', d.terbitDrd])
     );
+    const mapDpmRuteCount = new Map(
+      dpmPerRute.map((d) => [d.ruteKode ?? 'TANPA_RUTE', d.totalDpm])
+    );
 
     const allRuteSet = new Set<string>([
       ...ruteMasterRows.map((r) => r.ruteKode ?? 'TANPA_RUTE'),
+      ...mapDpmRuteCount.keys(),
       ...mapCater.keys(),
       ...mapDrd.keys(),
     ]);
@@ -1612,22 +1778,29 @@ export class ClosingService {
       .map((kode) => {
         const terbaca = mapCater.get(kode) ?? 0;
         const terbitDrd = mapDrd.get(kode) ?? 0;
-        const targetRute =
-          modeAudit === 'PASCA_CLOSING'
-            ? Math.max(terbaca, terbitDrd)
-            : (mapMasterRuteCount.get(kode) ?? 0);
-        const belumTerbaca = Math.max(0, targetRute - terbaca);
+        const totalMasterPelanggan = mapMasterRuteCount.get(kode) ?? 0;
+        const totalDpmTarget = mapDpmRuteCount.get(kode) ?? 0;
+        const selisihMasterDpm = Math.abs(
+          totalMasterPelanggan - totalDpmTarget
+        );
+        const belumTerbaca = Math.max(0, totalDpmTarget - terbaca);
         const selisih =
           modeAudit === 'PASCA_CLOSING'
-            ? Math.abs(terbaca - terbitDrd)
-            : Math.abs(targetRute - terbaca);
+            ? Math.max(belumTerbaca, Math.abs(terbaca - terbitDrd))
+            : Math.max(
+                selisihMasterDpm,
+                belumTerbaca,
+                Math.abs(totalDpmTarget - terbaca),
+              );
         return {
           ruteKode: kode,
           namaRute: mapNamaRute.get(kode) ?? `Wilayah ${kode}`,
-          totalPelanggan: targetRute,
+          totalMasterPelanggan,
+          totalDpmTarget,
           terbaca,
           belumTerbaca,
           terbitDrd,
+          selisihMasterDpm,
           selisih,
           status: selisih === 0 ? 'SEIMBANG' : 'SELISIH',
         };
@@ -1655,7 +1828,7 @@ export class ClosingService {
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            sql`${pelanggan.status} != 'DICABUT'`,
+            statusLayakClosing(periodeStr),
             isNull(rekeningDrd.nolg)
           )
         )
@@ -1685,7 +1858,7 @@ export class ClosingService {
           and(
             eq(daftarCatat.periode, periodeStr),
             eq(daftarCatat.status, 'BELUM_DICATAT'),
-            sql`${pelanggan.status} != 'DICABUT'`
+            statusLayakClosing(periodeStr)
           )
         )
         .orderBy(asc(daftarCatat.ruteKode), asc(daftarCatat.nolg))
@@ -1794,7 +1967,7 @@ export class ClosingService {
           .where(
             and(
               eq(caterBacaMeter.thbl, periodeStr),
-              sql`${pelanggan.status} != 'DICABUT'`
+              statusLayakClosing(periodeStr)
             )
           ),
         this.muatKonteksTarif(periodeStr),
@@ -2215,7 +2388,394 @@ export class ClosingService {
    * Tahap 8: Upload & Validasi Master Pelanggan
    * Memvalidasi integritas data induk pelanggan (golongan tarif, aset water meter, dan status sambungan).
    */
-  async validasiUploadMasterPelanggan(periodeStr: string) {
+  async validasiUploadMasterPelanggan(
+    periodeStr: string,
+    csvText?: string,
+    konfirmasi = false
+  ) {
+    if (!csvText || !konfirmasi) {
+      return this.processUploadMasterPelanggan(periodeStr, csvText, konfirmasi);
+    }
+
+    const lockKey = `master-pel:${periodeStr}`;
+    if (masterPelInFlightLocks.has(lockKey)) {
+      throw new Error(
+        `Penerapan master PEL periode ${periodeStr} sedang berjalan. Tunggu proses tersebut selesai sebelum mencoba lagi.`
+      );
+    }
+
+    masterPelInFlightLocks.add(lockKey);
+    try {
+      return await this.processUploadMasterPelanggan(
+        periodeStr,
+        csvText,
+        konfirmasi
+      );
+    } finally {
+      masterPelInFlightLocks.delete(lockKey);
+    }
+  }
+
+  private async processUploadMasterPelanggan(
+    periodeStr: string,
+    csvText?: string,
+    konfirmasi = false
+  ) {
+    if (csvText) {
+      const lines = csvText
+        .replace(/^\uFEFF/, '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (lines.length < 2) {
+        throw new Error('Berkas PEL tidak memiliki baris data pelanggan.');
+      }
+
+      const header = lines[0].split(';').map((v) => v.trim().toLowerCase());
+      const index = (...names: string[]) => {
+        for (const name of names) {
+          const found = header.indexOf(name);
+          if (found >= 0) return found;
+        }
+        return -1;
+      };
+      const nolgIndex = index('nolg', 'nopel', 'no pel', 'no_pel', 'nomor pelanggan');
+      const required = ['thbl', 'thblcatat'];
+      for (const name of required) {
+        if (index(name) < 0) {
+          throw new Error(`Kolom wajib '${name}' tidak ditemukan pada berkas PEL.`);
+        }
+      }
+      if (nolgIndex < 0) {
+        throw new Error("Kolom wajib 'nolg' atau 'nopel' tidak ditemukan pada berkas PEL.");
+      }
+
+      const pelRows: Array<{
+        thbl: string;
+        thblcatat: string;
+        nolg: string;
+        nama: string;
+        alamat: string;
+        rt: string | null;
+        rw: string | null;
+        tarif: string | null;
+        merk: string | null;
+        nometer: string | null;
+        ukuran: string;
+        rute: string | null;
+        mutasiKode: string;
+        mutasiNama: string;
+      }> = [];
+
+      for (const line of lines.slice(1)) {
+        const c = line.split(';');
+        const nolg = normalizePelNolg(c[nolgIndex] ?? '');
+        if (!nolg) continue;
+
+        const sizeCode = (c[index('kd_ukmeter')] ?? '').trim().toUpperCase();
+        const sizeMap: Record<string, string> = {
+          A: '1/2', B: '3/4', C: '1', D: '1 1/2', E: '2', F: '3', G: '4',
+        };
+        const ukuran = sizeMap[sizeCode] ?? (
+          ['1/2', '3/4', '1', '1 1/2', '2', '3', '4'].includes(sizeCode)
+            ? sizeCode
+            : '1/2'
+        );
+
+        pelRows.push({
+          thbl: (c[index('thbl')] ?? '').trim(),
+          thblcatat: (c[index('thblcatat')] ?? '').trim(),
+          nolg,
+          nama: (c[index('nama')] ?? '').trim() || 'Pelanggan',
+          alamat: (c[index('almt')] ?? c[index('alamat')] ?? '').trim() || '-',
+          rt: (c[index('rt')] ?? '').trim() || null,
+          rw: (c[index('rw')] ?? '').trim() || null,
+          tarif: (c[index('kd_goltarif')] ?? '').trim().toUpperCase() || null,
+          merk: (c[index('kd_merkmeter')] ?? '').trim() || null,
+          nometer: (c[index('nometer')] ?? '').trim() || null,
+          ukuran,
+          // PEL menyediakan wildist/seksi, bukan kode rute cater.
+          // Nilai tersebut tidak boleh dimasukkan ke pelanggan.ruteKode karena
+          // dapat melanggar foreign key dan tidak setara dengan kode rute DPM.
+          rute: null,
+          mutasiKode: (c[index('mutasikode')] ?? '').trim(),
+          mutasiNama: (c[index('mutasinama')] ?? '').trim(),
+        });
+      }
+
+      const uniqueRows = new Map(pelRows.map((row) => [row.nolg, row]));
+      const targetRows = [...uniqueRows.values()];
+      if (targetRows.length === 0) {
+        throw new Error('Tidak ada NOLG valid pada berkas PEL.');
+      }
+
+      const periodeSources = targetRows.map((row) => row.thbl).filter(Boolean);
+      const periodeTargets = targetRows.map((row) => row.thblcatat).filter(Boolean);
+      const sumberPel = periodeSources[0];
+      const periodeTarget = periodeTargets[0];
+      if (
+        periodeSources.some((value) => value !== sumberPel) ||
+        periodeTargets.some((value) => value !== periodeTarget)
+      ) {
+        throw new Error('Berkas PEL mengandung THBL atau THBLCATAT yang tidak seragam.');
+      }
+      if (sumberPel !== periodeStr) {
+        throw new Error(`Berkas PEL untuk THBL ${sumberPel}, tetapi periode closing ${periodeStr}.`);
+      }
+
+      const pelSet = new Set(targetRows.map((row) => row.nolg));
+      const masterRows = await db
+        .select({
+          nolg: pelanggan.nolg,
+          nama: pelanggan.nama,
+          alamat: pelanggan.alamat,
+          status: pelanggan.status,
+          ruteKode: pelanggan.ruteKode,
+          noUrutRute: pelanggan.noUrutRute,
+        })
+        .from(pelanggan);
+      const masterSet = new Set(masterRows.map((row) => row.nolg));
+      const masterByNolg = new Map(masterRows.map((row) => [row.nolg, row]));
+      const masterStatusMap = new Map(masterRows.map((row) => [row.nolg, row.status]));
+      const masterNotInPel = masterRows.filter((row) => !pelSet.has(row.nolg));
+      const masterNotInPelNolgs = masterNotInPel.map((row) => row.nolg);
+
+      const tambah = targetRows.filter((row) => !masterSet.has(row.nolg)).length;
+      const kurang = masterNotInPel.length;
+      const daftarTidakAdaDiPel = masterNotInPel.map(({ nolg, nama, alamat, status }) => ({
+        nolg,
+        nama,
+        alamat,
+        status,
+      }));
+      const perubahanStatus = targetRows.filter((row) => {
+        const existing = masterStatusMap.get(row.nolg);
+        if (!existing) return false;
+        const next =
+          row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
+            ? 'TUTUPAN PS'
+            : 'PELANGGAN AKTIF';
+        return existing !== next;
+      }).length;
+
+      if (!konfirmasi) {
+        return {
+          periode: periodeStr,
+          periodeTarget,
+          mode: 'PRATINJAU',
+          totalPel: targetRows.length,
+          totalAktifPel: targetRows.filter((row) =>
+            row.mutasiNama.toUpperCase() !== 'TUTUPAN PS'
+          ).length,
+          tutupanPs: targetRows.filter((row) =>
+            row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
+          ).length,
+          daftarTargetPel: targetRows.map((row) => {
+            const existing = masterByNolg.get(row.nolg);
+            return {
+              nolg: row.nolg,
+              nama: row.nama,
+              alamat: row.alamat,
+              ruteKode: existing?.ruteKode ?? null,
+              noUrutRute: existing?.noUrutRute ?? 0,
+              statusTarget:
+                row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
+                  ? 'TUTUPAN PS'
+                  : 'PELANGGAN AKTIF',
+            };
+          }),
+          tambah,
+          kurang,
+          perubahanStatus,
+          duplikat: pelRows.length - targetRows.length,
+          daftarTidakAdaDiPel,
+          message: `Pratinjau PEL ${periodeStr}: ${targetRows.length} rekening akan menjadi DPM dan ditagihkan pada N+1, termasuk ${targetRows.filter((row) => row.mutasiNama.toUpperCase() === 'TUTUPAN PS').length} Tutupan PS. ${kurang} pelanggan master yang tidak ada di PEL akan diubah menjadi NON AKTIF mulai ${periodeTarget} dan tidak masuk DPM/tagihan N+1 setelah konfirmasi. Periode sumber ${periodeStr} harus sudah terkunci sehingga tagihan bulan ini tidak berubah.`,
+        };
+      }
+
+      const [periodeSumber, periodeBerikutnya] = await Promise.all([
+        db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, periodeStr))
+          .then((rows) => rows[0]),
+        db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, periodeTarget))
+          .then((rows) => rows[0]),
+      ]);
+      if (periodeSumber?.status !== 'TERKUNCI') {
+        throw new Error(
+          `PEL belum diterapkan. Kunci periode sumber ${periodeStr} terlebih dahulu; master dan DPM belum diubah.`
+        );
+      }
+      if (periodeBerikutnya?.status === 'TERKUNCI') {
+        throw new Error(
+          `PEL belum diterapkan. Periode target ${periodeTarget} sudah terkunci; master dan DPM belum diubah.`
+        );
+      }
+
+      const tarifSet = new Set(
+        (await db.select({ kode: golonganTarif.kode }).from(golonganTarif))
+          .map((row) => row.kode)
+      );
+      const tarifTidakValid = [...new Set(
+        targetRows
+          .map((row) => row.tarif)
+          .filter((tarif): tarif is string => Boolean(tarif))
+          .filter((tarif) => !tarifSet.has(tarif))
+      )];
+      if (tarifTidakValid.length > 0) {
+        throw new Error(
+          `Golongan tarif PEL belum ada di master aplikasi: ${tarifTidakValid.join(', ')}. Sinkronkan tarif terlebih dahulu.`
+        );
+      }
+
+      const BATCH_SIZE = 500;
+      const meterRows = new Map(
+        targetRows
+          .filter((row) => row.nometer)
+          .map((row) => [
+            row.nometer!,
+            {
+              noMeter: row.nometer!,
+              merk: row.merk,
+              ukuran: row.ukuran,
+            },
+          ])
+      );
+
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+        await tx.execute(sql`SET LOCAL statement_timeout = '180s'`);
+
+        const meters = [...meterRows.values()];
+        for (let i = 0; i < meters.length; i += BATCH_SIZE) {
+          await tx
+            .insert(waterMeter)
+            .values(meters.slice(i, i + BATCH_SIZE))
+            .onConflictDoNothing({
+              target: waterMeter.noMeter,
+            });
+        }
+
+        for (let i = 0; i < targetRows.length; i += BATCH_SIZE) {
+          const batch = targetRows.slice(i, i + BATCH_SIZE).map((row) => {
+            const status =
+              row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
+                ? 'TUTUPAN PS'
+                : 'PELANGGAN AKTIF';
+            return {
+              nolg: row.nolg,
+              nama: row.nama,
+              alamat: row.alamat,
+              rt: row.rt,
+              rw: row.rw,
+              tarifKode: row.tarif,
+              ruteKode: row.rute,
+              noMeter: row.nometer,
+              noMeterAsli: row.nometer,
+              ukuranMeter: row.ukuran,
+              merkMeter: row.merk,
+              status,
+            };
+          });
+
+          await tx
+            .insert(pelanggan)
+            .values(batch)
+            .onConflictDoUpdate({
+              target: pelanggan.nolg,
+              set: {
+                nama: sql`EXCLUDED.nama`,
+                alamat: sql`EXCLUDED.alamat`,
+                rt: sql`EXCLUDED.rt`,
+                rw: sql`EXCLUDED.rw`,
+                tarifKode: sql`EXCLUDED.tarif_kode`,
+                noMeter: sql`EXCLUDED.no_meter`,
+                noMeterAsli: sql`EXCLUDED.no_meter_asli`,
+                ukuranMeter: sql`EXCLUDED.ukuran_meter`,
+                merkMeter: sql`EXCLUDED.merk_meter`,
+                status: sql`EXCLUDED.status`,
+                updatedAt: new Date(),
+              },
+            });
+        }
+
+        for (let i = 0; i < masterNotInPel.length; i += BATCH_SIZE) {
+          await tx
+            .update(pelanggan)
+            .set({ status: 'NON AKTIF', updatedAt: new Date() })
+            .where(inArray(pelanggan.nolg, masterNotInPelNolgs.slice(i, i + BATCH_SIZE)));
+        }
+
+        await carryForwardPeriode(
+          {
+            periodeLalu: sumberPel,
+            periodeBaru: periodeTarget,
+            userId: null,
+            includeOnlyNolgs: pelSet,
+          },
+          tx
+        );
+
+        await tx
+          .update(periodePenagihan)
+          .set({
+            masterPelUploadedAt: new Date(),
+            masterPelConfirmedAt: new Date(),
+            masterPelTarget: periodeTarget,
+            updatedAt: new Date(),
+          })
+          .where(eq(periodePenagihan.periode, periodeStr));
+
+        const dpmTargetRows = await tx
+          .select({ nolg: daftarCatat.nolg })
+          .from(daftarCatat)
+          .where(eq(daftarCatat.periode, periodeTarget));
+        const extraNolgs = dpmTargetRows
+          .map((row) => row.nolg)
+          .filter((nolg) => !pelSet.has(nolg));
+        if (extraNolgs.length > 0) {
+          await tx
+            .delete(daftarCatat)
+            .where(and(
+              eq(daftarCatat.periode, periodeTarget),
+              inArray(daftarCatat.nolg, extraNolgs)
+            ));
+        }
+
+        const [dpmCount] = await tx
+          .select({ total: sql<number>`count(*)::int` })
+          .from(daftarCatat)
+          .where(eq(daftarCatat.periode, periodeTarget));
+        await tx
+          .update(periodePenagihan)
+          .set({ jumlahSl: dpmCount?.total ?? 0, updatedAt: new Date() })
+          .where(eq(periodePenagihan.periode, periodeTarget));
+      });
+
+      return {
+        periode: periodeStr,
+        periodeTarget,
+        mode: 'DIKONFIRMASI',
+        totalPel: targetRows.length,
+        totalAktifPel: targetRows.filter((row) =>
+          row.mutasiNama.toUpperCase() !== 'TUTUPAN PS'
+        ).length,
+        tutupanPs: targetRows.filter((row) =>
+          row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
+        ).length,
+        tambah,
+        kurang,
+        perubahanStatus,
+        duplikat: pelRows.length - targetRows.length,
+        daftarTidakAdaDiPel,
+        message: `Master PEL ${periodeStr} dikonfirmasi untuk jadwal ${periodeTarget}. ${targetRows.length} rekening, termasuk Tutupan PS, menjadi target DPM dan tagihan; ${kurang} pelanggan yang tidak ada di PEL diubah menjadi NON AKTIF mulai ${periodeTarget}. Tagihan periode sumber ${periodeStr} tidak diubah.`,
+      };
+    }
     const [defaultTarif] = await db
       .select({ kode: golonganTarif.kode })
       .from(golonganTarif)
@@ -2255,10 +2815,24 @@ export class ClosingService {
 
   /**
    * Tahap 9: Sync Pelanggan Baru ke Rute DPM
-   * Menemukan seluruh pelanggan aktif di tabel pelanggan yang belum masuk ke daftarCatat (DPM)
-   * pada periode target dan menginjeksinya dengan sumber 'PBPK'.
+   * Menemukan pelanggan yang belum masuk ke daftarCatat (DPM) pada periode target.
+   * DICABUT hanya ditambahkan jika sudah memiliki bacaan pada periode tersebut.
    */
   async syncPelangganBaruKeDpm(periodeStr: string) {
+    const [pelSource] = await db
+      .select({ periode: periodePenagihan.periode })
+      .from(periodePenagihan)
+      .where(and(
+        eq(periodePenagihan.masterPelTarget, periodeStr),
+        sql`${periodePenagihan.masterPelConfirmedAt} IS NOT NULL`,
+      ))
+      .limit(1);
+    if (pelSource) {
+      throw new Error(
+        `Roster DPM ${periodeStr} sudah ditetapkan oleh PEL ${pelSource.periode}. Penambahan rekening harus melalui pratinjau dan konfirmasi ulang PEL, bukan sinkronisasi PBPK umum.`
+      );
+    }
+
     const [periodeRow] = await db
       .select({ status: periodePenagihan.status })
       .from(periodePenagihan)
@@ -2300,9 +2874,12 @@ export class ClosingService {
 
     const mapReading = new Map(existingReadings.map((r) => [r.nolg, r]));
     const setDpm = new Set(existingDpm.map((d) => d.nolg));
-    const belumMasukDpm = allPelanggan.filter(
-      (p) => !setDpm.has(p.nolg) && p.status !== 'DICABUT'
-    );
+    const belumMasukDpm = allPelanggan.filter((p) => {
+      if (setDpm.has(p.nolg)) return false;
+      const status = p.status.trim().toUpperCase();
+      if (status === 'DICABUT') return mapReading.has(p.nolg);
+      return !['NON AKTIF', 'NON AKTIF (R)'].includes(status);
+    });
 
     let diinjeksi = 0;
 

@@ -26,6 +26,13 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import {
   Table,
@@ -92,6 +99,9 @@ function CompactTruncateCell({
 interface DraftStandState {
   standAwal: string;
   standAkhir: string;
+  ruteKode: string;
+  noUrutRute: string;
+  routeOrderTouched: boolean;
 }
 
 export function PbpkView() {
@@ -124,12 +134,12 @@ export function PbpkView() {
     'ALL' | 'BELUM_INPUT' | 'TERCATAT'
   >('ALL');
 
-  // State input inline Stand Awal & Stand Akhir per NOLG
+  // Draft stand and route metadata per NOLG
   const [draftStands, setDraftStands] = React.useState<
     Record<string, DraftStandState>
   >({});
 
-  // Sinkronkan nilai awal input stand dari database setiap kali daftar PBPK dimuat
+  // Sinkronkan nilai awal input dari database setiap kali daftar PBPK dimuat
   React.useEffect(() => {
     const map: Record<string, DraftStandState> = {};
     for (const item of data?.daftarPasangBaru ?? []) {
@@ -138,6 +148,15 @@ export function PbpkView() {
       map[item.nolg] = {
         standAwal: String(initAwal),
         standAkhir: initAkhir,
+        ruteKode: item.ruteKode ?? item.masterRuteKode ?? '',
+        noUrutRute:
+          item.noUrutRute !== null && item.noUrutRute !== undefined
+            ? String(item.noUrutRute)
+            : item.masterNoUrutRute !== null &&
+                item.masterNoUrutRute !== undefined
+              ? String(item.masterNoUrutRute)
+              : '',
+        routeOrderTouched: false,
       };
     }
     setDraftStands(map);
@@ -169,13 +188,18 @@ export function PbpkView() {
     return filteredPb;
   }, [filteredPb, filterStand]);
 
-  const isRowDirtyOrNew = React.useCallback(
+  const isStandDirtyOrNew = React.useCallback(
     (p: PasangBaruItem): boolean => {
       const draft = draftStands[p.nolg];
       if (!draft || draft.standAkhir.trim() === '') return false;
       const awalNum = Number(draft.standAwal);
       const akhirNum = Number(draft.standAkhir);
-      if (Number.isNaN(awalNum) || Number.isNaN(akhirNum) || akhirNum < awalNum) {
+      if (
+        Number.isNaN(awalNum) ||
+        Number.isNaN(akhirNum) ||
+        awalNum < 0 ||
+        akhirNum < awalNum
+      ) {
         return false;
       }
       if (p.stma === null || p.stma === undefined) {
@@ -186,26 +210,68 @@ export function PbpkView() {
     [draftStands],
   );
 
+  const isRouteOrderDirty = React.useCallback(
+    (p: PasangBaruItem): boolean => {
+      const draft = draftStands[p.nolg];
+      if (!draft?.routeOrderTouched) return false;
+      const noUrutRute = Number(draft.noUrutRute);
+      return (
+        draft.ruteKode !== (p.ruteKode ?? '') ||
+        draft.ruteKode !== (p.masterRuteKode ?? '') ||
+        noUrutRute !== p.noUrutRute ||
+        noUrutRute !== p.masterNoUrutRute
+      );
+    },
+    [draftStands],
+  );
+
+  const buildSaveItem = React.useCallback(
+    (p: PasangBaruItem): SimpanBacaanPbpkItem | null => {
+      const draft = draftStands[p.nolg];
+      if (!draft) return null;
+
+      const item: SimpanBacaanPbpkItem = { nolg: p.nolg };
+      if (isRouteOrderDirty(p)) {
+        const noUrutRute = Number(draft.noUrutRute);
+        if (!draft.ruteKode || !Number.isInteger(noUrutRute) || noUrutRute < 1) {
+          return null;
+        }
+        item.ruteKode = draft.ruteKode;
+        item.noUrutRute = noUrutRute;
+      }
+
+      if (isStandDirtyOrNew(p)) {
+        item.standAwal = Number(draft.standAwal);
+        item.standAkhir = Number(draft.standAkhir);
+      }
+
+      return item.standAwal !== undefined ||
+        item.ruteKode !== undefined
+        ? item
+        : null;
+    },
+    [draftStands, isRouteOrderDirty, isStandDirtyOrNew],
+  );
+
+  const isRowDirtyOrNew = React.useCallback(
+    (p: PasangBaruItem): boolean =>
+      isStandDirtyOrNew(p) || isRouteOrderDirty(p),
+    [isRouteOrderDirty, isStandDirtyOrNew],
+  );
+
   const dirtyItemsToSave = React.useMemo<SimpanBacaanPbpkItem[]>(() => {
     const items: SimpanBacaanPbpkItem[] = [];
     for (const p of data?.daftarPasangBaru ?? []) {
-      if (!isRowDirtyOrNew(p)) continue;
-      const draft = draftStands[p.nolg]!;
-      items.push({
-        nolg: p.nolg,
-        standAwal: Number(draft.standAwal),
-        standAkhir: Number(draft.standAkhir),
-      });
+      const item = buildSaveItem(p);
+      if (item) items.push(item);
     }
     return items;
-  }, [data?.daftarPasangBaru, draftStands, isRowDirtyOrNew]);
+  }, [data?.daftarPasangBaru, buildSaveItem]);
 
   const handleSaveSingleRow = async (p: PasangBaruItem) => {
-    const draft = draftStands[p.nolg];
-    if (!draft || draft.standAkhir.trim() === '') return;
-    const standAwal = Number(draft.standAwal);
-    const standAkhir = Number(draft.standAkhir);
-    await handleSimpanBacaanPbpk([{ nolg: p.nolg, standAwal, standAkhir }]);
+    const item = buildSaveItem(p);
+    if (!item) return;
+    await handleSimpanBacaanPbpk([item]);
   };
 
   const handleSaveBatch = async () => {
@@ -378,7 +444,7 @@ export function PbpkView() {
             )}
           </div>
 
-          {/* Sisi Kanan: Pencarian, Simpan Stand, Import CSV, Tambah Mutasi PBPK */}
+          {/* Sisi Kanan: Pencarian, Simpan Perubahan, Import CSV, Tambah Mutasi PBPK */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-48 sm:w-56 flex items-center">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
@@ -405,7 +471,7 @@ export function PbpkView() {
                   <Save className="size-3.5" />
                 )}
                 <span>
-                  Simpan Semua Stand ({dirtyItemsToSave.length} SL)
+                  Simpan Semua Perubahan ({dirtyItemsToSave.length} SL)
                 </span>
               </Button>
             )}
@@ -454,8 +520,11 @@ export function PbpkView() {
                       <TableHead className="h-8 w-16 px-2 text-center text-[11px] font-semibold">
                         Tarif
                       </TableHead>
-                      <TableHead className="h-8 w-18 px-2 text-center text-[11px] font-semibold">
+                      <TableHead className="h-8 w-32 px-2 text-center text-[11px] font-semibold">
                         Rute
+                      </TableHead>
+                      <TableHead className="h-8 w-24 px-2 text-center text-[11px] font-semibold">
+                        No. Urut Rute
                       </TableHead>
                       <TableHead className="h-8 w-28 px-2.5 text-[11px] font-semibold">
                         No. Meter
@@ -478,7 +547,7 @@ export function PbpkView() {
                     {loading ? (
                       <TableRow>
                         <TableCell
-                          colSpan={11}
+                          colSpan={12}
                           className="py-8 text-center text-xs text-muted-foreground"
                         >
                           Memuat data mutasi PBPK periode {periode}...
@@ -487,7 +556,7 @@ export function PbpkView() {
                     ) : displayedRows.length === 0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={11}
+                          colSpan={12}
                           className="py-8 text-center text-xs text-muted-foreground"
                         >
                           Tidak ada data PBPK sesuai filter pada periode{' '}
@@ -504,6 +573,15 @@ export function PbpkView() {
                             p.stma !== null && p.stma !== undefined
                               ? String(p.stma)
                               : '',
+                          ruteKode: p.ruteKode ?? p.masterRuteKode ?? '',
+                          noUrutRute:
+                            p.noUrutRute !== null && p.noUrutRute !== undefined
+                              ? String(p.noUrutRute)
+                              : p.masterNoUrutRute !== null &&
+                                  p.masterNoUrutRute !== undefined
+                                ? String(p.masterNoUrutRute)
+                                : '',
+                          routeOrderTouched: false,
                         };
 
                         const awalNum = Number(draft.standAwal);
@@ -520,8 +598,19 @@ export function PbpkView() {
                             ? Math.max(0, Number((akhirNum - awalNum).toFixed(2)))
                             : p.pakaiM3;
                         const dirty = isRowDirtyOrNew(p);
+                        const canSave = buildSaveItem(p) !== null;
                         const sudahTercatat =
                           p.stma !== null && p.stma !== undefined;
+                        const hasDraftRoute =
+                          data?.masterRute.some(
+                            (route) => route.kode === draft.ruteKode,
+                          ) ?? false;
+                        const assignmentMismatch =
+                          p.ruteKode !== p.masterRuteKode ||
+                          p.noUrutRute !== p.masterNoUrutRute;
+                        const mismatchHint = assignmentMismatch
+                          ? `DPM: ${p.ruteKode ?? '—'} / ${p.noUrutRute ?? '—'} · Master: ${p.masterRuteKode ?? '—'} / ${p.masterNoUrutRute ?? '—'}. Ubah rute/urutan untuk menyelaraskan.`
+                          : undefined;
 
                         return (
                           <TableRow
@@ -584,12 +673,76 @@ export function PbpkView() {
                               </Badge>
                             </TableCell>
 
-                            {/* 6. Rute (Terpisah) */}
-                            <TableCell className="px-2 py-1.5 text-center font-mono text-xs text-muted-foreground">
-                              {p.ruteKode ?? '—'}
+                            {/* 6. Rute */}
+                            <TableCell className="px-2 py-1">
+                              <Select
+                                value={draft.ruteKode || undefined}
+                                onValueChange={(ruteKode) =>
+                                  setDraftStands((prev) => ({
+                                    ...prev,
+                                    [p.nolg]: {
+                                      ...draft,
+                                      ruteKode,
+                                      routeOrderTouched: true,
+                                    },
+                                  }))
+                                }
+                              >
+                                <SelectTrigger
+                                  size="sm"
+                                  aria-label={`Rute ${p.nolg}`}
+                                  title={mismatchHint}
+                                  className={cn(
+                                    'h-7 w-32 text-xs',
+                                    assignmentMismatch &&
+                                      'border-amber-500/60',
+                                  )}
+                                >
+                                  <SelectValue placeholder="Pilih rute" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {draft.ruteKode && !hasDraftRoute && (
+                                    <SelectItem value={draft.ruteKode}>
+                                      {draft.ruteKode} · tidak dikenal
+                                    </SelectItem>
+                                  )}
+                                  {(data?.masterRute ?? []).map((route) => (
+                                    <SelectItem key={route.kode} value={route.kode}>
+                                      {route.kode} · {route.nama}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             </TableCell>
 
-                            {/* 7. No. Meter (Geist MiddleTruncate untuk seri panjang) */}
+                            {/* 7. Nomor urut rute */}
+                            <TableCell className="px-2 py-1">
+                              <Input
+                                type="number"
+                                min={1}
+                                step={1}
+                                aria-label={`Nomor urut rute ${p.nolg}`}
+                                title={mismatchHint}
+                                value={draft.noUrutRute}
+                                onChange={(e) =>
+                                  setDraftStands((prev) => ({
+                                    ...prev,
+                                    [p.nolg]: {
+                                      ...draft,
+                                      noUrutRute: e.target.value,
+                                      routeOrderTouched: true,
+                                    },
+                                  }))
+                                }
+                                className={cn(
+                                  'mx-auto h-7 w-20 px-2 text-center font-mono text-xs tabular-nums',
+                                  assignmentMismatch &&
+                                    'border-amber-500/60',
+                                )}
+                              />
+                            </TableCell>
+
+                            {/* 8. No. Meter (Geist MiddleTruncate untuk seri panjang) */}
                             <TableCell className="px-2.5 py-1.5">
                               {p.noMeter ? (
                                 <MiddleTruncate
@@ -605,7 +758,7 @@ export function PbpkView() {
                               )}
                             </TableCell>
 
-                            {/* 8. Stand Awal (Terpisah & Editable Inline) */}
+                            {/* 9. Stand Awal (Terpisah & Editable Inline) */}
                             <TableCell className="px-2 py-1 text-right">
                               <Input
                                 type="number"
@@ -617,8 +770,8 @@ export function PbpkView() {
                                   setDraftStands((prev) => ({
                                     ...prev,
                                     [p.nolg]: {
+                                      ...draft,
                                       standAwal: e.target.value,
-                                      standAkhir: draft.standAkhir,
                                     },
                                   }))
                                 }
@@ -632,7 +785,7 @@ export function PbpkView() {
                               />
                             </TableCell>
 
-                            {/* 9. Stand Akhir (Terpisah & Editable Inline) */}
+                            {/* 10. Stand Akhir (Terpisah & Editable Inline) */}
                             <TableCell className="px-2 py-1 text-right">
                               <Input
                                 type="number"
@@ -645,6 +798,7 @@ export function PbpkView() {
                                   setDraftStands((prev) => ({
                                     ...prev,
                                     [p.nolg]: {
+                                      ...draft,
                                       standAwal: draft.standAwal,
                                       standAkhir: e.target.value,
                                     },
@@ -667,7 +821,7 @@ export function PbpkView() {
                               />
                             </TableCell>
 
-                            {/* 10. Pemakaian (= Stand Akhir - Stand Awal, Terpisah) */}
+                            {/* 11. Pemakaian (= Stand Akhir - Stand Awal, Terpisah) */}
                             <TableCell className="px-2.5 py-1.5 text-right font-mono text-xs font-semibold tabular-nums">
                               {isStandMundur ? (
                                 <span className="text-[11px] text-destructive">
@@ -683,20 +837,29 @@ export function PbpkView() {
                               )}
                             </TableCell>
 
-                            {/* 11. Status & Aksi Compact */}
+                            {/* 12. Status & Aksi Compact */}
                             <TableCell className="px-2 py-1 text-center">
                               <div className="flex items-center justify-center gap-1">
                                 {dirty ? (
                                   <Button
                                     type="button"
                                     size="xs"
-                                    disabled={actionLoading || isStandMundur}
+                                    disabled={actionLoading || !canSave}
                                     onClick={() => void handleSaveSingleRow(p)}
                                     className="h-6 px-2 text-[11px]"
                                   >
                                     <Check className="size-3" />
                                     <span>Simpan</span>
                                   </Button>
+                                ) : assignmentMismatch ? (
+                                  <Badge
+                                    variant="amber-subtle"
+                                    size="sm"
+                                    className="px-1.5 py-0 text-[10px]"
+                                    title={mismatchHint}
+                                  >
+                                    Beda master
+                                  </Badge>
                                 ) : sudahTercatat ? (
                                   <Badge
                                     variant="green-subtle"
@@ -750,8 +913,8 @@ export function PbpkView() {
                 <Info className="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
                 <span>
                   Tekan <kbd className="rounded border border-border bg-muted px-1 font-mono text-[10px]">Enter</kbd>{' '}
-                  pada kolom Stand Akhir untuk menyimpan baris, atau klik{' '}
-                  <strong>Simpan Semua Stand</strong> di toolbar atas untuk menyimpan sekaligus.
+                  pada kolom stand untuk menyimpan baris. Rute, nomor urut, dan stand
+                  disimpan bersama; nomor urut yang sudah dipakai akan ditolak.
                 </span>
               </div>
             </div>

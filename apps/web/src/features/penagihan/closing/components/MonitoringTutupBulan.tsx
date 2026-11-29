@@ -22,6 +22,7 @@ import type { MonitoringTutupBulanProps } from '../types';
 import { ClosingDialogs } from './ClosingDialogs';
 import { ClosingSubNavBar } from './ClosingSubNavBar';
 import { ClosingWizardStepper } from './ClosingWizardStepper';
+import { UploadMasterPelangganView } from './UploadMasterPelangganView';
 
 export function MonitoringTutupBulan({
   highlightStage,
@@ -96,6 +97,13 @@ export function MonitoringTutupBulan({
       />
 
       <ClosingSubNavBar />
+
+      <UploadMasterPelangganView
+        key={periode}
+        periode={periode}
+        isSourceLocked={isTerkunci}
+        onConfirmed={loadClosingData}
+      />
 
       <ClosingSmoothPanel refreshing={refreshing}>
         {/* Banner Umpan Balik Ringkas */}

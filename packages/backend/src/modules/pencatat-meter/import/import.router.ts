@@ -219,7 +219,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
               return { success: false, error: 'Tidak ada baris data PBPK yang valid untuk diproses.' };
             }
 
-            const result = await importDataService.importPbpk(rows as any, body.periode || '202611');
+            const result = await importDataService.importPbpk(rows as any, body.periode);
             return { success: true, ...result, data: result };
           } catch (err: any) {
             set.status = 500;

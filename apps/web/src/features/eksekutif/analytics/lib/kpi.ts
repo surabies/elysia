@@ -29,9 +29,9 @@ export interface Kpi {
  * 4. Temuan & Anomali Lapangan (Varian Pills dengan problem tone)
  */
 export function buildAnalyticsMetricCards(data: AnalyticsPageData): MetricCardData[] {
-  const totalTarget = Math.max(data.totalPelanggan || 0, 1);
+  const totalTarget = Math.max(data.targetDpm || 0, 1);
   const totalBaca = data.totalBaca || 0;
-  const belumTerbaca = Math.max(data.totalPelanggan - totalBaca, 0);
+  const belumTerbaca = Math.max(data.targetDpm - totalBaca, 0);
 
   // Agregasi anomali dari time-series harian atau daftar anomali (kecualikan Normal '01' & Stand Konsumen 'Z')
   const totalAnomaliTrends = (data.dailyTrends || []).reduce(
@@ -46,7 +46,7 @@ export function buildAnalyticsMetricCards(data: AnalyticsPageData): MetricCardDa
   const totalNormal = Math.max(totalBaca - totalAnomali, 0);
 
   const persentaseBaca = ((totalBaca / totalTarget) * 100).toFixed(1);
-  const avgVolumePerSl = data.totalKubikasi / Math.max(totalBaca || data.totalPelanggan, 1);
+  const avgVolumePerSl = data.totalKubikasi / Math.max(totalBaca || data.targetDpm, 1);
   const persentaseAnomali =
     totalBaca > 0 ? ((totalAnomali / totalBaca) * 100).toFixed(1) : "0.0";
 
@@ -66,14 +66,14 @@ export function buildAnalyticsMetricCards(data: AnalyticsPageData): MetricCardDa
       icon: Activity,
       rightLabel: `Periode ${data.periode?.label || "-"}`,
       value: formatNumber(totalBaca),
-      denominator: `/ ${formatNumber(data.totalPelanggan || 0)}`,
+      denominator: `/ ${formatNumber(data.targetDpm || 0)}`,
       unit: "SL",
       delta: {
         text: `${persentaseBaca}%`,
         direction: "up",
         tone: "positive",
       },
-      helperText: `Dari ${formatNumber(data.totalPelanggan || 0)} pelanggan terdaftar`,
+      helperText: `Dari ${formatNumber(data.targetDpm || 0)} target DPM periode ini`,
       visual: {
         type: "segments",
         items: [

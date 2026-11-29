@@ -52,8 +52,8 @@ import { RingkasanSebaris } from "../RingkasanVerifikasi";
 import type { StatsVerifikasi } from "../../types";
 import type { PenugasanFilter } from "../../lib/penyaringan-relasi";
 
-/// Batas per permintaan verifikasi massal — sama dengan yang diterima server.
-const BATCH_VERIF = 500;
+/// Batch lebih kecil membuat indikator progres tetap responsif saat proses panjang.
+const BATCH_VERIF = 100;
 
 interface HasilMassal {
   diproses: number;
@@ -335,9 +335,11 @@ export function PanelTabel({
       gagal: 0,
       masalah: [],
     };
+    let sudahMemintaBatch = false;
     try {
       for (let i = 0; i < ids.length; i += BATCH_VERIF) {
         const potong = ids.slice(i, i + BATCH_VERIF);
+        sudahMemintaBatch = true;
         const h = await kirimJson<HasilMassal>(
           "/laporan-harian/verif-massal",
           "POST",
@@ -379,9 +381,18 @@ export function PanelTabel({
       setTerpilih(new Set());
       onBerubah();
     } catch (e) {
-      toast.error(
-        e instanceof ApiError ? e.message : "Verifikasi massal gagal.",
-      );
+      if (sudahMemintaBatch) {
+        setTerpilih(new Set());
+        onBerubah();
+      }
+      const pesan = e instanceof ApiError ? e.message : "Verifikasi massal gagal.";
+      if (gabung.berhasil > 0) {
+        toast.warning("Verifikasi massal terhenti", {
+          description: `${gabung.berhasil.toLocaleString("id-ID")} baris dikonfirmasi berhasil. Batch terakhir mungkin juga sudah menyimpan perubahan; daftar disegarkan. ${pesan}`,
+        });
+      } else {
+        toast.error(pesan);
+      }
     } finally {
       setSedangJalan(false);
       setKemajuan(null);

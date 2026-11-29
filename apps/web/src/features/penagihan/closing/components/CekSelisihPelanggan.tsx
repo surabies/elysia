@@ -67,6 +67,17 @@ export function CekSelisihPelanggan() {
   const totalBelumBaca =
     data?.ringkasan.totalBelumTerbaca ?? Math.max(0, totalDpm - totalTerbaca);
   const totalSelisih = data?.ringkasan.totalSelisihUnbilled ?? 0;
+  const totalSelisihMasterDpm = Math.abs(totalMaster - totalDpm);
+  const isuPraClosing = [
+    totalSelisihMasterDpm > 0
+      ? `${formatAngkaId(totalSelisihMasterDpm)} SL selisih Master–DPM`
+      : null,
+    totalBelumBaca > 0
+      ? `${formatAngkaId(totalBelumBaca)} target DPM belum terbaca`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const selisihRuteCount = (data?.ruteBreakdown ?? []).filter(
     (r) => r.status === 'SELISIH',
@@ -79,7 +90,7 @@ export function CekSelisihPelanggan() {
     <PageContainer className="space-y-4">
       <PageSectionHeader
         title="3. Cek Selisih"
-        description="Audit rekonsiliasi jumlah pelanggan aktif (diluar DICABUT) per rute: Master vs Target DPM vs Realisasi Baca vs Rekening DRD."
+        description="Audit rekonsiliasi roster periode per rute: Master vs Target DPM vs Realisasi Baca vs Rekening DRD."
         badge={
           <Badge variant={isPraClosing ? 'blue-subtle' : 'secondary'} size="md">
             {isPraClosing ? 'Mode Pra-Closing' : 'Mode Pasca-Closing'}
@@ -140,7 +151,7 @@ export function CekSelisihPelanggan() {
           </div>
           <p className="text-[11px] text-muted-foreground">
             {totalMaster === totalDpm
-              ? 'Sinkron 100% dengan Master Aktif'
+              ? 'Sinkron 100% dengan roster Master periode'
               : `Selisih ${formatAngkaId(Math.abs(totalMaster - totalDpm))} SL dari Master`}
           </p>
         </div>
@@ -220,20 +231,22 @@ export function CekSelisihPelanggan() {
                     ? `100% Rute Seimbang — Siap Lanjut ke 4. Perbandingan & 5. Tutup Bulan`
                     : `Rekonsiliasi 4 Pilar Seimbang 100% (0 Unbilled)`
                   : isPraClosing
-                    ? `Terdapat ${formatAngkaId(totalSelisih)} SL belum selesai pada ${formatAngkaId(selisihRuteCount)} rute baca`
+                    ? `Perlu rekonsiliasi: ${isuPraClosing}`
                     : `Ditemukan selisih ${formatAngkaId(totalSelisih)} SL antara bacaan dan rekening DRD`}
               </p>
               <p className="mt-0.5 text-[11px] opacity-85">
                 {isMatch
-                  ? `Seluruh ${formatAngkaId(totalMaster)} pelanggan aktif pada ${formatPeriodeLabelId(periode)} telah selaras tanpa selisih.`
+                  ? `Seluruh ${formatAngkaId(totalMaster)} pelanggan dalam roster periode ${formatPeriodeLabelId(periode)} telah selaras tanpa selisih.`
                   : isPraClosing
-                    ? 'Gunakan filter "Selisih" di bawah untuk melihat rute yang belum 100% terbaca, lalu lengkapi via stand PBPK, Hitung Rata-Rata, atau Manual ADD.'
+                    ? totalBelumBaca > 0
+                      ? 'Lengkapi bacaan untuk pelanggan yang memang tercantum pada DPM. Selisih Master–DPM harus direkonsiliasi terpisah.'
+                      : 'Semua target DPM sudah terbaca. Selisih yang tersisa ada pada roster Master–DPM; periksa status dan nomor pelanggan.'
                     : 'Periksa daftar pelanggan unbilled pada tabel rincian di bagian bawah halaman ini.'}
               </p>
             </div>
           </div>
 
-          {!isMatch && isPraClosing && (
+          {!isMatch && isPraClosing && totalBelumBaca > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <Button asChild variant="outline" size="xs">
                 <Link href="/tools-tutup/pbpk">
@@ -326,7 +339,10 @@ export function CekSelisihPelanggan() {
                 <TableHead className="h-8 text-[11px]">Rute</TableHead>
                 <TableHead className="h-8 text-[11px]">Wilayah</TableHead>
                 <TableHead className="h-8 text-right text-[11px]">
-                  Target Aktif
+                  Master Periode
+                </TableHead>
+                <TableHead className="h-8 text-right text-[11px]">
+                  Target DPM
                 </TableHead>
                 <TableHead className="h-8 text-right text-[11px]">
                   Terbaca
@@ -346,7 +362,7 @@ export function CekSelisihPelanggan() {
               {loading ? (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={8}
                     className="py-8 text-center text-xs text-muted-foreground"
                   >
                     Memuat rekonsiliasi per rute...
@@ -355,7 +371,7 @@ export function CekSelisihPelanggan() {
               ) : filteredRutes.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={8}
                     className="py-8 text-center text-xs text-muted-foreground"
                   >
                     Tidak ada rute yang cocok dengan filter pencarian.
@@ -364,7 +380,22 @@ export function CekSelisihPelanggan() {
               ) : (
                 filteredRutes.map((r) => {
                   const belum =
-                    r.belumTerbaca ?? Math.max(0, r.totalPelanggan - r.terbaca);
+                    r.belumTerbaca ??
+                    Math.max(0, r.totalDpmTarget - r.terbaca);
+                  const statusLabel = isPraClosing
+                    ? [
+                        r.selisihMasterDpm > 0
+                          ? `Master–DPM ${formatAngkaId(r.selisihMasterDpm)}`
+                          : null,
+                        belum > 0
+                          ? `Belum baca ${formatAngkaId(belum)}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Seimbang'
+                    : r.status === 'SEIMBANG'
+                      ? 'Seimbang'
+                      : `Selisih ${formatAngkaId(r.selisih)}`;
                   return (
                     <TableRow key={r.ruteKode} className="h-8.5">
                       <TableCell className="py-1.5 font-mono text-xs font-medium text-foreground">
@@ -374,7 +405,10 @@ export function CekSelisihPelanggan() {
                         {r.namaRute}
                       </TableCell>
                       <TableCell className="py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
-                        {formatAngkaId(r.totalPelanggan)}
+                        {formatAngkaId(r.totalMasterPelanggan)}
+                      </TableCell>
+                      <TableCell className="py-1.5 text-right font-mono text-xs tabular-nums text-foreground">
+                        {formatAngkaId(r.totalDpmTarget)}
                       </TableCell>
                       <TableCell className="py-1.5 text-right font-mono text-xs tabular-nums text-blue-600 dark:text-blue-400">
                         {formatAngkaId(r.terbaca)}
@@ -406,7 +440,7 @@ export function CekSelisihPelanggan() {
                         >
                           {r.status === 'SEIMBANG'
                             ? 'Seimbang'
-                            : `Selisih ${formatAngkaId(r.selisih)}`}
+                            : statusLabel}
                         </Badge>
                       </TableCell>
                     </TableRow>

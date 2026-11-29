@@ -139,7 +139,7 @@ function hitungLatarBaris(
   }
   // PRIORITAS UP: Tahap Verifikasi (V1, V2, V3, DITOLAK) lebih tinggi dari koreksi
   if (tahap === "V3") {
-    return isDark ? "rgba(62, 207, 142, 0.08)" : "rgba(30, 184, 112, 0.045)";
+    return isDark ? "rgba(62, 207, 142, 0.1)" : "rgba(30, 184, 112, 0.08)";
   }
   if (tahap === "V2" || tahap === "TERVERIFIKASI") {
     return isDark ? "rgba(50, 145, 255, 0.08)" : "rgba(0, 112, 243, 0.04)";
@@ -328,7 +328,7 @@ export function CanvasTabelVerifikasi({
         case "lalu":
           return mul * ((a.pemakaianLalu ?? 0) - (b.pemakaianLalu ?? 0));
         case "tagihan":
-          return mul * ((a.pemakaianTagih ?? 0) - (b.pemakaianTagih ?? 0));
+          return mul * ((a.hasilTagihan ?? 0) - (b.hasilTagihan ?? 0));
         case "deviasi":
           return mul * ((a.persentase ?? 0) - (b.persentase ?? 0));
         case "rute":
@@ -475,8 +475,8 @@ export function CanvasTabelVerifikasi({
               break;
             case "tagihan":
               text =
-                item.pemakaianTagih != null
-                  ? formatAngka(item.pemakaianTagih)
+                item.hasilTagihan != null
+                  ? formatAngka(item.hasilTagihan)
                   : "";
               break;
             case "deviasi":
@@ -860,10 +860,10 @@ export function CanvasTabelVerifikasi({
         case "tagihan":
           return {
             kind: GridCellKind.Number,
-            data: item.pemakaianTagih ?? 0,
+            data: item.hasilTagihan ?? 0,
             displayData:
-              item.pemakaianTagih != null
-                ? formatAngka(item.pemakaianTagih)
+              item.hasilTagihan != null
+                ? formatAngka(item.hasilTagihan)
                 : "-",
             allowOverlay: userBolehTagihan,
             contentAlign: "right",

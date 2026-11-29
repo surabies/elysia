@@ -52,6 +52,7 @@ export class MasterPetugasService {
         total: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
+      .where(inArray(pelanggan.status, ['PELANGGAN AKTIF', 'AKTIF']))
       .groupBy(pelanggan.ruteKode);
 
     const pelRuteMap = new Map(pelangganPerRute.map((r) => [r.ruteKode, r.total]));
@@ -98,6 +99,7 @@ export class MasterPetugasService {
           total: sql<number>`count(*)::int`,
         })
         .from(pelanggan)
+        .where(inArray(pelanggan.status, ['PELANGGAN AKTIF', 'AKTIF']))
         .groupBy(pelanggan.ruteKode),
     ]);
 

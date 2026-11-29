@@ -655,8 +655,8 @@
   --verif-v3-soft: var(--ds-green-100);
   --verif-v3-hover: var(--ds-green-200);
   --verif-v3-border: var(--ds-green-400);
-  --verif-v3-row: rgba(30, 184, 112, 0.045);
-  --verif-v3-row-hover: rgba(30, 184, 112, 0.09);
+  --verif-v3-row: rgba(30, 184, 112, 0.08);
+  --verif-v3-row-hover: rgba(30, 184, 112, 0.13);
 
   /* Error / Cek Ulang / Anomali (Geist Red) */
   --verif-error: var(--ds-red-700);
@@ -989,8 +989,8 @@
   --verif-v3-soft: var(--ds-green-100);
   --verif-v3-hover: var(--ds-green-200);
   --verif-v3-border: var(--ds-green-400);
-  --verif-v3-row: rgba(62, 207, 142, 0.06);
-  --verif-v3-row-hover: rgba(62, 207, 142, 0.11);
+  --verif-v3-row: rgba(62, 207, 142, 0.1);
+  --verif-v3-row-hover: rgba(62, 207, 142, 0.15);
 
   /* Error / Cek Ulang / Anomali (Geist Red Dark) */
   --verif-error: var(--ds-red-800);

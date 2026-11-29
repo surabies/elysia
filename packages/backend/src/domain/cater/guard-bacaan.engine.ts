@@ -228,3 +228,7 @@ export function evaluasiGuardBacaanMeter(row: GuardBacaanInput): HasilEvaluasiGu
     pakaiEfektif,
   };
 }
+
+export function perluKoreksiBacaanMeter(row: GuardBacaanInput): boolean {
+  return !evaluasiGuardBacaanMeter(row).lolos;
+}

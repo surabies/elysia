@@ -66,7 +66,7 @@ const COLUMNS: ImportColumn<RNomorRow>[] = [
   {
     id: "standCabut",
     header: "Stand Cabut",
-    cell: (row) => `${row.standCabut} m³`,
+    cell: (row) => row.standCabut === undefined ? "—" : `${row.standCabut} m³`,
     cellClassName: "text-label-13-mono text-destructive font-semibold",
   },
   {
@@ -220,7 +220,7 @@ export function ImportRNomorView() {
       <ImportControlPanel
         title="Import R-Nomor (Pemutusan Pelanggan)"
         badge={<Badge variant="secondary" className="font-mono text-label-11">Format: CSV / TXT</Badge>}
-        description="Pemrosesan pemutusan sambungan pelanggan (status R) dan pencatatan stand meter cabut."
+        description="R-Nomor mengubah status master dan membuat target bacaan akhir pada bulan berikutnya. Tanggal putus dan stand cabut harus valid."
         hasData={items.length > 0}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -286,7 +286,7 @@ export function ImportRNomorView() {
           onFileSelect={handleFileUpload}
           accept=".csv,.txt"
           buttonLabel="Pilih Berkas CSV R-Nomor"
-          infoNote="Pemutusan akan mengubah status rekening menjadi NON AKTIF (R) dan mencatat stand meter pengangkatan."
+          infoNote="Tanggal putus menentukan periode bacaan akhir bulan berikutnya. Data bacaan DI CABUT saja tidak mengubah status master."
         />
       ) : (
         <ImportTablePanel

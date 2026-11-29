@@ -99,6 +99,13 @@ export const ANOMALI_TONES: Tone[] = [
 
 export const PEMAKAIAN_TONES: Tone[] = [
   {
+    value: "PERLU_KOREKSI",
+    label: "Perlu Koreksi (Closing)",
+    dot: "bg-orange-500",
+    badge:
+      "border-orange-500/25 bg-orange-500/15 text-orange-800 dark:border-orange-400/30 dark:bg-orange-400/20 dark:text-orange-300",
+  },
+  {
     value: "MINUS",
     label: "Pemakaian Minus (< 0 m³)",
     dot: "bg-rose-500",

@@ -126,9 +126,11 @@ export function ClosingWizardStepper({
   const stageZonasi = stages.find((s) => s.id === 'update-zonasi');
   const stagePbpk = stages.find((s) => s.id === 'pbpk');
   const stageBulanBaru = stages.find((s) => s.id === 'create-bulan-baru');
+  const stagePel = stages.find((s) => s.id === 'upload-master-pelanggan');
   const tanpaRuteCount = Number(stageZonasi?.detail?.tanpaRute ?? 0);
   const tanpaTarifCount = Number(stagePbpk?.detail?.tanpaTarif ?? 0);
   const hasNextPeriod = Boolean(stageBulanBaru?.detail?.hasNextPeriod);
+  const pelConfirmedForNext = Boolean(stagePel?.detail?.confirmedForTarget);
 
   const dpmTotal = pratinjau?.daftarCatat.total ?? 0;
   const dpmSelesai = pratinjau?.daftarCatat.selesai ?? 0;
@@ -182,6 +184,29 @@ export function ClosingWizardStepper({
   const isDueDateValid = Boolean(
     tanggalJatuhTempo && !Number.isNaN(new Date(tanggalJatuhTempo).getTime()),
   );
+  const isClosingReady = Boolean(
+    !loading &&
+      !actionLoading &&
+      pratinjau?.bisaDitutup &&
+      isDueDateValid &&
+      reviewConfirmed,
+  );
+  const lockStatusMessage = loading
+    ? 'Memeriksa status kesiapan periode...'
+    : actionLoading
+      ? 'Sedang memproses penguncian buku...'
+      : !pratinjau
+        ? 'Pratinjau closing belum tersedia. Muat ulang data periode.'
+        : remainingGatesCount > 0
+          ? `Selesaikan ${remainingGatesCount} syarat kesiapan di panel kiri untuk mengaktifkan kunci buku.`
+          : !isDueDateValid
+            ? 'Tanggal jatuh tempo pembayaran wajib diisi dengan benar.'
+            : !pratinjau.bisaDitutup
+              ? (pratinjau.hambatan[0]?.pesan ??
+                'Pemeriksaan closing belum mengizinkan periode ini dikunci.')
+              : !reviewConfirmed
+                ? 'Centang pernyataan verifikasi di atas untuk melanjutkan.'
+                : 'Seluruh syarat terpenuhi — siap mengunci buku & menerbitkan DRD.';
 
   return (
     <div className="space-y-4">
@@ -216,7 +241,7 @@ export function ClosingWizardStepper({
               ? 'Memuat target DPM...'
               : dpmBelumCount > 0
                 ? `${formatAngkaId(dpmBelumCount)} SL belum dilaporkan`
-                : 'Seluruh pelanggan aktif tercatat'}
+                : 'Seluruh target DPM sudah dilaporkan'}
           </p>
         </div>
 
@@ -413,9 +438,7 @@ export function ClosingWizardStepper({
             <div
               className={cn(
                 'flex flex-wrap items-center justify-between gap-3 px-4 py-3',
-                (highlightStage === 'update-zonasi' ||
-                  highlightStage === 'upload-master-pelanggan') &&
-                  'bg-muted/40',
+                highlightStage === 'update-zonasi' && 'bg-muted/40',
               )}
             >
               <div className="flex min-w-0 items-start gap-2.5">
@@ -427,7 +450,7 @@ export function ClosingWizardStepper({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-medium text-foreground">
-                      2. Kelengkapan Rute, Tarif &amp; Mutasi PBPK
+                      2. Master, Rute, Tarif, PBPK &amp; R-Nomor
                     </span>
                     <span
                       className={cn(
@@ -466,23 +489,15 @@ export function ClosingWizardStepper({
                     <span>Sinkron Rute ({tanpaRuteCount})</span>
                   </Button>
                 )}
-                {(tanpaTarifCount > 0 || anomaliTarifMeterCount > 0) &&
-                  !isTerkunci && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      onClick={() =>
-                        onExecuteStageAction('upload-master-pelanggan')
-                      }
-                      disabled={actionLoading}
-                    >
-                      {actionLoading && <Spinner className="size-3" />}
-                      <span>Validasi Tarif</span>
-                    </Button>
-                  )}
                 <Button asChild variant="ghost" size="xs">
                   <Link href="/tools-tutup/pbpk">
                     <span>2. PBPK</span>
+                    <ExternalLink className="size-3" />
+                  </Link>
+                </Button>
+                <Button asChild variant="ghost" size="xs">
+                  <Link href="/import/r-nomor">
+                    <span>R-Nomor</span>
                     <ExternalLink className="size-3" />
                   </Link>
                 </Button>
@@ -945,37 +960,14 @@ export function ClosingWizardStepper({
                 <p
                   className={cn(
                     'min-h-4 text-center text-[11px] transition-colors duration-150',
-                    !loading &&
-                      remainingGatesCount === 0 &&
-                      pratinjau?.bisaDitutup &&
-                      reviewConfirmed
+                    isClosingReady
                       ? 'text-emerald-600 dark:text-emerald-400'
-                      : !loading &&
-                          remainingGatesCount === 0 &&
-                          pratinjau?.bisaDitutup &&
-                          !reviewConfirmed
+                      : !loading && !actionLoading
                         ? 'text-amber-600 dark:text-amber-400'
                         : 'text-muted-foreground',
                   )}
                 >
-                  {loading ? (
-                    'Memeriksa status kesiapan periode...'
-                  ) : remainingGatesCount > 0 ? (
-                    <>
-                      Selesaikan{' '}
-                      <strong className="font-mono text-foreground">
-                        {remainingGatesCount}
-                      </strong>{' '}
-                      syarat kesiapan di panel kiri untuk mengaktifkan kunci
-                      buku.
-                    </>
-                  ) : pratinjau?.bisaDitutup && !reviewConfirmed ? (
-                    'Centang pernyataan verifikasi di atas untuk melanjutkan.'
-                  ) : pratinjau?.bisaDitutup && reviewConfirmed ? (
-                    'Seluruh syarat terpenuhi — siap mengunci buku & menerbitkan DRD.'
-                  ) : (
-                    ''
-                  )}
+                  {lockStatusMessage}
                 </p>
               </div>
             </div>
@@ -1005,24 +997,31 @@ export function ClosingWizardStepper({
               <Badge
                 variant={
                   hasNextPeriod
-                    ? 'green-subtle'
+                    ? pelConfirmedForNext
+                      ? 'green-subtle'
+                      : 'amber-subtle'
                     : isTerkunci
-                      ? 'blue-subtle'
+                      ? pelConfirmedForNext
+                        ? 'blue-subtle'
+                        : 'amber-subtle'
                       : 'subtle'
                 }
                 size="sm"
                 className="font-mono"
               >
-                {hasNextPeriod
+                {hasNextPeriod && pelConfirmedForNext
                   ? `${targetBulanBaru} Aktif`
                   : isTerkunci
-                    ? 'Siap Dibuka'
+                    ? pelConfirmedForNext
+                      ? 'Siap Dibuka'
+                      : 'Menunggu PEL'
                     : 'Terkunci Gate'}
               </Badge>
             </div>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Carry-forward otomatis stand akhir {periode} menjadi stand awal DPM{' '}
-              {targetBulanBaru} (pelanggan DICABUT dilewati).
+              Target DPM {targetBulanBaru} mengikuti daftar PEL yang ditinjau
+              operator; status DICABUT saja tidak otomatis menghapus rekening
+              dari roster.
             </p>
           </div>
 
@@ -1031,19 +1030,21 @@ export function ClosingWizardStepper({
               type="button"
               variant={hasNextPeriod ? 'outline' : 'default'}
               size="sm"
-              disabled={!isTerkunci || actionLoading}
+              disabled={!isTerkunci || actionLoading || !pelConfirmedForNext}
               onClick={() => onOpenDialog('bulan-baru')}
               className={cn(!hasNextPeriod && 'min-w-44')}
             >
               <Sparkles className="size-3.5" />
               <span>
-                {hasNextPeriod
+                {hasNextPeriod && pelConfirmedForNext
                   ? `Perbarui DPM ${targetBulanBaru}`
+                  : !pelConfirmedForNext
+                    ? 'Menunggu konfirmasi PEL'
                   : `Buka Jadwal ${formatPeriodeLabelId(targetBulanBaru)}`}
               </span>
             </Button>
 
-            {hasNextPeriod && onSwitchPeriode && (
+            {hasNextPeriod && pelConfirmedForNext && onSwitchPeriode && (
               <Button
                 type="button"
                 variant="default"
@@ -1063,16 +1064,6 @@ export function ClosingWizardStepper({
               Utilitas DPM {targetBulanBaru}:
             </span>
             <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={actionLoading}
-                onClick={() => onExecuteStageAction('sync-pelanggan-baru')}
-              >
-                <Check className="size-3" />
-                <span>Sinkron PBPK</span>
-              </Button>
               <Button
                 type="button"
                 variant="ghost"

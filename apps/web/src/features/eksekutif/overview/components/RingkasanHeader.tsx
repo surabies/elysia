@@ -270,7 +270,7 @@ export function RingkasanHeader({
               </span>
               <span className="tabular-nums font-medium text-foreground">
                 {summary
-                  ? `${summary.totalCater.toLocaleString("id-ID")} / ${summary.totalPelanggan.toLocaleString("id-ID")} SL`
+                  ? `${summary.totalCater.toLocaleString("id-ID")} / ${summary.targetDpm.toLocaleString("id-ID")} SL`
                   : `Periode ${periode.label}`}
               </span>
             </div>

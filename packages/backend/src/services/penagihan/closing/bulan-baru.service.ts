@@ -4,13 +4,18 @@
  *
  * Menyatukan tiga operasi persiapan bulan baru dalam SATU eksekusi otomatis:
  * 1. Normalisasi urutan rute pelanggan yang belum berurutan (Sequencing).
- * 2. Carry-forward stand akhir periode N menjadi stand awal DPM periode N+1
- *    sekaligus menyertakan seluruh pelanggan aktif (termasuk Pasang Baru / PBPK)
- *    dan melewati pelanggan berstatus DICABUT.
+ * 2. Carry-forward stand akhir periode N ke roster PEL yang telah dikonfirmasi
+ *    untuk DPM periode N+1.
  */
 
 import { eq, sql } from 'drizzle-orm';
-import { carryForwardPeriode, db, user } from '@cater/db';
+import {
+  carryForwardPeriode,
+  db,
+  daftarCatat,
+  periodePenagihan,
+  user,
+} from '@cater/db';
 
 const bulanBaruInFlightLocks = new Set<string>();
 
@@ -44,6 +49,40 @@ export class BulanBaruService {
     bulanBaruInFlightLocks.add(lockKey);
 
     try {
+      const [periodeSumber] = await db
+        .select({
+          status: periodePenagihan.status,
+          masterPelConfirmedAt: periodePenagihan.masterPelConfirmedAt,
+          masterPelTarget: periodePenagihan.masterPelTarget,
+        })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, periodeLalu))
+        .limit(1);
+      if (periodeSumber?.status !== 'TERKUNCI') {
+        throw new Error(
+          `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci.`
+        );
+      }
+      if (
+        !periodeSumber.masterPelConfirmedAt ||
+        periodeSumber.masterPelTarget !== periodeBaru
+      ) {
+        throw new Error(
+          `PEL periode ${periodeLalu} belum dikonfirmasi untuk target ${periodeBaru}. Pratinjau dan konfirmasi PEL terlebih dahulu agar daftar DPM mengikuti roster resmi.`
+        );
+      }
+
+      const targetRows = await db
+        .select({ nolg: daftarCatat.nolg })
+        .from(daftarCatat)
+        .where(eq(daftarCatat.periode, periodeBaru));
+      const targetNolgs = new Set(targetRows.map((row) => row.nolg));
+      if (targetNolgs.size === 0) {
+        throw new Error(
+          `PEL ${periodeLalu} sudah ditandai dikonfirmasi, tetapi roster DPM ${periodeBaru} kosong. Tidak ada data yang diubah.`
+        );
+      }
+
       let validUserId: string | null = null;
       if (userId) {
         const [existingUser] = await db
@@ -68,18 +107,19 @@ export class BulanBaruService {
           AND (p.no_urut_rute IS NULL OR p.no_urut_rute <= 0)
       `);
 
-      // 2. Jalankan carryForwardPeriode tunggal (otomatis membawa semua pelanggan aktif termasuk PB baru & melewati DICABUT)
+      // 2. Carry forward only the PEL-confirmed roster; master status is not the target authority.
       const hasil = await carryForwardPeriode({
         periodeLalu,
         periodeBaru,
         userId: validUserId,
+        includeOnlyNolgs: targetNolgs,
       });
 
       return {
         periodeBaru: hasil.periodeBaru,
         totalDpmDiterbitkan: hasil.totalDpmDiterbitkan,
         dilewatiDicabut: hasil.dilewatiDicabut,
-        message: `Jadwal bulan baru ${periodeBaru} berhasil dibuka lengkap dengan urutan rute rapi untuk ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} pelanggan aktif (${hasil.dilewatiDicabut} sambungan DICABUT dilewati).`,
+        message: `Jadwal bulan baru ${periodeBaru} berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
       };
     } finally {
       bulanBaruInFlightLocks.delete(lockKey);

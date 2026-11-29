@@ -177,21 +177,43 @@ export class CaterProgressService {
 
     const isLocked = periodeInfo?.status === "TERKUNCI";
 
-    // 1. Ambil target per kelurahan dari tabel master pelanggan
+    const [dpmCount] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(daftarCatat)
+      .where(
+        and(
+          eq(daftarCatat.periode, thbl),
+          sql`${daftarCatat.status} != 'DICABUT'`,
+        ),
+      );
+
+    // Use the period roster when present; active master data is only a fallback.
+    const hasDpmRoster = (dpmCount?.count ?? 0) > 0;
     const targetRows = await db
       .select({
         kelurahanKode: kelurahan.kode,
         kelurahanNama: kelurahan.nama,
         kecamatanNama: sql<string>`coalesce(${kecamatan.nama}, '-')`,
-        totalTarget: sql<number>`count(${pelanggan.nolg})::int`,
+        totalDpm: sql<number>`count(distinct ${daftarCatat.nolg})::int`,
+        totalAktif: sql<number>`count(distinct ${pelanggan.nolg}) FILTER (
+          WHERE ${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')
+        )::int`,
       })
       .from(pelanggan)
       .innerJoin(kelurahan, eq(pelanggan.kelurahanKode, kelurahan.kode))
       .leftJoin(kecamatan, eq(kelurahan.kecamatanKode, kecamatan.kode))
+      .leftJoin(
+        daftarCatat,
+        and(
+          eq(daftarCatat.nolg, pelanggan.nolg),
+          eq(daftarCatat.periode, thbl),
+          sql`${daftarCatat.status} != 'DICABUT'`,
+        ),
+      )
       .groupBy(
         kelurahan.kode,
         kelurahan.nama,
-        kecamatan.nama
+        kecamatan.nama,
       );
 
     const targetMap = new Map<
@@ -203,7 +225,7 @@ export class CaterProgressService {
       targetMap.set(r.kelurahanKode, {
         nama: r.kelurahanNama,
         kec: r.kecamatanNama,
-        target: r.totalTarget,
+        target: hasDpmRoster ? r.totalDpm : r.totalAktif,
       });
     }
 
@@ -844,22 +866,31 @@ export class CaterProgressService {
       petugas_id: string;
       total_rute: number;
       target_pelanggan: number;
+      target_dpm: number;
     }>(sql`
       SELECT 
         r.pencatat_default as petugas_id,
         count(distinct r.kode)::int as total_rute,
-        count(pel.nolg)::int as target_pelanggan
+        count(distinct pel.nolg) FILTER (
+          WHERE pel.status IN ('PELANGGAN AKTIF', 'AKTIF')
+        )::int as target_pelanggan,
+        count(distinct dpm.nolg)::int as target_dpm
       FROM rute_cater r
       LEFT JOIN pelanggan pel ON r.kode = pel.rute_kode
+      LEFT JOIN daftar_catat dpm
+        ON r.kode = dpm.rute_kode
+        AND dpm.periode = ${activeThbl}
+        AND dpm.status != 'DICABUT'
       WHERE r.pencatat_default IS NOT NULL
       GROUP BY r.pencatat_default
     `);
+    const hasDpmTarget = ruteRows.some((row) => row.target_dpm > 0);
     const ruteMap = new Map<string, { total_rute: number; target_pelanggan: number }>();
     for (const r of ruteRows) {
       if (r.petugas_id) {
         ruteMap.set(r.petugas_id, {
           total_rute: r.total_rute,
-          target_pelanggan: r.target_pelanggan,
+          target_pelanggan: hasDpmTarget ? r.target_dpm : r.target_pelanggan,
         });
       }
     }

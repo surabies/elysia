@@ -31,6 +31,7 @@ export function tahapDari(row: {
   // DITOLAK = verifiedAt terisi TANPA isVerified. Diperiksa sebelum V1/V2
   // karena penolakan mereset ring dan yang harus terlihat adalah "cek ulang".
   if (row.verifiedAt && !row.isVerified) return "DITOLAK";
+  if (row.isVerified) return "V3";
   if (row.verif2At) return "V2";
   if (row.verif1At) return "V1";
   return "MENUNGGU";

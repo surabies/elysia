@@ -451,9 +451,10 @@ export function ClosingDialogs({
               />
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Pelanggan berstatus <strong>DICABUT</strong> otomatis dilewati dan
-              tidak dimasukkan ke jadwal bulan baru. Proses ini idempoten (aman
-              dijalankan ulang tanpa membuat data ganda).
+              Sambungan hanya dilewati setelah bacaan akhir R-Nomor atau keputusan
+              rekonsiliasi manusia dinyatakan final. Data master bulan baru (N+1)
+              tidak boleh dicabut otomatis hanya karena status pembacaan atau proses
+              sistem. Proses ini idempoten (aman dijalankan ulang tanpa membuat data ganda).
             </p>
           </div>
 

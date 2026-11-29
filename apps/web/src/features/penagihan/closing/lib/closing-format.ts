@@ -234,6 +234,11 @@ export function evaluateClosingWizardSteps({
 
   const step1Blockers: string[] = [];
   if (!isLocked) {
+    for (const blocker of pratinjau?.hambatan ?? []) {
+      if (blocker.kode === 'REKONSILIASI_MASTER_DPM') {
+        step1Blockers.push(blocker.pesan);
+      }
+    }
     if (totalBacaan === 0) {
       step1Blockers.push('Belum ada data hasil bacaan meter pada periode ini.');
     }

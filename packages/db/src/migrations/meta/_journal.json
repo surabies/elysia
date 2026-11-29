@@ -176,6 +176,13 @@
       "when": 1795763000000,
       "tag": "0024_standarisasi_32_kode_kelainan",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795877119223,
+      "tag": "0025_r_nomor_lifecycle",
+      "breakpoints": true
     }
   ]
 }

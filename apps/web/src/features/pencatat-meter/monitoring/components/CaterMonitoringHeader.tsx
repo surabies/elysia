@@ -73,9 +73,10 @@ export function CaterMonitoringHeader({
   };
 
   const totalPelanggan = stats?.totalPelanggan ?? 0;
+  const targetDpm = stats?.targetDpm ?? totalPelanggan;
   const totalTercatat = stats?.totalTercatat ?? 0;
   const persenCapaian =
-    totalPelanggan > 0 ? ((totalTercatat / totalPelanggan) * 100).toFixed(1) : "0.0";
+    targetDpm > 0 ? ((totalTercatat / targetDpm) * 100).toFixed(1) : "0.0";
 
   return (
     <div className="relative overflow-hidden rounded-lg border border-border bg-card/70 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] backdrop-blur-xl dark:bg-card/40 dark:shadow-none">
@@ -212,9 +213,16 @@ export function CaterMonitoringHeader({
           {/* Quick Visual KPI Pills */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="flex items-center gap-1.5 rounded-md border border-border/80 bg-background/60 px-2.5 py-1 text-label-12 backdrop-blur-sm">
-              <span className="text-muted-foreground">Pelanggan:</span>
+              <span className="text-muted-foreground">Pelanggan aktif:</span>
               <span className="font-semibold text-foreground font-mono">
                 {totalPelanggan > 0 ? totalPelanggan.toLocaleString("id-ID") : "-"} SL
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-md border border-border/80 bg-background/60 px-2.5 py-1 text-label-12 backdrop-blur-sm">
+              <span className="text-muted-foreground">Target DPM:</span>
+              <span className="font-semibold text-foreground font-mono">
+                {targetDpm > 0 ? targetDpm.toLocaleString("id-ID") : "-"} SL
               </span>
             </div>
 
@@ -223,7 +231,7 @@ export function CaterMonitoringHeader({
               <span className="font-semibold text-blue-600 dark:text-blue-400 font-mono">
                 {totalTercatat > 0 ? totalTercatat.toLocaleString("id-ID") : "-"}
               </span>
-              {totalPelanggan > 0 && (
+              {targetDpm > 0 && (
                 <span className="text-[11px] text-muted-foreground">
                   ({persenCapaian}%)
                 </span>

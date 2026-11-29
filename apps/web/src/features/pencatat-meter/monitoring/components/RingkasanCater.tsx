@@ -18,8 +18,9 @@ export function RingkasanCater({
   loading: boolean;
   riwayatSesiList?: ItemRuteBaca[];
 }) {
-  const totalPelanggan = stats?.totalPelanggan ?? 22549;
-  const totalTercatat = stats?.totalTercatat ?? 22549;
+  const totalPelanggan = stats?.totalPelanggan ?? 0;
+  const targetDpm = stats?.targetDpm ?? totalPelanggan;
+  const totalTercatat = stats?.totalTercatat ?? 0;
   const totalPetugas = stats?.totalPetugas ?? 9;
   const totalRute = stats?.totalRute ?? 126;
   const totalPakaiM3 = Math.round(stats?.totalPakaiM3 ?? 432810);
@@ -34,10 +35,10 @@ export function RingkasanCater({
   const totalAnomali = stats?.totalAnomali ?? 0;
   const totalNormal =
     stats?.totalNormal ?? Math.max(totalTercatat - totalAnomali, 0);
-  const belumTerbaca = Math.max(totalPelanggan - totalTercatat, 0);
+  const belumTerbaca = Math.max(targetDpm - totalTercatat, 0);
   const persenCapaian =
-    totalPelanggan > 0
-      ? ((totalTercatat / totalPelanggan) * 100).toFixed(1)
+    targetDpm > 0
+      ? ((totalTercatat / targetDpm) * 100).toFixed(1)
       : "100.0";
 
   // =========================================================================
@@ -179,13 +180,13 @@ export function RingkasanCater({
         ? `Periode ${stats.periodeTerakhir}`
         : "Bulan Berjalan",
       value: formatNumber(totalTercatat),
-      denominator: `/${formatNumber(totalPelanggan)}`,
+      denominator: `/${formatNumber(targetDpm)}`,
       delta: {
         text: `${persenCapaian}%`,
         direction: "up",
         tone: "positive",
       },
-      helperText: `Kinerja target ${persenCapaian}% tuntas`,
+      helperText: `Target DPM periode ini ${persenCapaian}% tuntas`,
       visual: {
         type: "segments",
         items: [

@@ -144,6 +144,49 @@ describe('Closing Periode & Billing Engine Verification', () => {
       expect(evalLocked.steps[2]?.isCompleted).toBe(true);
     });
 
+    it('blocks closing when Master and DPM contain different account IDs despite matching totals', () => {
+      const evaluation = evaluateClosingWizardSteps({
+        stages: [],
+        pratinjau: {
+          periode: '202601',
+          status: 'BERJALAN',
+          daftarCatat: {
+            total: 100,
+            selesai: 100,
+            belumSelesai: 0,
+            readRatePersen: 100,
+          },
+          verifikasi: {
+            total: 100,
+            selesaiV3: 100,
+            belumSelesai: 0,
+            siapDisahkan: 0,
+            butuhKoreksi: 0,
+          },
+          pembacaan: { total: 100, sudahDitagih: 0, akanDitagih: 100 },
+          perkiraan: { jumlahSl: 100, totalM3: 1500, totalTagihan: 12000000 },
+          hambatan: [
+            {
+              kode: 'REKONSILIASI_MASTER_DPM',
+              pesan: 'Master–DPM tidak cocok: NOLG pelanggan tidak sama.',
+              jumlah: 2,
+              contoh: ['00A06100820', '00000000001'],
+            },
+          ],
+          bisaDitutup: false,
+        },
+        standAngkatList: [],
+        reviewConfirmed: true,
+        tanggalJatuhTempo: '2026-02-20',
+      });
+
+      expect(evaluation.steps[0]?.canProceed).toBe(false);
+      expect(evaluation.steps[0]?.blockerReasons).toContain(
+        'Master–DPM tidak cocok: NOLG pelanggan tidak sama.',
+      );
+      expect(evaluation.steps[2]?.canProceed).toBe(false);
+    });
+
     it('formats errors with operator-friendly explanation, data safety assurance, and next action', () => {
       const fb = buildOperatorErrorFeedback(
         new Error('Masih ada 5 hasil baca meter yang belum disahkan'),

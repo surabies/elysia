@@ -6,6 +6,10 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@cater/db';
 
+export const effectiveReadingVolumeSql = sql`
+  GREATEST(0, COALESCE(c.pakai_tagih, c.pakai_m3_revisi, c.pakai_m3)::numeric)
+`;
+
 export interface PeriodeInfo {
   thbl: string;
   label: string;
@@ -56,6 +60,7 @@ export function getCurrentCalendarThbl(): string {
 
 export interface DashboardMetricSummary {
   totalPelanggan: number;
+  targetDpm: number;
   totalCater: number;
   totalNormal: number;
   totalAnomali: number;
@@ -215,7 +220,9 @@ export class DashboardService {
 
     const raw = await db.execute(sql`
       SELECT
-        (SELECT count(*) FROM pelanggan)::int AS total_pelanggan,
+        (SELECT count(*) FROM pelanggan WHERE status IN ('PELANGGAN AKTIF', 'AKTIF'))::int AS total_pelanggan,
+        (SELECT count(*) FROM daftar_catat
+          WHERE periode = ${targetThbl} AND status != 'DICABUT')::int AS target_dpm,
         (SELECT count(*) FROM cater_baca_meter WHERE thbl = ${targetThbl})::int AS total_cater,
         (
           SELECT count(*) FROM cater_baca_meter
@@ -228,7 +235,11 @@ export class DashboardService {
           WHERE thbl = ${targetThbl}
             AND is_anomali = true
         )::int AS total_anomali,
-        (SELECT coalesce(sum(pakai_m3), 0)::float FROM cater_baca_meter WHERE thbl = ${targetThbl}) AS total_kubikasi,
+        (
+          SELECT coalesce(sum(${effectiveReadingVolumeSql}), 0)::float
+          FROM cater_baca_meter c
+          WHERE c.thbl = ${targetThbl}
+        ) AS total_kubikasi,
         (SELECT coalesce(sum(total_tagihan), 0)::float FROM rekening_drd WHERE thbl = ${targetThbl}) AS total_rupiah,
         (SELECT count(*) FROM rute_cater)::int AS total_rute,
         (SELECT count(*) FROM petugas_cater WHERE aktif = true)::int AS total_petugas,
@@ -238,21 +249,23 @@ export class DashboardService {
 
     const row = (raw[0] || {}) as any;
     const rawTotalPelanggan = Number(row.total_pelanggan || 0);
+    const targetDpm = Number(row.target_dpm || 0);
     const totalCater = Number(row.total_cater || 0);
 
-    // KUNCI LOGIKA:
-    // Jika periode sudah TERKUNCI (closing selesai), target pelanggan adalah snapshot SL resmi periode tersebut
-    // (misalnya 22.524 di Oktober 2026), BUKAN jumlah master pelanggan saat ini yang bertambah di bulan baru (22.528).
-    const totalPelanggan = isLocked
-      ? (snapshotSl ?? totalCater)
-      : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
+    const totalPelanggan = rawTotalPelanggan;
+    const targetBacaan = targetDpm > 0
+      ? targetDpm
+      : isLocked
+        ? (snapshotSl ?? totalCater)
+        : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
 
     const persenSelesai = isLocked
       ? 100
-      : (totalPelanggan > 0 ? Math.min(100, Math.round((totalCater / totalPelanggan) * 1000) / 10) : 0);
+      : (targetBacaan > 0 ? Math.min(100, Math.round((totalCater / targetBacaan) * 1000) / 10) : 0);
 
     return {
       totalPelanggan,
+      targetDpm: targetBacaan,
       totalCater,
       totalNormal: Number(row.total_normal || 0),
       totalAnomali: Number(row.total_anomali || 0),
@@ -277,11 +290,13 @@ export class DashboardService {
         k.kode,
         k.nama,
         count(DISTINCT p.nolg)::int AS jumlah_pelanggan,
-        coalesce(sum(c.pakai_m3), 0)::float AS total_pakai,
+        coalesce(sum(${effectiveReadingVolumeSql}), 0)::float AS total_pakai,
         coalesce(sum(r.total_tagihan), 0)::float AS total_rupiah
       FROM kecamatan k
       LEFT JOIN kelurahan kel ON kel.kecamatan_kode = k.kode
-      LEFT JOIN pelanggan p ON p.kelurahan_kode = kel.kode
+      LEFT JOIN pelanggan p
+        ON p.kelurahan_kode = kel.kode
+        AND p.status IN ('PELANGGAN AKTIF', 'AKTIF')
       LEFT JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${targetThbl}
       LEFT JOIN rekening_drd r ON r.nolg = p.nolg AND r.thbl = ${targetThbl}
       GROUP BY k.kode, k.nama
@@ -311,12 +326,13 @@ export class DashboardService {
         p.tarif_kode as kode, 
         coalesce(t.nama, p.tarif_kode) as nama, 
         count(DISTINCT p.nolg)::int as total_pelanggan, 
-        coalesce(sum(c.pakai_m3), 0)::float as total_pakai, 
+        coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as total_pakai,
         coalesce(sum(r.total_tagihan), 0)::float as total_rupiah 
       FROM pelanggan p 
       LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode 
       LEFT JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${targetThbl}
       LEFT JOIN rekening_drd r ON r.nolg = p.nolg AND r.thbl = ${targetThbl}
+      WHERE p.status IN ('PELANGGAN AKTIF', 'AKTIF')
       GROUP BY p.tarif_kode, t.nama 
       ORDER BY total_pelanggan DESC 
       LIMIT 6

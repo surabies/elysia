@@ -108,7 +108,7 @@ function formatDesimal(value: number): string {
 }
 
 export function KartuMetrik({ periode, summary }: KartuMetrikProps) {
-  const belumTerbaca = Math.max(summary.totalPelanggan - summary.totalCater, 0)
+  const belumTerbaca = Math.max(summary.targetDpm - summary.totalCater, 0)
   const rataPelangganPerRute =
     summary.totalRute > 0
       ? Math.round(summary.totalPelanggan / summary.totalRute)
@@ -125,16 +125,16 @@ export function KartuMetrik({ periode, summary }: KartuMetrikProps) {
       : 0
 
   const rasioTerbaca =
-    summary.totalPelanggan > 0
-      ? Math.min(1, summary.totalCater / summary.totalPelanggan)
+    summary.targetDpm > 0
+      ? Math.min(1, summary.totalCater / summary.targetDpm)
       : 0
   const rasioNormal =
-    summary.totalPelanggan > 0
-      ? Math.min(1, summary.totalNormal / summary.totalPelanggan)
+    summary.targetDpm > 0
+      ? Math.min(1, summary.totalNormal / summary.targetDpm)
       : 0
   const rasioAnomali =
-    summary.totalPelanggan > 0
-      ? Math.min(1, summary.totalAnomali / summary.totalPelanggan)
+    summary.targetDpm > 0
+      ? Math.min(1, summary.totalAnomali / summary.targetDpm)
       : 0
   const rasioDrd =
     summary.totalRupiahDrd > 0 ? Math.max(rasioTerbaca, 0.05) : 0
@@ -147,7 +147,7 @@ export function KartuMetrik({ periode, summary }: KartuMetrikProps) {
       href: "/pelanggan",
       primaryValue: formatAngka(summary.totalPelanggan),
       unit: "SL",
-      progressLabel: `Cakupan pembacaan pelanggan ${formatDesimal(rasioTerbaca * 100)}%`,
+      progressLabel: `Cakupan target DPM ${formatDesimal(rasioTerbaca * 100)}%`,
       progressSegments: [
         {
           ratio: rasioTerbaca,
@@ -175,7 +175,7 @@ export function KartuMetrik({ periode, summary }: KartuMetrikProps) {
       icon: Gauge,
       href: "/cater",
       primaryValue: `${formatDesimal(summary.persenSelesai)}%`,
-      secondaryNote: `${formatAngka(summary.totalCater)} / ${formatAngka(summary.totalPelanggan)}`,
+      secondaryNote: `${formatAngka(summary.totalCater)} / ${formatAngka(summary.targetDpm)}`,
       progressLabel: `Progres normal ${formatDesimal(rasioNormal * 100)}%, anomali ${formatDesimal(rasioAnomali * 100)}%`,
       progressSegments: [
         { ratio: rasioNormal, colorClass: "bg-emerald-500" },
@@ -201,12 +201,12 @@ export function KartuMetrik({ periode, summary }: KartuMetrikProps) {
     },
     {
       id: "volume-air",
-      title: "Volume Air Terbaca",
+      title: "Kubikasi Efektif",
       icon: Droplets,
       href: "/progres/cater",
       primaryValue: formatAngka(summary.totalKubikasiM3),
       unit: "m³",
-      progressLabel: `Cakupan volume terbaca ${formatDesimal(rasioTerbaca * 100)}%`,
+      progressLabel: `Cakupan catat meter ${formatDesimal(rasioTerbaca * 100)}% (termasuk koreksi operator)`,
       progressSegments: [
         { ratio: rasioTerbaca, colorClass: "bg-sky-500" },
       ],

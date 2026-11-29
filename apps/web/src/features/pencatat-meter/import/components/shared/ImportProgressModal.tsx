@@ -76,37 +76,46 @@ export function ImportProgressModal({
 }: ImportProgressModalProps) {
   if (!progress || !progress.isActive) return null;
 
-  const isCompleted = progress.stage === "completed" || progress.percent >= 100;
+  const isCompleted = progress.stage === "completed";
+  const isFailed = progress.stage === "failed";
   const isReading = progress.stage === "reading";
   const sisa = Math.max(0, progress.total - progress.processed);
 
-  const headerTone: ImportTone = isCompleted
-    ? "green"
-    : isReading
+  const headerTone: ImportTone = isFailed
+    ? "red"
+    : isCompleted
+      ? "green"
+      : isReading
       ? "amber"
       : "neutral";
 
-  const HeaderIcon = isCompleted
-    ? CheckCircle2
-    : isReading
+  const HeaderIcon = isFailed
+    ? AlertCircle
+    : isCompleted
+      ? CheckCircle2
+      : isReading
       ? Loader2
       : Database;
 
   const title =
-    progress.customTitle ||
-    (isCompleted
-      ? "Proses Selesai"
-      : isReading
-        ? "Membaca Berkas dari Perangkat"
-        : defaultTitle || "Mengimpor & Memetakan Data");
+    isFailed
+      ? "Proses Gagal"
+      : progress.customTitle ||
+        (isCompleted
+          ? "Proses Selesai"
+          : isReading
+            ? "Membaca Berkas dari Perangkat"
+            : defaultTitle || "Mengimpor & Memetakan Data");
 
   const description =
-    progress.customDescription ||
-    (isCompleted
-      ? "Seluruh baris data telah berhasil diproses ke database."
-      : isReading
-        ? "Mempersiapkan dan mem-parsing berkas CSV..."
-        : defaultDescription || "Menyimpan data transaksi ke tabel cater_baca_meter...");
+    isFailed
+      ? "Server tidak menyelesaikan proses. Periksa pesan kegagalan sebelum mencoba kembali."
+      : progress.customDescription ||
+        (isCompleted
+          ? "Seluruh baris data telah berhasil diproses ke database."
+          : isReading
+            ? "Mempersiapkan dan mem-parsing berkas CSV..."
+            : defaultDescription || "Menyimpan data transaksi ke tabel cater_baca_meter...");
 
   return (
     <Dialog open onOpenChange={() => {}}>
@@ -128,7 +137,7 @@ export function ImportProgressModal({
                 className={cn(
                   "size-5",
                   isReading && !isCompleted && "animate-spin",
-                  !isReading && !isCompleted && "animate-pulse",
+                  !isReading && !isCompleted && !isFailed && "animate-pulse",
                 )}
                 aria-hidden
               />
@@ -147,12 +156,14 @@ export function ImportProgressModal({
         <div className="space-y-2 py-3" aria-live="polite">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-copy-13 text-muted-foreground">
-              {!isCompleted && (
+              {!isCompleted && !isFailed && (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden />
               )}
               {isCompleted
                 ? "Selesai 100%"
-                : `Memproses... (${progress.processed.toLocaleString("id-ID")}/${progress.total.toLocaleString("id-ID")})`}
+                : isFailed
+                  ? "Proses gagal"
+                  : `Memproses... (${progress.processed.toLocaleString("id-ID")}/${progress.total.toLocaleString("id-ID")})`}
             </span>
             <span className="text-label-14-mono tabular-nums text-foreground">
               {progress.percent}%

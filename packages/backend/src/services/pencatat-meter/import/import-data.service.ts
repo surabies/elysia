@@ -14,7 +14,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { eq, sql, and, inArray, desc } from 'drizzle-orm';
+import { eq, sql, and, inArray, desc, or } from 'drizzle-orm';
 import {
   db,
   pelanggan,
@@ -30,6 +30,9 @@ import {
   kelurahan,
   wilayahAdministrasi,
   masterKondisiCatat,
+  getActivePeriode,
+  riwayatRNomor,
+  periodePenagihan,
 } from '@cater/db';
 import {
   isCloudinaryConfigured,
@@ -165,6 +168,35 @@ export interface RNomorItem {
   nomorBa?: string;
   standCabut?: number;
   alasan?: string;
+}
+
+export function resolveRNomorDate(value: string) {
+  const raw = value.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  const localMatch = /^(\d{2})[/-](\d{2})[/-](\d{4})$/.exec(raw);
+  const year = Number(isoMatch?.[1] ?? localMatch?.[3]);
+  const month = Number(isoMatch?.[2] ?? localMatch?.[2]);
+  const day = Number(isoMatch?.[3] ?? localMatch?.[1]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    !raw ||
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new Error(`Tanggal putus tidak valid: "${value}". Gunakan YYYY-MM-DD atau DD/MM/YYYY.`);
+  }
+
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  return {
+    tanggalPutus: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    periodeBacaanAkhir: `${nextYear}${String(nextMonth).padStart(2, '0')}`,
+  };
 }
 
 export interface PbpkCsvRow {
@@ -1299,8 +1331,21 @@ export class ImportDataService {
                 and(
                   eq(daftarCatat.periode, thbl),
                   inArray(daftarCatat.nolg, nolgChunk),
-                  eq(daftarCatat.status, 'BELUM_DICATAT')
+                  or(
+                    eq(daftarCatat.status, 'BELUM_DICATAT'),
+                    eq(daftarCatat.sumber, 'R_NOMOR'),
+                  ),
                 )
+              );
+            await tx
+              .update(riwayatRNomor)
+              .set({ status: 'FINAL_READ_RECORDED', updatedAt: new Date() })
+              .where(
+                and(
+                  eq(riwayatRNomor.periodeBacaanAkhir, thbl),
+                  inArray(riwayatRNomor.nolg, nolgChunk),
+                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
+                ),
               );
           }
         });
@@ -1465,25 +1510,160 @@ export class ImportDataService {
       gagal: 0,
       detail: [] as { nolg: string; status: 'SUCCESS' | 'FAILED'; error?: string }[],
     };
+    const seenNolgs = new Set<string>();
 
     for (const item of items) {
       try {
-        const [cust] = await db
-          .select({ nolg: pelanggan.nolg, status: pelanggan.status })
-          .from(pelanggan)
-          .where(eq(pelanggan.nolg, item.nolg));
-
-        if (!cust) {
-          throw new Error(`Nomor langganan ${item.nolg} tidak ditemukan.`);
+        if (typeof item.nolg !== 'string') throw new Error('Nomor langganan tidak valid.');
+        if (typeof item.tglPutus !== 'string' || !item.tglPutus.trim()) {
+          throw new Error(`Tanggal putus untuk ${item.nolg} wajib diisi.`);
         }
+        if (typeof item.standCabut !== 'number') {
+          throw new Error(`Stand cabut untuk ${item.nolg} wajib berupa angka.`);
+        }
+        const nolg = item.nolg.trim();
+        if (!nolg) throw new Error('Nomor langganan kosong.');
+        if (seenNolgs.has(nolg)) {
+          throw new Error(`Nomor langganan ${nolg} muncul lebih dari sekali dalam berkas R-Nomor.`);
+        }
+        seenNolgs.add(nolg);
+        if (!Number.isFinite(item.standCabut) || item.standCabut < 0) {
+          throw new Error(`Stand cabut untuk ${nolg} tidak valid.`);
+        }
+        const { tanggalPutus, periodeBacaanAkhir } = resolveRNomorDate(item.tglPutus);
 
-        await db
-          .update(pelanggan)
-          .set({
-            status: 'NON AKTIF (R)',
-            updatedAt: new Date(),
-          })
-          .where(eq(pelanggan.nolg, item.nolg));
+        await db.transaction(async (tx) => {
+          const [cust] = await tx
+            .select({
+              nolg: pelanggan.nolg,
+              nama: pelanggan.nama,
+              status: pelanggan.status,
+              ruteKode: pelanggan.ruteKode,
+              noUrutRute: pelanggan.noUrutRute,
+              petugasDefault: ruteCater.pencatatDefault,
+            })
+            .from(pelanggan)
+            .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
+            .where(eq(pelanggan.nolg, nolg));
+
+          if (!cust) {
+            throw new Error(`Nomor langganan ${nolg} tidak ditemukan.`);
+          }
+
+          const [existingEvent] = await tx
+            .select({ id: riwayatRNomor.id, status: riwayatRNomor.status })
+            .from(riwayatRNomor)
+            .where(
+              and(
+                eq(riwayatRNomor.nolg, nolg),
+                eq(riwayatRNomor.tanggalPutus, tanggalPutus),
+              ),
+            );
+          if (existingEvent?.status === 'CANCELLED_BY_RECONNECTION') {
+            throw new Error(`R-Nomor ${tanggalPutus} untuk ${nolg} pernah dibatalkan oleh sambung kembali.`);
+          }
+          if (
+            cust.status.trim().toUpperCase() === 'NON AKTIF (R)' &&
+            !existingEvent
+          ) {
+            throw new Error(`Pelanggan ${nolg} sudah berstatus NON AKTIF (R); proses sambung kembali harus tercatat sebelum R-Nomor baru.`);
+          }
+
+          const [lockedPeriod] = await tx
+            .select({ status: periodePenagihan.status })
+            .from(periodePenagihan)
+            .where(eq(periodePenagihan.periode, periodeBacaanAkhir));
+          if (lockedPeriod?.status === 'TERKUNCI') {
+            throw new Error(`Periode bacaan akhir ${periodeBacaanAkhir} sudah terkunci; R-Nomor tidak dapat diimpor sebagai target baru.`);
+          }
+          const [finalReading] = await tx
+            .select({ id: caterBacaMeter.id })
+            .from(caterBacaMeter)
+            .where(
+              and(
+                eq(caterBacaMeter.thbl, periodeBacaanAkhir),
+                eq(caterBacaMeter.nolg, nolg),
+              ),
+            );
+          const eventStatus =
+            existingEvent?.status === 'FINAL_READ_RECORDED' || finalReading
+              ? 'FINAL_READ_RECORDED'
+              : 'PENDING_FINAL_READ';
+
+          const now = new Date();
+          await tx
+            .insert(riwayatRNomor)
+            .values({
+              id: existingEvent?.id ?? crypto.randomUUID(),
+              nolg,
+              tanggalPutus,
+              periodeBacaanAkhir,
+              nomorBa: item.nomorBa?.trim() || null,
+              standCabut: String(item.standCabut),
+              alasan: item.alasan?.trim() || null,
+              status: eventStatus,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [riwayatRNomor.nolg, riwayatRNomor.tanggalPutus],
+              set: {
+                periodeBacaanAkhir,
+                nomorBa: item.nomorBa?.trim() || null,
+                standCabut: String(item.standCabut),
+                alasan: item.alasan?.trim() || null,
+                status: finalReading
+                  ? 'FINAL_READ_RECORDED'
+                  : sql`${riwayatRNomor.status}`,
+                updatedAt: now,
+              },
+            });
+
+          // R-Nomor hanya membentuk event pemutusan yang menunggu bacaan akhir.
+          // Status master belum ditutup oleh proses impor agar master N+1 tetap
+          // dapat direkonsiliasi oleh operator dan belum ada pemutusan otomatis.
+
+          await tx
+            .insert(daftarCatat)
+            .values({
+              id: `dpm-${periodeBacaanAkhir}-${nolg}`,
+              periode: periodeBacaanAkhir,
+              nolg,
+              ruteKode: cust.ruteKode,
+              petugasId: cust.petugasDefault,
+              urutan: cust.noUrutRute && cust.noUrutRute > 0 ? cust.noUrutRute : 1,
+              standAwal: String(item.standCabut),
+              pakaiLalu: '0',
+              sumber: 'R_NOMOR',
+              status: eventStatus === 'FINAL_READ_RECORDED' ? 'DICATAT' : 'BELUM_DICATAT',
+              catatan: `Bacaan akhir R-Nomor ${item.nomorBa?.trim() || tanggalPutus}`,
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: [daftarCatat.periode, daftarCatat.nolg],
+              set: {
+                ruteKode: cust.ruteKode,
+                petugasId: cust.petugasDefault,
+                standAwal: String(item.standCabut),
+                pakaiLalu: '0',
+                sumber: 'R_NOMOR',
+                status:
+                  eventStatus === 'FINAL_READ_RECORDED'
+                    ? 'DICATAT'
+                    : sql`${daftarCatat.status}`,
+                catatan: `Bacaan akhir R-Nomor ${item.nomorBa?.trim() || tanggalPutus}`,
+                updatedAt: now,
+              },
+            });
+
+          const [targetDpmCount] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(daftarCatat)
+            .where(and(eq(daftarCatat.periode, periodeBacaanAkhir), sql`${daftarCatat.status} != 'DICABUT'`));
+          await tx
+            .update(periodePenagihan)
+            .set({ jumlahSl: targetDpmCount?.count ?? 0, updatedAt: now })
+            .where(eq(periodePenagihan.periode, periodeBacaanAkhir));
+        });
 
         results.sukses++;
         results.detail.push({ nolg: item.nolg, status: 'SUCCESS' });
@@ -1613,10 +1793,11 @@ export class ImportDataService {
   /**
    * Eksekusi Import PBPK ke Database (Master Pelanggan, Water Meter & DPM)
    */
-  async importPbpk(rows: PbpkCsvRow[], targetPeriode = '202612') {
+  async importPbpk(rows: PbpkCsvRow[], targetPeriodeInput?: string) {
     if (!rows || rows.length === 0) {
       throw new Error('Data PBPK kosong.');
     }
+    const targetPeriode = targetPeriodeInput ?? (await getActivePeriode());
 
     const stats = {
       total: rows.length,
@@ -1768,22 +1949,17 @@ export class ImportDataService {
               },
             });
 
-          // 2. Integritas FK: Pastikan ruteCater & golonganTarif tersedia & ambil petugas default rute
-          await tx
-            .insert(ruteCater)
-            .values({
-              kode: ruteKode,
-              seksiNama:
-                ruteKode === '99999'
-                  ? 'Rute Belum Ditentukan (PBPK)'
-                  : `Rute ${ruteKode}`,
-            })
-            .onConflictDoNothing({ target: ruteCater.kode });
-
+          // Rute PBPK harus sudah terdaftar; import tidak membuat rute placeholder secara diam-diam.
+          if (ruteKode === '99999') {
+            throw new Error(`Rute untuk ${normalizedNolg} belum dapat dipetakan dari berkas PBPK.`);
+          }
           const [ruteInfo] = await tx
             .select({ pencatatDefault: ruteCater.pencatatDefault })
             .from(ruteCater)
             .where(eq(ruteCater.kode, ruteKode));
+          if (!ruteInfo) {
+            throw new Error(`Rute ${ruteKode} untuk ${normalizedNolg} belum tersedia di master rute.`);
+          }
 
           await tx
             .insert(golonganTarif)
@@ -1885,6 +2061,43 @@ export class ImportDataService {
           }
 
           if (row.mutasian === 'PK') {
+            const pendingRNomor = await tx
+              .select({ periodeBacaanAkhir: riwayatRNomor.periodeBacaanAkhir })
+              .from(riwayatRNomor)
+              .where(
+                and(
+                  eq(riwayatRNomor.nolg, normalizedNolg),
+                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
+                ),
+              );
+
+            await tx
+              .update(riwayatRNomor)
+              .set({ status: 'CANCELLED_BY_RECONNECTION', updatedAt: new Date() })
+              .where(
+                and(
+                  eq(riwayatRNomor.nolg, normalizedNolg),
+                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
+                ),
+              );
+
+            for (const event of pendingRNomor) {
+              await tx
+                .update(daftarCatat)
+                .set({
+                  sumber: 'MANUAL',
+                  catatan: `Target bacaan akhir R-Nomor dialihkan karena sambung kembali (PK)`,
+                  updatedAt: new Date(),
+                })
+                .where(
+                  and(
+                    eq(daftarCatat.nolg, normalizedNolg),
+                    eq(daftarCatat.periode, event.periodeBacaanAkhir),
+                    eq(daftarCatat.sumber, 'R_NOMOR'),
+                  ),
+                );
+            }
+
             stats.pk++;
           } else {
             stats.pb++;
@@ -1905,6 +2118,45 @@ export class ImportDataService {
                   : `${yr}${String(mo + 1).padStart(2, '0')}`;
               })()
             : targetPeriode;
+
+          if (finalUrutRute > 0) {
+              const [masterConflict] = await tx
+                .select({ nolg: pelanggan.nolg, nama: pelanggan.nama })
+                .from(pelanggan)
+                .where(
+                  and(
+                    eq(pelanggan.ruteKode, ruteKode),
+                    eq(pelanggan.noUrutRute, finalUrutRute),
+                    sql`${pelanggan.nolg} <> ${normalizedNolg}`,
+                    sql`${pelanggan.status} NOT IN ('DICABUT', 'NON AKTIF', 'NON AKTIF (R)')`,
+                  ),
+                )
+                .limit(1);
+              if (masterConflict) {
+                throw new Error(
+                  `Urutan ${finalUrutRute} pada rute ${ruteKode} sudah digunakan pelanggan ${masterConflict.nolg}.`,
+                );
+              }
+
+              const [dpmConflict] = await tx
+                .select({ nolg: daftarCatat.nolg })
+                .from(daftarCatat)
+                .where(
+                  and(
+                    eq(daftarCatat.periode, effectivePeriode),
+                    eq(daftarCatat.ruteKode, ruteKode),
+                    eq(daftarCatat.urutan, finalUrutRute),
+                    sql`${daftarCatat.nolg} <> ${normalizedNolg}`,
+                    sql`${daftarCatat.status} != 'DICABUT'`,
+                  ),
+                )
+                .limit(1);
+              if (dpmConflict) {
+                throw new Error(
+                  `Urutan ${finalUrutRute} pada rute ${ruteKode} sudah dipakai di DPM ${effectivePeriode} oleh ${dpmConflict.nolg}.`,
+                );
+              }
+          }
 
           const [existingReadingInTarget] = await tx
             .select({ id: caterBacaMeter.id })

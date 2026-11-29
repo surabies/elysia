@@ -1,5 +1,6 @@
 export interface CaterStats {
   totalPelanggan: number;
+  targetDpm: number;
   totalRute: number;
   totalPetugas: number;
   totalTercatat: number;

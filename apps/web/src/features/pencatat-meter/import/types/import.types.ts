@@ -27,7 +27,7 @@ export interface ImportProgressState {
   gagal: number;
   percent: number;
   currentLabel?: string;
-  stage: "reading" | "uploading" | "completed";
+  stage: "reading" | "uploading" | "completed" | "failed";
   customTitle?: string;
   customDescription?: string;
   isCancelling?: boolean;
@@ -75,7 +75,7 @@ export interface RNomorRow {
   alamat: string;
   tglPutus: string;
   nomorBa: string;
-  standCabut: number;
+  standCabut?: number;
   alasan: string;
 }
 

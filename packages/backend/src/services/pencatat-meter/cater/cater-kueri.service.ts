@@ -29,7 +29,18 @@ export class CaterKueriService {
 
     const [pelangganCount] = await db
       .select({ count: sql<number>`count(*)::int` })
-      .from(pelanggan);
+      .from(pelanggan)
+      .where(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`);
+
+    const [dpmCount] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(daftarCatat)
+      .where(
+        and(
+          eq(daftarCatat.periode, targetThbl),
+          sql`${daftarCatat.status} != 'DICABUT'`,
+        ),
+      );
 
     const [ruteCount] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -66,12 +77,16 @@ export class CaterKueriService {
 
     const totalTercatat = caterStats?.totalTercatat ?? 0;
     const rawTotalPelanggan = pelangganCount?.count ?? 0;
-    const totalPelanggan = isLocked
-      ? (snapshotSl ?? totalTercatat)
-      : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
+    const dpmTarget = dpmCount?.count ?? 0;
+    const targetDpm = dpmTarget > 0
+      ? dpmTarget
+      : isLocked
+        ? (snapshotSl ?? totalTercatat)
+        : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
 
     return {
-      totalPelanggan,
+      totalPelanggan: rawTotalPelanggan,
+      targetDpm,
       totalRute: ruteCount?.count ?? 0,
       totalPetugas: petugasCount?.count ?? 0,
       totalTercatat,

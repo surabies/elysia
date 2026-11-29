@@ -9,6 +9,7 @@ import {
   masterKondisiCatat,
   waterMeter,
   waterMeterMutasi,
+  riwayatRNomor,
 } from "@cater/db";
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
 import { evaluasiGuardBacaanMeter } from "@cater/backend/domain/cater/guard-bacaan.engine";
@@ -375,11 +376,6 @@ export class CaterVerifikasiService {
       }
     }
 
-    const isDicabut =
-      kodeTmssFinal === "D" ||
-      namaKondisiFinal === "DI CABUT" ||
-      namaKondisiFinal === "DICABUT";
-
     // Evaluasi anomali terpusat (SSOT)
     const { rules, maps, versi } = await aturanAnomaliService.getCachedEngineContext();
     const evalRes = evaluasiAnomaliBaris(
@@ -511,11 +507,41 @@ export class CaterVerifikasiService {
       await tx
         .update(daftarCatat)
         .set({
-          status: isDicabut ? "DICABUT" : "DICATAT",
+          status: "DICATAT",
           selesaiAt: new Date(),
           updatedAt: new Date(),
         })
         .where(and(eq(daftarCatat.periode, thbl), eq(daftarCatat.nolg, nolg)));
+
+      await tx
+        .update(riwayatRNomor)
+        .set({ status: "FINAL_READ_RECORDED", updatedAt: new Date() })
+        .where(
+          and(
+            eq(riwayatRNomor.nolg, nolg),
+            eq(riwayatRNomor.periodeBacaanAkhir, thbl),
+            eq(riwayatRNomor.status, "PENDING_FINAL_READ"),
+          ),
+        );
+
+      const [finalRNomor] = await tx
+        .select({ nolg: riwayatRNomor.nolg })
+        .from(riwayatRNomor)
+        .where(
+          and(
+            eq(riwayatRNomor.nolg, nolg),
+            eq(riwayatRNomor.periodeBacaanAkhir, thbl),
+            eq(riwayatRNomor.status, "FINAL_READ_RECORDED"),
+          ),
+        )
+        .limit(1);
+
+      if (finalRNomor) {
+        await tx
+          .update(pelanggan)
+          .set({ status: "DICABUT", updatedAt: new Date() })
+          .where(eq(pelanggan.nolg, nolg));
+      }
 
       if (adaTaksasiManual && operatorUserId) {
         await tx.insert(caterVerifikasiLog).values({
@@ -533,15 +559,6 @@ export class CaterVerifikasiService {
         });
       }
 
-      if (isDicabut) {
-        await tx
-          .update(pelanggan)
-          .set({
-            status: "DICABUT",
-            updatedAt: new Date(),
-          })
-          .where(eq(pelanggan.nolg, nolg));
-      }
     });
 
     return {

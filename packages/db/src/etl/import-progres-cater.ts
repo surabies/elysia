@@ -564,10 +564,8 @@ export async function importProgresCater(
       });
     }
 
-    // Aturan Status Pelanggan & Flag Verifikasi:
-    // 1. Jika ketcatat == 'DICABUT' atau tmss == 'D' (29 pelanggan): status = 'DICABUT'
-    // 2. Jika mutasinama in ('tupsp','tupsm') tetapi ketcatat != 'DICABUT' (6 pelanggan):
-    //    tetap aktif di DPM 202611, tetapi diberi flag perluVerifikasi = true
+    // Kondisi bacaan periode tidak mengubah status master; status master mengikuti mutasi pelanggan.
+    // Status DICABUT pada data bacaan tetap tersimpan pada transaksi periode untuk kebutuhan billing/audit.
     const isDicabut = r.ketcatat === "DICABUT" || r.tmss === "D";
     const isTupsNonDicabut = !isDicabut && r.mutasinama !== "PELANGGAN AKTIF";
 
@@ -613,7 +611,6 @@ export async function importProgresCater(
       );
     }
 
-    const statusMaster = isDicabut ? "DICABUT" : r.mutasinama;
     const perluVerifikasi = isTupsNonDicabut || !isValidUniqueMeter;
     const catatanVerifikasi =
       catatanReasons.length > 0 ? catatanReasons.join(" | ") : null;
@@ -629,7 +626,7 @@ export async function importProgresCater(
       noTelp: r.noTelp,
       jmlPenghuni: 0,
       isMbr: r.ismbr,
-      status: statusMaster,
+      status: r.mutasinama || "PELANGGAN AKTIF",
       tarifKode: r.trp,
       kelurahanKode: r.kdkel?.trim() ? r.kdkel.trim().toUpperCase() : (r.ruteKode && r.ruteKode.length >= 3 ? r.ruteKode.slice(0, 3).toUpperCase() : null),
       ruteKode: r.ruteKode || null,
@@ -655,9 +652,9 @@ export async function importProgresCater(
       standAwal: String(r.stml),
       pakaiLalu: String(r.pakailalu),
       sumber: "CARRY_OVER",
-      status: isDicabut ? "DICABUT" : "DICATAT",
+      status: "DICATAT",
       selesaiAt: r.tglCatat,
-      catatan: isDicabut ? "Pelanggan DICABUT pada periode ini" : null,
+      catatan: isDicabut ? "Kondisi bacaan DI CABUT; status master mengikuti data mutasi pelanggan" : null,
     });
 
     const resolvedKondisi = resolveKondisiCatatWithPriority(

@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { db, type MultiPolygonGeometry } from "@cater/db";
 import {
   dashboardService,
+  effectiveReadingVolumeSql,
   formatPeriodeInfo,
   type PeriodeOption,
 } from "./dashboard.service";
@@ -103,6 +104,7 @@ export interface AnalyticsPageData {
   serviceAreaRisks: ServiceAreaRisk[];
   anomalies: AnomalyCategory[];
   totalPelanggan: number;
+  targetDpm: number;
   totalBaca: number;
   totalKubikasi: number;
   rataRataHarian: number;
@@ -129,19 +131,19 @@ export class AnalyticsService {
    */
   async getDailyTrends(
     thbl: string,
-    totalTarget: number = 22549,
+    totalTarget: number,
   ): Promise<DailyTrendItem[]> {
     const raw = await db.execute(sql`
       SELECT 
-        to_char(tgl_catat, 'YYYY-MM-DD') as tanggal,
-        to_char(tgl_catat, 'DD') as hari,
+        to_char(c.tgl_catat, 'YYYY-MM-DD') as tanggal,
+        to_char(c.tgl_catat, 'DD') as hari,
         count(*)::int as total,
-        count(CASE WHEN is_anomali = false AND (kode_anomali_utama IS NULL OR kode_anomali_utama NOT LIKE 'WARN_%') THEN 1 END)::int as normal,
-        count(CASE WHEN is_anomali = true THEN 1 END)::int as anomali,
-        coalesce(sum(pakai_m3), 0)::float as kubikasi
-      FROM cater_baca_meter
-      WHERE thbl = ${thbl} AND tgl_catat IS NOT NULL
-      GROUP BY to_char(tgl_catat, 'YYYY-MM-DD'), to_char(tgl_catat, 'DD')
+        count(CASE WHEN c.is_anomali = false AND (c.kode_anomali_utama IS NULL OR c.kode_anomali_utama NOT LIKE 'WARN_%') THEN 1 END)::int as normal,
+        count(CASE WHEN c.is_anomali = true THEN 1 END)::int as anomali,
+        coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as kubikasi
+      FROM cater_baca_meter c
+      WHERE c.thbl = ${thbl} AND c.tgl_catat IS NOT NULL
+      GROUP BY to_char(c.tgl_catat, 'YYYY-MM-DD'), to_char(c.tgl_catat, 'DD')
       ORDER BY tanggal ASC
     `);
 
@@ -178,17 +180,17 @@ export class AnalyticsService {
     const raw = await db.execute(sql`
       SELECT
         CASE 
-          WHEN pakai_m3 = 0 THEN '0'
-          WHEN pakai_m3 > 0 AND pakai_m3 <= 10 THEN '1-10'
-          WHEN pakai_m3 > 10 AND pakai_m3 <= 20 THEN '11-20'
-          WHEN pakai_m3 > 20 AND pakai_m3 <= 30 THEN '21-30'
-          WHEN pakai_m3 > 30 AND pakai_m3 <= 50 THEN '31-50'
+          WHEN ${effectiveReadingVolumeSql} = 0 THEN '0'
+          WHEN ${effectiveReadingVolumeSql} > 0 AND ${effectiveReadingVolumeSql} <= 10 THEN '1-10'
+          WHEN ${effectiveReadingVolumeSql} > 10 AND ${effectiveReadingVolumeSql} <= 20 THEN '11-20'
+          WHEN ${effectiveReadingVolumeSql} > 20 AND ${effectiveReadingVolumeSql} <= 30 THEN '21-30'
+          WHEN ${effectiveReadingVolumeSql} > 30 AND ${effectiveReadingVolumeSql} <= 50 THEN '31-50'
           ELSE '>50'
         END as kategori,
         count(*)::int as jumlah_sl,
-        coalesce(sum(pakai_m3), 0)::float as total_m3
-      FROM cater_baca_meter
-      WHERE thbl = ${thbl}
+        coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as total_m3
+      FROM cater_baca_meter c
+      WHERE c.thbl = ${thbl}
       GROUP BY kategori
     `);
 
@@ -244,7 +246,7 @@ export class AnalyticsService {
         p.id as kodepetugas,
         p.nama,
         count(c.nolg)::int as total_baca,
-        coalesce(sum(c.pakai_m3), 0)::float as total_kubikasi,
+        coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as total_kubikasi,
         count(CASE WHEN c.nolg IS NOT NULL AND c.is_anomali = true THEN 1 END)::int as anomali_count
       FROM petugas_cater p
       LEFT JOIN cater_baca_meter c
@@ -376,8 +378,8 @@ export class AnalyticsService {
           )::int AS catatan_non_normal,
           count(*) FILTER (
             WHERE c.pakai_lalu >= 5
-              AND c.pakai_m3 >= c.pakai_lalu * 2
-              AND c.pakai_m3 - c.pakai_lalu >= 10
+              AND ${effectiveReadingVolumeSql} >= c.pakai_lalu * 2
+              AND ${effectiveReadingVolumeSql} - c.pakai_lalu >= 10
           )::int AS lonjakan_pemakaian,
           count(*) FILTER (
             WHERE c.stma < c.stml
@@ -485,7 +487,7 @@ export class AnalyticsService {
       serviceAreaRisks,
       anomalies,
     ] = await Promise.all([
-      this.getDailyTrends(periode.thbl, summary.totalPelanggan),
+      this.getDailyTrends(periode.thbl, summary.targetDpm),
       this.getConsumptionBuckets(periode.thbl),
       this.getOfficersProductivity(periode.thbl),
       this.getRegionalTrends(periode.thbl),
@@ -513,6 +515,7 @@ export class AnalyticsService {
       serviceAreaRisks,
       anomalies,
       totalPelanggan: summary.totalPelanggan,
+      targetDpm: summary.targetDpm,
       totalBaca: summary.totalCater,
       totalKubikasi: summary.totalKubikasiM3,
       rataRataHarian,

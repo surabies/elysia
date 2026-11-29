@@ -13,7 +13,8 @@ describe("Analytics Metric Cards (Vercel Geist Pattern)", () => {
       bulan: "10",
       tahun: "2026",
     },
-    totalPelanggan: 22549,
+    totalPelanggan: 22542,
+    targetDpm: 22539,
     totalBaca: 20100,
     totalKubikasi: 348120,
     rataRataHarian: 1340,
@@ -75,6 +76,8 @@ describe("Analytics Metric Cards (Vercel Geist Pattern)", () => {
     // Kartu 1: Keterbacaan Meter (Varian Segments)
     expect(card1.id).toBe("keterbacaan-meter");
     expect(card1.title).toBe("Keterbacaan Meter");
+    expect(card1.denominator).toBe("/ 22.539");
+    expect(card1.helperText).toBe("Dari 22.539 target DPM periode ini");
     expect(card1.visual.type).toBe("segments");
     if (card1.visual.type === "segments") {
       expect(card1.visual.items).toHaveLength(3);
@@ -127,6 +130,7 @@ describe("Analytics Metric Cards (Vercel Geist Pattern)", () => {
         tahun: "2026",
       },
       totalPelanggan: 0,
+      targetDpm: 0,
       totalBaca: 0,
       totalKubikasi: 0,
       rataRataHarian: 0,
@@ -145,6 +149,23 @@ describe("Analytics Metric Cards (Vercel Geist Pattern)", () => {
       expect(card.value).not.toBe("NaN");
       expect(card.helperText).toBeDefined();
       expect(card.visual).toBeDefined();
+    }
+  });
+
+  it("menggunakan target DPM periode, bukan jumlah pelanggan aktif, untuk cakupan bacaan", () => {
+    const data: AnalyticsPageData = {
+      ...mockData,
+      totalPelanggan: 22542,
+      targetDpm: 22539,
+      totalBaca: 22510,
+      dailyTrends: [],
+    };
+
+    const [coverageCard] = buildAnalyticsMetricCards(data);
+    expect(coverageCard.denominator).toBe("/ 22.539");
+    expect(coverageCard.helperText).toBe("Dari 22.539 target DPM periode ini");
+    if (coverageCard.visual.type === "segments") {
+      expect(coverageCard.visual.items.find((item) => item.id === "sisa")?.value).toBe(29);
     }
   });
 });

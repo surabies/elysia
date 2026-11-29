@@ -8,10 +8,13 @@ import {
   ruteCater,
   masterKondisiCatat,
   riwayatPemakaianHistoris,
+  riwayatRNomor,
   type ModeHitungKondisi,
 } from './schema';
 
 const UKURAN_BATCH = 1000;
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type CarryForwardDatabase = typeof db | DbTransaction;
 
 export interface KondisiRowLookup {
   kodeTmss: string;
@@ -244,6 +247,32 @@ export interface CarryForwardPeriodeInput {
   periodeLalu: string;
   periodeBaru: string;
   userId?: string | null;
+  includeOnlyNolgs?: ReadonlySet<string>;
+}
+
+export interface CarryForwardEligibilityInput {
+  status: string;
+  hasFinalRNomor: boolean;
+  hasRNomorTarget: boolean;
+  isIncludedByConfirmedPel?: boolean;
+}
+
+const NONAKTIF_MASTER_STATUSES = new Set([
+  'DICABUT',
+  'NON AKTIF',
+  'NON AKTIF (R)',
+  'MENUNGGU KONFIRMASI PEMUTUSAN',
+]);
+
+export function isIncludedInCarryForward({
+  status,
+  hasFinalRNomor,
+  hasRNomorTarget,
+  isIncludedByConfirmedPel = false,
+}: CarryForwardEligibilityInput): boolean {
+  if (isIncludedByConfirmedPel || hasRNomorTarget) return true;
+  if (hasFinalRNomor) return false;
+  return !NONAKTIF_MASTER_STATUSES.has(status.trim().toUpperCase());
 }
 
 export interface CarryForwardPeriodeResult {
@@ -259,8 +288,9 @@ export interface CarryForwardPeriodeResult {
  * Aturan Bisnis Resmi:
  * 1. Periode lalu (N) harus berstatus 'TERKUNCI'.
  * 2. Membuka periode baru (N+1) dengan status 'BERJALAN', total_m3 = NULL, total_tagihan = NULL.
- * 3. Pelanggan yang berstatus 'DICABUT' atau bacaan terakhirnya ket_catat = 'DICABUT' / tmss = 'D'
- *    ATAU daftar_catat(N).status = 'DICABUT' dilewati dari DPM periode baru (N+1).
+ * 3. Pelanggan nonaktif dilewati, kecuali tercantum pada daftar PEL yang telah dikonfirmasi
+ *    atau memiliki target bacaan akhir R-Nomor pada periode baru.
+ *    Tutupan PS tetap menjadi target DPM; eligibility mengikuti roster periode, bukan status master historis.
  * 4. Untuk seluruh pelanggan aktif lainnya:
  *    - stand_awal(N+1) = COALESCE(stma_revisi, stma) dari bacaan periode N
  *      (fallback ke daftar_catat(N).stand_awal jika bulan N terlewat/belum terbaca, fallback ke stand terakhir historis).
@@ -272,9 +302,9 @@ export interface CarryForwardPeriodeResult {
  */
 export async function carryForwardPeriode(
   input: CarryForwardPeriodeInput,
-  database: typeof db = db
+  database: CarryForwardDatabase = db
 ): Promise<CarryForwardPeriodeResult> {
-  const { periodeLalu, periodeBaru, userId = null } = input;
+  const { periodeLalu, periodeBaru, userId = null, includeOnlyNolgs } = input;
 
   // 1. Validasi periodeLalu wajib sudah TERKUNCI
   const [periodeLaluRow] = await database
@@ -301,7 +331,7 @@ export async function carryForwardPeriode(
   }
 
   // 3. Muat data master pelanggan, rute, kondisi catat, DPM periodeLalu, dan bacaan meter periodeLalu
-  const [masterRows, kondisiRows, dpmLaluRows, caterLaluRows, priorCaterCountRes, historicalUsageRows] = await Promise.all([
+  const [masterRows, kondisiRows, dpmLaluRows, caterLaluRows, dpmRNomorRows, finalRNomorRows, priorCaterCountRes, historicalUsageRows] = await Promise.all([
     database
       .select({
         nolg: pelanggan.nolg,
@@ -351,6 +381,29 @@ export async function carryForwardPeriode(
       .from(caterBacaMeter)
       .where(eq(caterBacaMeter.thbl, periodeLalu)),
     database
+      .select({
+        nolg: daftarCatat.nolg,
+        ruteKode: daftarCatat.ruteKode,
+        petugasId: daftarCatat.petugasId,
+        urutan: daftarCatat.urutan,
+        standAwal: daftarCatat.standAwal,
+        pakaiLalu: daftarCatat.pakaiLalu,
+        akumulasiTaksasiM3: daftarCatat.akumulasiTaksasiM3,
+        akumulasiPerluVerifikasi: daftarCatat.akumulasiPerluVerifikasi,
+        status: daftarCatat.status,
+      })
+      .from(daftarCatat)
+      .where(and(eq(daftarCatat.periode, periodeBaru), eq(daftarCatat.sumber, 'R_NOMOR'))),
+    database
+      .select({ nolg: riwayatRNomor.nolg })
+      .from(riwayatRNomor)
+      .where(
+        and(
+          sql`${riwayatRNomor.periodeBacaanAkhir} <= ${periodeLalu}`,
+          eq(riwayatRNomor.status, 'FINAL_READ_RECORDED'),
+        )
+      ),
+    database
       .select({ count: sql<number>`count(*)::int` })
       .from(caterBacaMeter)
       .where(sql`${caterBacaMeter.thbl} < ${periodeLalu}`),
@@ -371,6 +424,8 @@ export async function carryForwardPeriode(
 
   const dpmLaluMap = new Map(dpmLaluRows.map((d) => [d.nolg, d]));
   const caterLaluMap = new Map(caterLaluRows.map((c) => [c.nolg, c]));
+  const dpmRNomorMap = new Map(dpmRNomorRows.map((d) => [d.nolg, d]));
+  const finalRNomorSet = new Set(finalRNomorRows.map((r) => r.nolg));
 
   // Jika ada pelanggan yang tidak punya bacaan di periodeLalu dan tidak punya standAwal di dpmLalu,
   // ambil bacaan historis terakhir sebelum periodeBaru.
@@ -408,23 +463,49 @@ export async function carryForwardPeriode(
     pakaiLalu: string;
     akumulasiTaksasiM3: string;
     akumulasiPerluVerifikasi: boolean;
-    sumber: 'CARRY_OVER' | 'PBPK';
+    sumber: 'CARRY_OVER' | 'PBPK' | 'R_NOMOR';
     status: 'BELUM_DICATAT';
   }> = [];
 
   let dilewatiDicabut = 0;
 
   for (const m of masterRows) {
+    const isIncludedByConfirmedPel = includeOnlyNolgs?.has(m.nolg) ?? false;
+    if (includeOnlyNolgs && !isIncludedByConfirmedPel) {
+      continue;
+    }
+
     const dpmLalu = dpmLaluMap.get(m.nolg);
     const caterLalu = caterLaluMap.get(m.nolg);
 
-    const isDicabutMaster = m.status === 'DICABUT';
-    const isDicabutDpm = dpmLalu?.status === 'DICABUT';
-    const isDicabutCater =
-      caterLalu?.ketCatat === 'DICABUT' || caterLalu?.tmss?.trim() === 'D';
-
-    if (isDicabutMaster || isDicabutDpm || isDicabutCater) {
+    const rNomorFinal = dpmRNomorMap.get(m.nolg);
+    if (
+      !isIncludedInCarryForward({
+        status: m.status,
+        hasFinalRNomor: finalRNomorSet.has(m.nolg),
+        hasRNomorTarget: Boolean(rNomorFinal),
+        isIncludedByConfirmedPel,
+      })
+    ) {
       dilewatiDicabut++;
+      continue;
+    }
+
+    if (rNomorFinal) {
+      targetDpmRows.push({
+        id: `dpm-${periodeBaru}-${m.nolg}`,
+        periode: periodeBaru,
+        nolg: m.nolg,
+        ruteKode: rNomorFinal.ruteKode,
+        petugasId: rNomorFinal.petugasId,
+        urutan: rNomorFinal.urutan,
+        standAwal: rNomorFinal.standAwal,
+        pakaiLalu: rNomorFinal.pakaiLalu ?? '0',
+        akumulasiTaksasiM3: rNomorFinal.akumulasiTaksasiM3,
+        akumulasiPerluVerifikasi: rNomorFinal.akumulasiPerluVerifikasi,
+        sumber: 'R_NOMOR',
+        status: 'BELUM_DICATAT',
+      });
       continue;
     }
 
@@ -520,7 +601,7 @@ export async function carryForwardPeriode(
     });
   }
 
-  await database.transaction(async (tx) => {
+  const persistTargetDpm = async (tx: DbTransaction) => {
     // 1. Upsert periodePenagihan(periodeBaru) dengan status BERJALAN
     await tx
       .insert(periodePenagihan)
@@ -560,12 +641,14 @@ export async function carryForwardPeriode(
             pakaiLalu: sql`EXCLUDED.pakai_lalu`,
             akumulasiTaksasiM3: sql`EXCLUDED.akumulasi_taksasi_m3`,
             akumulasiPerluVerifikasi: sql`EXCLUDED.akumulasi_perlu_verifikasi`,
-            sumber: sql`CASE WHEN ${daftarCatat.sumber} = 'PBPK' THEN 'PBPK' ELSE EXCLUDED.sumber END`,
+            sumber: sql`CASE WHEN ${daftarCatat.sumber} IN ('PBPK', 'R_NOMOR') THEN ${daftarCatat.sumber} ELSE EXCLUDED.sumber END`,
             updatedAt: new Date(),
           },
         });
     }
-  });
+  };
+
+  await database.transaction(persistTargetDpm);
 
   return {
     periodeLalu,
@@ -625,6 +708,43 @@ export async function sambungKembaliPelanggan(
   );
 
   await database.transaction(async (tx) => {
+    const pendingRNomor = await tx
+      .select({ periodeBacaanAkhir: riwayatRNomor.periodeBacaanAkhir })
+      .from(riwayatRNomor)
+      .where(
+        and(
+          eq(riwayatRNomor.nolg, nolg),
+          eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
+        ),
+      );
+
+    await tx
+      .update(riwayatRNomor)
+      .set({ status: 'CANCELLED_BY_RECONNECTION', updatedAt: new Date() })
+      .where(
+        and(
+          eq(riwayatRNomor.nolg, nolg),
+          eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
+        ),
+      );
+
+    for (const event of pendingRNomor) {
+      await tx
+        .update(daftarCatat)
+        .set({
+          sumber: 'MANUAL',
+          catatan: `Target bacaan akhir R-Nomor dialihkan karena sambung kembali`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(daftarCatat.nolg, nolg),
+            eq(daftarCatat.periode, event.periodeBacaanAkhir),
+            eq(daftarCatat.sumber, 'R_NOMOR'),
+          ),
+        );
+    }
+
     // 1. Update status master pelanggan menjadi PELANGGAN AKTIF
     await tx
       .update(pelanggan)

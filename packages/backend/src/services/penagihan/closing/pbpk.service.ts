@@ -6,7 +6,7 @@
  * serta mutasi golongan tarif secara akurat per periode tanpa data sample fiktif.
  */
 
-import { eq, desc, sql, and, asc } from 'drizzle-orm';
+import { eq, desc, sql, and, asc, inArray } from 'drizzle-orm';
 import {
   db,
   pelanggan,
@@ -19,7 +19,10 @@ import {
   getActivePeriode,
   nextPeriode,
   sambungKembaliPelanggan,
+  mutasiRute,
+  type NewMutasiRute,
 } from '@cater/db';
+import { validatePbpkChangeItems } from './pbpk-validation';
 
 export interface InputPasangBaruDTO {
   nolg: string;
@@ -47,14 +50,17 @@ export interface InputPerubahanKategoriDTO {
 
 export interface SimpanBacaanPbpkItem {
   nolg: string;
-  standAwal: number;
-  standAkhir: number;
+  standAwal?: number;
+  standAkhir?: number;
+  ruteKode?: string;
+  noUrutRute?: number;
 }
 
 export interface SimpanBacaanPbpkDTO {
   periode: string;
   items: SimpanBacaanPbpkItem[];
   userId?: string;
+  userName?: string;
 }
 
 export class PbpkService {
@@ -133,6 +139,9 @@ export class PbpkService {
           alamat: pelanggan.alamat,
           tarifKode: pelanggan.tarifKode,
           ruteKode: daftarCatat.ruteKode,
+          noUrutRute: daftarCatat.urutan,
+          masterRuteKode: pelanggan.ruteKode,
+          masterNoUrutRute: pelanggan.noUrutRute,
           noMeter: pelanggan.noMeter,
           noTelp: pelanggan.noTelp,
           statusDpm: daftarCatat.status,
@@ -156,6 +165,7 @@ export class PbpkService {
         .where(
           and(
             eq(daftarCatat.periode, periodeStr),
+            inArray(pelanggan.status, ['PELANGGAN AKTIF', 'AKTIF']),
             sql`(${daftarCatat.sumber} = 'PBPK' OR ${daftarCatat.catatan} ILIKE '%Sambung kembali%')`
           )
         )
@@ -194,8 +204,7 @@ export class PbpkService {
           nama: ruteCater.seksiNama,
         })
         .from(ruteCater)
-        .orderBy(asc(ruteCater.kode))
-        .limit(200),
+        .orderBy(asc(ruteCater.kode)),
     ]);
 
     const daftarPasangBaru = daftarPasangBaruRaw.map((item) => {
@@ -208,6 +217,10 @@ export class PbpkService {
         alamat: item.alamat,
         tarifKode: item.tarifKode,
         ruteKode: item.ruteKode,
+        noUrutRute: item.noUrutRute !== null ? Number(item.noUrutRute) : null,
+        masterRuteKode: item.masterRuteKode,
+        masterNoUrutRute:
+          item.masterNoUrutRute !== null ? Number(item.masterNoUrutRute) : null,
         noMeter: item.noMeter,
         noTelp: item.noTelp,
         mutasian: (isPk ? 'PK' : 'PB') as 'PB' | 'PK',
@@ -547,135 +560,292 @@ export class PbpkService {
    */
   async simpanBacaanPbpk(data: SimpanBacaanPbpkDTO) {
     const { periode, items } = data;
-    if (!items || items.length === 0) {
-      throw new Error('Tidak ada data stand meter PBPK yang dikirim.');
-    }
+    validatePbpkChangeItems(items);
 
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periode));
+    const nolgList = items.map((item) => item.nolg.trim()).sort();
+    const assignmentItems = items.filter((item) => item.ruteKode !== undefined);
+    const targetRouteCodes = [...new Set(assignmentItems.map((item) => item.ruteKode!.trim()))];
+    const assignmentNolg = new Set(assignmentItems.map((item) => item.nolg.trim()));
 
-    if (periodeRow?.status === 'TERKUNCI') {
-      throw new Error(
-        `Periode ${periode} sudah terkunci. Angka stand PBPK tidak dapat diubah pada periode yang telah ditutup.`
-      );
-    }
-
-    for (const item of items) {
-      if (Number.isNaN(item.standAwal) || item.standAwal < 0) {
-        throw new Error(`Stand awal pelanggan ${item.nolg} tidak valid.`);
-      }
-      if (Number.isNaN(item.standAkhir) || item.standAkhir < item.standAwal) {
-        throw new Error(
-          `Stand akhir (${item.standAkhir}) pada pelanggan ${item.nolg} tidak boleh lebih kecil dari stand awal (${item.standAwal}).`
-        );
-      }
-    }
-
-    let tersimpan = 0;
+    const auditLogs: NewMutasiRute[] = [];
+    const batchId = crypto.randomUUID();
 
     await db.transaction(async (tx) => {
-      for (const item of items) {
-        const cleanNolg = item.nolg.trim();
-        const [cust] = await tx
+      const [periodeRow] = await tx
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, periode))
+        .for('update');
+
+      if (periodeRow?.status === 'TERKUNCI') {
+        throw new Error(
+          `Periode ${periode} sudah terkunci. Data PBPK tidak dapat diubah pada periode yang telah ditutup.`
+        );
+      }
+
+      const customers = await tx
+        .select({
+          nolg: pelanggan.nolg,
+          nama: pelanggan.nama,
+          ruteKode: pelanggan.ruteKode,
+          noUrutRute: pelanggan.noUrutRute,
+          tglPasangMeter: pelanggan.tglPasangMeter,
+        })
+        .from(pelanggan)
+        .where(inArray(pelanggan.nolg, nolgList))
+        .orderBy(asc(pelanggan.nolg))
+        .for('update');
+      const customerByNolg = new Map(customers.map((customer) => [customer.nolg, customer]));
+      for (const nolg of nolgList) {
+        if (!customerByNolg.has(nolg)) {
+          throw new Error(`Pelanggan ${nolg} tidak ditemukan di master pelanggan.`);
+        }
+      }
+
+      const dpmRows = await tx
+        .select({
+          nolg: daftarCatat.nolg,
+          sumber: daftarCatat.sumber,
+          catatan: daftarCatat.catatan,
+          ruteKode: daftarCatat.ruteKode,
+          petugasId: daftarCatat.petugasId,
+          urutan: daftarCatat.urutan,
+        })
+        .from(daftarCatat)
+        .where(and(eq(daftarCatat.periode, periode), inArray(daftarCatat.nolg, nolgList)))
+        .orderBy(asc(daftarCatat.nolg))
+        .for('update');
+      const dpmByNolg = new Map(dpmRows.map((row) => [row.nolg, row]));
+      for (const nolg of nolgList) {
+        const dpm = dpmByNolg.get(nolg);
+        if (
+          !dpm ||
+          (dpm.sumber !== 'PBPK' &&
+            !dpm.catatan?.toLowerCase().includes('sambung kembali'))
+        ) {
+          throw new Error(
+            `Pelanggan ${nolg} bukan antrean PBPK pada periode ${periode}; perubahan dibatalkan.`
+          );
+        }
+      }
+
+      const currentRouteCodes = [...customers, ...dpmRows]
+        .map((customer) => customer.ruteKode)
+        .filter((kode): kode is string => Boolean(kode));
+      const routeCodes = [...new Set([...currentRouteCodes, ...targetRouteCodes])];
+      const routes =
+        routeCodes.length > 0
+          ? await tx
+              .select({
+                kode: ruteCater.kode,
+                nama: ruteCater.seksiNama,
+                pencatatDefault: ruteCater.pencatatDefault,
+              })
+              .from(ruteCater)
+              .where(inArray(ruteCater.kode, routeCodes))
+              .orderBy(asc(ruteCater.kode))
+              .for('update')
+          : [];
+      const routeByKode = new Map(routes.map((route) => [route.kode, route]));
+
+      for (const item of assignmentItems) {
+        if (!routeByKode.has(item.ruteKode!.trim())) {
+          throw new Error(`Rute ${item.ruteKode} tidak ditemukan di master rute.`);
+        }
+      }
+
+      if (assignmentItems.length > 0) {
+        const occupiedOrders = await tx
           .select({
             nolg: pelanggan.nolg,
             ruteKode: pelanggan.ruteKode,
             noUrutRute: pelanggan.noUrutRute,
-            pencatatDefault: ruteCater.pencatatDefault,
           })
           .from(pelanggan)
-          .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
-          .where(eq(pelanggan.nolg, cleanNolg));
-
-        if (!cust) {
-          throw new Error(`Pelanggan ${cleanNolg} tidak ditemukan di master pelanggan.`);
+          .where(inArray(pelanggan.ruteKode, targetRouteCodes))
+          .orderBy(asc(pelanggan.nolg))
+          .for('update');
+        for (const item of assignmentItems) {
+          const routeKode = item.ruteKode!.trim();
+          const occupant = occupiedOrders.find(
+            (customer) =>
+              customer.nolg !== item.nolg.trim() &&
+              !assignmentNolg.has(customer.nolg) &&
+              customer.ruteKode === routeKode &&
+              customer.noUrutRute === item.noUrutRute
+          );
+          if (occupant) {
+            throw new Error(
+              `Nomor urut ${item.noUrutRute} pada rute ${routeKode} sudah digunakan pelanggan ${occupant.nolg}. Tidak ada perubahan yang disimpan.`
+            );
+          }
         }
+      }
 
-        const pakaiM3 = Math.max(
-          0,
-          Number((item.standAkhir - item.standAwal).toFixed(2))
-        );
+      for (const item of items) {
+        const cleanNolg = item.nolg.trim();
+        const customer = customerByNolg.get(cleanNolg)!;
+        const dpm = dpmByNolg.get(cleanNolg)!;
+        const explicitAssignment = item.ruteKode !== undefined;
+        const ruteKode = explicitAssignment
+          ? item.ruteKode!.trim()
+          : customer.ruteKode ?? dpm.ruteKode;
+        const noUrutRute = explicitAssignment
+          ? item.noUrutRute!
+          : customer.noUrutRute && customer.noUrutRute > 0
+            ? customer.noUrutRute
+            : dpm.urutan ?? 999;
+        if (!ruteKode) {
+          throw new Error(
+            `Rute pelanggan ${cleanNolg} belum ditentukan. Pilih rute sebelum menyimpan perubahan PBPK.`
+          );
+        }
+        const route = routeByKode.get(ruteKode);
         const now = new Date();
 
-        // 1. Upsert bacaan meter ke cater_baca_meter (siap ditagih ke rekening DRD)
-        await tx
-          .insert(caterBacaMeter)
-          .values({
-            id: `cater-${periode}-${cleanNolg}`,
-            thbl: periode,
-            nolg: cleanNolg,
-            ruteKode: cust.ruteKode,
-            petugasId: cust.pencatatDefault ?? null,
-            stml: String(item.standAwal),
-            stma: String(item.standAkhir),
-            pakaiM3: String(pakaiM3),
-            pakaiTagih: String(pakaiM3),
-            pakaiLalu: '0',
-            tmss: '-',
-            ketCatat: 'Normal',
-            metodeCatat: 'OFFSITE',
-            sumberCatat: 'PBPK_CLOSING',
-            statusVerifikasi: 'APPROVED_FINAL',
-            tglCatat: now,
-            catatan: `Input Stand PBPK (${item.standAwal} -> ${item.standAkhir} = ${pakaiM3} m³)`,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
-            set: {
-              stml: String(item.standAwal),
-              stma: String(item.standAkhir),
+        if (
+          explicitAssignment &&
+          (customer.ruteKode !== ruteKode ||
+            customer.noUrutRute !== noUrutRute ||
+            dpm.ruteKode !== ruteKode ||
+            dpm.urutan !== noUrutRute)
+        ) {
+          if (
+            customer.ruteKode !== ruteKode ||
+            customer.noUrutRute !== noUrutRute
+          ) {
+            const oldRoute = customer.ruteKode
+              ? routeByKode.get(customer.ruteKode)
+              : undefined;
+            const tglPasang = customer.tglPasangMeter
+              ? new Date(customer.tglPasangMeter).toISOString().slice(0, 10)
+              : now.toISOString().slice(0, 10);
+            auditLogs.push({
+              batchId,
+              tipe: 'mutasi',
+              nolg: cleanNolg,
+              namaPelanggan: customer.nama,
+              tglPasang,
+              wilayahLama:
+                oldRoute?.nama ?? customer.ruteKode ?? ruteKode,
+              ruteLama: customer.ruteKode ?? ruteKode,
+              urutLama:
+                customer.noUrutRute && customer.noUrutRute > 0
+                  ? customer.noUrutRute
+                  : noUrutRute,
+              wilayahBaru: route?.nama ?? ruteKode,
+              ruteBaru: ruteKode,
+              urutBaru: noUrutRute,
+              zonaBaru: null,
+              inputBy:
+                data.userName?.trim() || data.userId?.trim() || 'ADMIN_SYSTEM',
+            });
+          }
+
+          await tx
+            .update(pelanggan)
+            .set({
+              ruteKode,
+              noUrutRute,
+              updatedAt: now,
+            })
+            .where(eq(pelanggan.nolg, cleanNolg));
+
+          await tx
+            .update(daftarCatat)
+            .set({
+              ruteKode,
+              petugasId: route?.pencatatDefault ?? null,
+              urutan: noUrutRute,
+              updatedAt: now,
+            })
+            .where(and(eq(daftarCatat.periode, periode), eq(daftarCatat.nolg, cleanNolg)));
+
+          await tx
+            .update(caterBacaMeter)
+            .set({
+              ruteKode,
+              petugasId: route?.pencatatDefault ?? null,
+              updatedAt: now,
+            })
+            .where(and(eq(caterBacaMeter.thbl, periode), eq(caterBacaMeter.nolg, cleanNolg)));
+        }
+
+        if (item.standAwal !== undefined && item.standAkhir !== undefined) {
+          const standAwal = item.standAwal;
+          const standAkhir = item.standAkhir;
+          const pakaiM3 = Math.max(0, Number((standAkhir - standAwal).toFixed(2)));
+          const petugasId = explicitAssignment
+            ? route?.pencatatDefault ?? null
+            : route?.pencatatDefault ?? dpm.petugasId ?? null;
+
+          await tx
+            .insert(caterBacaMeter)
+            .values({
+              id: `cater-${periode}-${cleanNolg}`,
+              thbl: periode,
+              nolg: cleanNolg,
+              ruteKode,
+              petugasId,
+              stml: String(standAwal),
+              stma: String(standAkhir),
               pakaiM3: String(pakaiM3),
-              pakaiM3Revisi: null,
               pakaiTagih: String(pakaiM3),
+              pakaiLalu: '0',
+              tmss: '-',
+              ketCatat: 'Normal',
+              metodeCatat: 'OFFSITE',
+              sumberCatat: 'PBPK_CLOSING',
               statusVerifikasi: 'APPROVED_FINAL',
               tglCatat: now,
-              catatan: `Input Stand PBPK (${item.standAwal} -> ${item.standAkhir} = ${pakaiM3} m³)`,
+              catatan: `Input Stand PBPK (${standAwal} -> ${standAkhir} = ${pakaiM3} m³)`,
+              createdAt: now,
               updatedAt: now,
-            },
-          });
+            })
+            .onConflictDoUpdate({
+              target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
+              set: {
+                ruteKode,
+                petugasId,
+                stml: String(standAwal),
+                stma: String(standAkhir),
+                pakaiM3: String(pakaiM3),
+                pakaiM3Revisi: null,
+                pakaiTagih: String(pakaiM3),
+                statusVerifikasi: 'APPROVED_FINAL',
+                tglCatat: now,
+                catatan: `Input Stand PBPK (${standAwal} -> ${standAkhir} = ${pakaiM3} m³)`,
+                updatedAt: now,
+              },
+            });
 
-        // 2. Pastikan daftar_catat berstatus DICATAT dengan sumber PBPK
-        await tx
-          .insert(daftarCatat)
-          .values({
-            id: `dpm-${periode}-${cleanNolg}`,
-            periode,
-            nolg: cleanNolg,
-            ruteKode: cust.ruteKode,
-            petugasId: cust.pencatatDefault ?? null,
-            urutan: cust.noUrutRute && cust.noUrutRute > 0 ? cust.noUrutRute : 999,
-            standAwal: String(item.standAwal),
-            pakaiLalu: '0',
-            sumber: 'PBPK',
-            status: 'DICATAT',
-            selesaiAt: now,
-            catatan: `Stand PBPK tercatat (${pakaiM3} m³)`,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [daftarCatat.periode, daftarCatat.nolg],
-            set: {
-              standAwal: String(item.standAwal),
+          await tx
+            .update(daftarCatat)
+            .set({
+              ruteKode,
+              petugasId,
+              urutan: noUrutRute,
+              standAwal: String(standAwal),
               status: 'DICATAT',
               selesaiAt: now,
               updatedAt: now,
-            },
-          });
+            })
+            .where(and(eq(daftarCatat.periode, periode), eq(daftarCatat.nolg, cleanNolg)));
+        }
+      }
 
-        tersimpan++;
+      if (auditLogs.length > 0) {
+        await tx.insert(mutasiRute).values(auditLogs);
       }
     });
+
+    const tersimpan = items.length;
 
     return {
       success: true,
       tersimpan,
       periode,
-      message: `Berhasil menyimpan angka stand & pemakaian untuk ${tersimpan} pelanggan PBPK pada periode ${periode} (siap masuk tagihan DRD).`,
+      message: `Berhasil menyimpan perubahan untuk ${tersimpan} pelanggan PBPK pada periode ${periode}.`,
     };
   }
 }

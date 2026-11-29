@@ -18,6 +18,12 @@ export const postingDatameterBodySchema = t.Object({
   periode: t.String({ minLength: 6, maxLength: 6, description: 'Periode THBL e.g. 202601' }),
 });
 
+export const uploadMasterPelangganBodySchema = t.Object({
+  periode: t.String({ minLength: 6, maxLength: 6 }),
+  csvText: t.String({ minLength: 1 }),
+  konfirmasi: t.Optional(t.Boolean()),
+});
+
 export const verifikasiStandAngkatBodySchema = t.Object({
   id: t.String(),
   status: t.Union([t.Literal('APPROVED'), t.Literal('REJECTED')]),
@@ -51,8 +57,10 @@ export const simpanBacaanPbpkBodySchema = t.Object({
   items: t.Array(
     t.Object({
       nolg: t.String({ minLength: 5 }),
-      standAwal: t.Number({ minimum: 0 }),
-      standAkhir: t.Number({ minimum: 0 }),
+      standAwal: t.Optional(t.Number({ minimum: 0 })),
+      standAkhir: t.Optional(t.Number({ minimum: 0 })),
+      ruteKode: t.Optional(t.String({ minLength: 1 })),
+      noUrutRute: t.Optional(t.Integer({ minimum: 1 })),
     }),
     { minItems: 1 }
   ),

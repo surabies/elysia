@@ -25,6 +25,7 @@ import type {
   PratinjauData,
   StandAngkatDecisionStatus,
   StandAngkatMutasiItem,
+  SimpanBacaanPbpkItem,
   WorkflowStageItem,
 } from '../types';
 
@@ -323,7 +324,7 @@ export async function fetchPelangganUntukPk(
 
 export async function submitBacaanPbpk(payload: {
   periode: string;
-  items: Array<{ nolg: string; standAwal: number; standAkhir: number }>;
+  items: SimpanBacaanPbpkItem[];
 }): Promise<{ message: string; tersimpan: number }> {
   const res = await fetch('/api/closing/pbpk/baca-meter', {
     method: 'POST',

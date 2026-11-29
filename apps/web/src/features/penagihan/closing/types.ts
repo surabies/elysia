@@ -191,6 +191,9 @@ export interface PasangBaruItem {
   ruteKode: string | null;
   noMeter: string | null;
   noTelp: string | null;
+  noUrutRute: number | null;
+  masterRuteKode: string | null;
+  masterNoUrutRute: number | null;
   mutasian?: 'PB' | 'PK';
   statusDpm?: string;
   dpmStandAwal?: number;
@@ -247,8 +250,10 @@ export interface CreatePerubahanKategoriPayload {
 
 export interface SimpanBacaanPbpkItem {
   nolg: string;
-  standAwal: number;
-  standAkhir: number;
+  standAwal?: number;
+  standAkhir?: number;
+  ruteKode?: string;
+  noUrutRute?: number;
 }
 
 export interface SimpanBacaanPbpkPayload {
@@ -265,10 +270,12 @@ export type RekonsiliasiRuteStatus = 'SEIMBANG' | 'SELISIH';
 export interface CekSelisihRuteItem {
   ruteKode: string;
   namaRute: string;
-  totalPelanggan: number;
+  totalMasterPelanggan: number;
+  totalDpmTarget: number;
   terbaca: number;
   belumTerbaca?: number;
   terbitDrd: number;
+  selisihMasterDpm: number;
   selisih: number;
   status: RekonsiliasiRuteStatus;
 }

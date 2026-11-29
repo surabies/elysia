@@ -3,6 +3,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import {
   ArrowRight,
@@ -150,20 +151,60 @@ export function ImportPbpkView() {
   const handleFileUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    const file = event.target.files?.[0];
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
 
-    const parsed = parsePbpkCsv(await readFileAsText(file));
-    setRows(parsed);
-    setResultStats(null);
-    if (parsed.length > 0) {
-      toast.success(
-        `Berhasil mengurai ${parsed.length} baris data dari berkas ${file.name}!`,
-      );
-    } else {
-      toast.warning(
-        "Format CSV tidak dikenali atau tidak ada baris data valid.",
-      );
+    try {
+      const isSpreadsheet = /\.(xlsx|xls)$/i.test(file.name);
+      let csvText: string;
+      if (isSpreadsheet) {
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+        const sheetName = workbook.SheetNames[0];
+        const sheet = sheetName ? workbook.Sheets[sheetName] : undefined;
+        if (!sheet) throw new Error("Berkas Excel tidak memiliki lembar kerja.");
+        const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+          header: 1,
+          raw: true,
+          defval: "",
+        });
+        const headers = (grid[0] ?? []).map((value) =>
+          String(value).trim().toLowerCase().replace(/[\s_-]/g, ""),
+        );
+        const meterColumn = headers.findIndex(
+          (header) => header === "nometer" || header === "meter",
+        );
+        if (
+          meterColumn >= 0 &&
+          grid.slice(1).some((row) => typeof row[meterColumn] === "number")
+        ) {
+          throw new Error(
+            "Nomor meter pada Excel terbaca sebagai angka. Ubah kolom nomor meter menjadi teks dan pastikan nol di depan tidak hilang, lalu unggah ulang.",
+          );
+        }
+        csvText = XLSX.utils.sheet_to_csv(sheet);
+      } else {
+        csvText = await readFileAsText(file);
+      }
+
+      const parsed = parsePbpkCsv(csvText);
+      setRows(parsed);
+      setResultStats(null);
+      if (parsed.length > 0) {
+        toast.success(
+          `Berhasil mengurai ${parsed.length} baris data dari berkas ${file.name}!`,
+        );
+      } else {
+        toast.warning(
+          "Format CSV/Excel tidak dikenali atau tidak ada baris data valid.",
+        );
+      }
+    } catch (error) {
+      setRows([]);
+      setResultStats(null);
+      toast.error(getErrorMessage(error, "Gagal membaca berkas PBPK."));
+    } finally {
+      input.value = "";
     }
   };
 
@@ -189,9 +230,15 @@ export function ImportPbpkView() {
         gagal: data?.gagal ?? 0,
       };
       setResultStats(stats);
-      toast.success(
-        `Sukses! Berhasil mendaftarkan ${stats.pb} Pasang Baru (PB) & ${stats.pk} Pemasangan Kembali (PK) ke Master Pelanggan & DPM ${targetPeriode}!`,
-      );
+      if (stats.gagal > 0) {
+        toast.warning(
+          `${stats.sukses} baris berhasil, ${stats.gagal} gagal. Periksa rute/urutan dan data baris sebelum mengulang impor.`,
+        );
+      } else {
+        toast.success(
+          `Sukses! Berhasil mendaftarkan ${stats.pb} Pasang Baru (PB) & ${stats.pk} Pemasangan Kembali (PK) ke Master Pelanggan & DPM ${targetPeriode}!`,
+        );
+      }
     } catch (error) {
       toast.error(
         getErrorMessage(error, "Terjadi kesalahan saat memproses data PBPK."),
@@ -239,7 +286,7 @@ export function ImportPbpkView() {
           label="Total Rekening PBPK"
           value={rows.length}
           unit="Sambungan"
-          caption="Dari berkas CSV yang diunggah"
+          caption="Dari berkas CSV / Excel yang diunggah"
           icon={FileText}
         />
         <ImportStatCard
@@ -262,8 +309,8 @@ export function ImportPbpkView() {
 
       <ImportControlPanel
         title="Import PBPK Resmi (Aplikasi Mutasi Eksternal)"
-        badge={<Badge variant="secondary" className="font-mono text-label-11">Format: CSV</Badge>}
-        description={`Unggah berkas PBPK setelah verifikasi selesai (mis. tgl 29) untuk mendaftarkan mutasi PB & PK ke DPM ${formatPeriodeLabelId(targetPeriode)} (${targetPeriode}). Jika sebelumnya sudah diinput manual, data otomatis diperbarui tanpa duplikat.`}
+        badge={<Badge variant="secondary" className="font-mono text-label-11">Format: CSV / Excel</Badge>}
+        description={`Unggah berkas PBPK setelah verifikasi selesai (mis. tgl 29) untuk mendaftarkan mutasi PB & PK ke DPM ${formatPeriodeLabelId(targetPeriode)} (${targetPeriode}). Periksa rute, urutan, dan nomor meter di pratinjau; impor dapat memperbarui data master yang sudah ada.`}
         hasData={rows.length > 0}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -297,12 +344,12 @@ export function ImportPbpkView() {
             )}
 
             <ImportFileButton
-              accept=".csv"
+              accept=".csv,.xlsx,.xls"
               onChange={handleFileUpload}
               icon={Upload}
               disabled={isSubmitting}
             >
-              Unggah CSV PBPK
+              Unggah CSV / Excel PBPK
             </ImportFileButton>
 
             <Button
@@ -320,9 +367,9 @@ export function ImportPbpkView() {
 
       {resultStats && (
         <ImportResultBanner
-          tone="green"
-          title="Sinkronisasi PBPK Berhasil"
-          description={`Total ${resultStats.total} data (${resultStats.pb} Pasang Baru, ${resultStats.pk} Pemasangan Kembali) masuk ke DPM ${targetPeriode}. Lanjutkan ke menu 2. PBPK untuk mengisi Stand Awal & Stand Akhir pemakaiannya.`}
+          tone={resultStats.gagal > 0 ? "red" : "green"}
+          title={resultStats.gagal > 0 ? "Sinkronisasi PBPK Sebagian Gagal" : "Sinkronisasi PBPK Berhasil"}
+          description={`Total ${resultStats.total} data: ${resultStats.sukses} berhasil, ${resultStats.gagal} gagal (${resultStats.pb} Pasang Baru, ${resultStats.pk} Pemasangan Kembali). Rute/urutan yang bentrok dan baris gagal harus diperbaiki sebelum diimpor ulang.`}
           actions={
             <Button asChild size="sm">
               <Link href="/tools-tutup/pbpk">

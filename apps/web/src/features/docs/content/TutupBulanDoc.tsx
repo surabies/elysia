@@ -1296,8 +1296,6 @@ export function TutupBulanDoc() {
                   <br />
                   #3 Update Zonasi (/update-zonasi)
                   <br />
-                  #8 Validasi Master (/upload-master-pelanggan)
-                  <br />
                   #11 Cek Selisih (/cek-selisih/:periode)
                 </td>
                 <td className="p-3 font-mono">
@@ -1347,6 +1345,8 @@ export function TutupBulanDoc() {
                   Tahap 4: Buka Bulan Baru
                 </td>
                 <td className="p-3 font-mono">
+                  #8 Validasi Master PEL (/upload-master-pelanggan)
+                  <br />
                   #7 Create Bulan Baru (/bulan-baru)
                   <br />
                   #9 Sync PB (/sync-pelanggan-baru)

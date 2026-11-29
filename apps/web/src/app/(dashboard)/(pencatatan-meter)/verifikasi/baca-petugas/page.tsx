@@ -16,6 +16,10 @@ export default async function VerifikasiPetugasPage() {
   const session = await auth();
   const cookieStore = await cookies();
   const rawWidth = cookieStore.get("verif_panel_width")?.value;
+  const defaultPanelOpen =
+    cookieStore.get("verif_panel_open")?.value !== "false";
+  const defaultHeaderOpen =
+    cookieStore.get("verif_header_open")?.value !== "false";
   const parsedWidth = rawWidth ? parseInt(rawWidth, 10) : 340;
   const defaultWidth =
     !isNaN(parsedWidth) && parsedWidth >= 280 && parsedWidth <= 600
@@ -33,6 +37,8 @@ export default async function VerifikasiPetugasPage() {
       <VerifikasiLapangan
         role={roleVerifikasi(session?.user?.role)}
         defaultWidth={defaultWidth}
+        defaultPanelOpen={defaultPanelOpen}
+        defaultHeaderOpen={defaultHeaderOpen}
       />
     </Suspense>
   );

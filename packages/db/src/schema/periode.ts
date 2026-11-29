@@ -13,6 +13,9 @@ export const periodePenagihan = pgTable(
     dibukaAt: timestamp('dibuka_at'),
     dibukaById: text('dibuka_by_id').references(() => user.id, { onDelete: 'set null' }),
     alasanBuka: text('alasan_buka'),
+    masterPelUploadedAt: timestamp('master_pel_uploaded_at'),
+    masterPelConfirmedAt: timestamp('master_pel_confirmed_at'),
+    masterPelTarget: varchar('master_pel_target', { length: 6 }),
     
     // Snapshot Hasil Closing Bulanan (DRD)
     jumlahSl: integer('jumlah_sl'),

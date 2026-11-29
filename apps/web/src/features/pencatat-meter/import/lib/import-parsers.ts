@@ -61,7 +61,7 @@ export function parsePbpkCsv(text: string): PbpkRow[] {
 
   const find = createColumnFinder(table[0]);
   const col = {
-    nolg: find(["nolg", "nolangganan", "no pel", "nomor pelanggan"]),
+    nolg: find(["nolg", "nopel", "nolangganan", "no pel", "nomor pelanggan"]),
     nama: find(["nama", "nama pelanggan"]),
     alamat: find(["alamat", "alamat sambungan", "alamat pelanggan"]),
     rt: find(["rt"]),
@@ -293,10 +293,9 @@ export function parseRNomorCsv(text: string): RNomorRow[] {
       nolg,
       nama: readCell(parts, col.nama) || "-",
       alamat: readCell(parts, col.alamat) || "-",
-      tglPutus:
-        readCell(parts, col.tglPutus) || new Date().toISOString().slice(0, 10),
+      tglPutus: readCell(parts, col.tglPutus),
       nomorBa: readCell(parts, col.nomorBa) || "-",
-      standCabut: parseDecimal(readCell(parts, col.standCabut)) ?? 0,
+      standCabut: parseDecimal(readCell(parts, col.standCabut)),
       alasan: readCell(parts, col.alasan) || "Pemutusan Rekening",
     });
   }

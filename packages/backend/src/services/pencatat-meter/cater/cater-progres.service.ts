@@ -4,7 +4,7 @@
  */
 
 import { eq, and, sql, desc } from 'drizzle-orm';
-import { db, caterBacaMeter, petugasCater, pelanggan, ruteCater, periodePenagihan, getActivePeriode } from '@cater/db';
+import { db, caterBacaMeter, petugasCater, pelanggan, ruteCater, periodePenagihan, daftarCatat, getActivePeriode } from '@cater/db';
 
 export interface PetugasProgresItem {
   petugasId: string;
@@ -84,11 +84,24 @@ export class CaterProgresService {
     // Hitung total pelanggan riil SSOT di database
     const [pelangganRow] = await db
       .select({ count: sql<number>`count(*)::int` })
-      .from(pelanggan);
-    const totalPelangganDb = Number(pelangganRow?.count ?? 22528);
-    const totalTargetKota = isLocked
-      ? (periodeInfo?.jumlahSl ? Number(periodeInfo.jumlahSl) : totalPelangganDb)
-      : totalPelangganDb;
+      .from(pelanggan)
+      .where(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`);
+    const totalPelangganDb = Number(pelangganRow?.count ?? 0);
+    const [dpmRow] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(daftarCatat)
+      .where(
+        and(
+          eq(daftarCatat.periode, thbl),
+          sql`${daftarCatat.status} != 'DICABUT'`,
+        ),
+      );
+    const dpmTarget = dpmRow?.count ?? 0;
+    const totalTargetKota = dpmTarget > 0
+      ? dpmTarget
+      : isLocked
+        ? (periodeInfo?.jumlahSl ? Number(periodeInfo.jumlahSl) : totalPelangganDb)
+        : totalPelangganDb;
 
     // 1. Definisi SQL kriteria anomali identik 100% dengan Radar Anomali (cater-progress.service.ts)
     const ekstrimSql = sql`(${caterBacaMeter.kodeAnomaliUtama} in ('ANOM_LONJAKAN_M3', 'ANOM_LONJAKAN_PERSEN', 'ANOM_LONJAKAN_RELATIF', 'ANOM_METER_MUNDUR') or (${caterBacaMeter.kodeAnomaliUtama} in ('ANOM_DEVIASI_RING3', 'ANOM_DEVIASI_RING_3') and ${caterBacaMeter.pakaiM3} > ${caterBacaMeter.pakaiLalu}) or ${caterBacaMeter.pakaiM3} >= 100)`;
@@ -123,44 +136,80 @@ export class CaterProgresService {
     const masterPetugas = await db.select().from(petugasCater);
 
     // 3. TARGET CATAT PROPORSIONAL BERDASARKAN DISTRIBUSI PELANGGAN RIIL
-    // Ambil beban pelanggan per rute dari tabel pelanggan
+    // Ambil beban pelanggan per rute dari tabel pelanggan (case-insensitive & trimmed)
     const rutePelangganStats = await db
       .select({
-        ruteKode: pelanggan.ruteKode,
+        ruteKode: sql<string>`upper(trim(${pelanggan.ruteKode}))`,
         count: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
-      .groupBy(pelanggan.ruteKode);
+      .where(
+        and(
+          sql`${pelanggan.ruteKode} is not null`,
+          sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`,
+        ),
+      )
+      .groupBy(sql`upper(trim(${pelanggan.ruteKode}))`);
 
-    const ruteSlMap = new Map(
-      rutePelangganStats.map((r) => [r.ruteKode ?? '', r.count])
-    );
+    const dpmRuteStats = await db
+      .select({
+        ruteKode: sql<string>`upper(trim(${daftarCatat.ruteKode}))`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(daftarCatat)
+      .where(
+        and(
+          eq(daftarCatat.periode, thbl),
+          sql`${daftarCatat.status} != 'DICABUT'`,
+          sql`${daftarCatat.ruteKode} is not null`,
+        ),
+      )
+      .groupBy(sql`upper(trim(${daftarCatat.ruteKode}))`);
 
-    // Ambil penugasan rute default dari master ruteCater
+    const ruteStats = dpmRuteStats.length > 0 ? dpmRuteStats : rutePelangganStats;
+    const ruteSlMap = new Map(ruteStats.map((r) => [r.ruteKode ?? '', r.count]));
+
+    // Ambil penugasan rute default dari master ruteCater (case-insensitive & trimmed)
     const masterRutes = await db.select().from(ruteCater);
     const petugasDefaultRuteMap = new Map<string, string[]>();
     for (const mr of masterRutes) {
-      if (mr.pencatatDefault) {
-        const pid = mr.pencatatDefault.toUpperCase();
+      if (mr.pencatatDefault && mr.kode) {
+        const pid = mr.pencatatDefault.trim().toUpperCase();
+        const rKode = mr.kode.trim().toUpperCase();
         const existing = petugasDefaultRuteMap.get(pid) || [];
-        existing.push(mr.kode);
+        existing.push(rKode);
         petugasDefaultRuteMap.set(pid, existing);
       }
     }
 
-    // Ambil juga histori bulan sebelumnya sebagai referensi rute jika default belum diisi
+    // Ambil juga penugasan periode berjalan dari daftar_catat (DPM) jika ada
+    const dcStats = await db
+      .select({
+        petugasId: sql<string>`upper(trim(${daftarCatat.petugasId}))`,
+        count: sql<number>`count(*)::int`,
+        ruteCodes: sql<string>`string_agg(distinct upper(trim(${daftarCatat.ruteKode})), ', ')`,
+      })
+      .from(daftarCatat)
+      .where(eq(daftarCatat.periode, thbl))
+      .groupBy(sql`upper(trim(${daftarCatat.petugasId}))`);
+
+    const dcMap = new Map(
+      dcStats.map((d) => [d.petugasId ?? '', d])
+    );
+
+    // Ambil juga histori bulan sebelumnya sebagai referensi jika default belum diisi
     const prevStats = await db
       .select({
-        petugasId: caterBacaMeter.petugasId,
+        petugasId: sql<string>`upper(trim(${caterBacaMeter.petugasId}))`,
         total: sql<number>`count(*)::int`,
-        ruteCodes: sql<string>`string_agg(distinct ${caterBacaMeter.ruteKode}, ', ')`,
+        ruteCodes: sql<string>`string_agg(distinct upper(trim(${caterBacaMeter.ruteKode})), ', ')`,
       })
       .from(caterBacaMeter)
       .where(eq(caterBacaMeter.thbl, prevThbl))
-      .groupBy(caterBacaMeter.petugasId);
+      .groupBy(sql`upper(trim(${caterBacaMeter.petugasId}))`);
 
     const prevMap = new Map(
-      prevStats.map((p) => [p.petugasId?.toUpperCase() ?? '', p])
+      prevStats.map((p) => [p.petugasId ?? '', p])
     );
 
     // 4. Time-series Harian Lengkap Siklus 20 Hari Catat (Tanggal 1 s.d. 20 tanpa tanggal yang di-skip)
@@ -212,39 +261,63 @@ export class CaterProgresService {
 
     // Iterasikan seluruh petugas aktif agar seluruh petugas terpantau
     const list: PetugasProgresItem[] = masterPetugas.map((prof) => {
-      const pid = prof.id.toUpperCase();
+      const pid = prof.id.trim().toUpperCase();
       const stat = readingMap.get(pid);
       const prev = prevMap.get(pid);
+      const dcStat = dcMap.get(pid);
       const defaultRutes = petugasDefaultRuteMap.get(pid) || [];
 
       const terbaca = stat?.terbaca ?? 0;
       const anomaliPetugas = stat?.totalAnomali ?? 0;
 
-      // Gabungkan rute unik
-      const curRutes = stat?.ruteCodes
-        ? stat.ruteCodes.split(', ').map((r) => r.trim()).filter(Boolean)
-        : [];
-      const prevRutes = prev?.ruteCodes
-        ? prev.ruteCodes.split(', ').map((r) => r.trim()).filter(Boolean)
-        : [];
-      const allRutes = Array.from(new Set([...curRutes, ...defaultRutes, ...prevRutes]));
-      const totalRute = allRutes.length || 14;
+      // 1. Penentuan Rute Binaan Resmi Petugas (SSOT):
+      // Petugas bertanggung jawab atas rute binaan resmi yang dialokasikan di rute_cater.
+      // Jika master ruteCater memiliki penugasan, itulah rute binaan resmi petugas.
+      // PENTING: Jangan pernah menggabungkan rute transaksi ad-hoc (caterBacaMeter) atau histori
+      // ke dalam rute binaan jika defaultRutes sudah ada, karena bantuan lintas-rute/impor 1 meter
+      // pada rute petugas lain akan menambahkan SELURUH pelanggan rute lain tersebut ke target petugas ini!
+      let assignedRutes = defaultRutes;
 
-      // Hitung beban target SL dari jumlah pelanggan di rute binaannya
+      // 2. Fallback bertingkat jika petugas belum dialokasikan rute default di master rute_cater
+      if (assignedRutes.length === 0) {
+        const dcRutes = dcStat?.ruteCodes
+          ? dcStat.ruteCodes.split(', ').map((r) => r.trim().toUpperCase()).filter(Boolean)
+          : [];
+        if (dcRutes.length > 0) {
+          assignedRutes = dcRutes;
+        } else {
+          const prevRutes = prev?.ruteCodes
+            ? prev.ruteCodes.split(', ').map((r) => r.trim().toUpperCase()).filter(Boolean)
+            : [];
+          if (prevRutes.length > 0) {
+            assignedRutes = prevRutes;
+          } else {
+            const curRutes = stat?.ruteCodes
+              ? stat.ruteCodes.split(', ').map((r) => r.trim().toUpperCase()).filter(Boolean)
+              : [];
+            assignedRutes = curRutes;
+          }
+        }
+      }
+
+      assignedRutes = Array.from(new Set(assignedRutes));
+      const totalRute = assignedRutes.length;
+
+      // 3. Hitung beban target SL dari jumlah pelanggan riil di rute binaan resmi
       let rutePelangganSum = 0;
-      for (const rCode of allRutes) {
+      for (const rCode of assignedRutes) {
         rutePelangganSum += ruteSlMap.get(rCode) ?? 0;
       }
 
-      // Logika target terkalibrasi:
-      // Jika periode TERKUNCI: target = terbaca (100% selesai)
-      // Jika periode BERJALAN: target adalah pelanggan rute binaan (atau fallback ke prev total)
-      const target = isLocked
-        ? terbaca
-        : (rutePelangganSum > 0 ? rutePelangganSum : (prev?.total ?? Math.round(totalTargetKota / masterPetugas.length)));
+      // Logika target terkalibrasi SSOT:
+      // Target utama adalah jumlah pelanggan riil di rute binaan resmi (rutePelangganSum).
+      // Fallback bertingkat: penugasan DPM (daftar_catat), histori bulan lalu, atau rata-rata proporsional kota.
+      const target = rutePelangganSum > 0
+        ? rutePelangganSum
+        : (dcStat?.count ?? (prev?.total ?? Math.round(totalTargetKota / masterPetugas.length)));
 
       const sisa = Math.max(0, target - terbaca);
-      const persentase = target > 0 ? Number(((terbaca / target) * 100).toFixed(1)) : (isLocked ? 100 : 0);
+      const persentase = target > 0 ? Number(((terbaca / target) * 100).toFixed(1)) : 100;
 
       let statusKerja: PetugasProgresItem['statusKerja'] = 'AKTIF_LAPANGAN';
       if (isLocked || persentase >= 100) {
@@ -267,7 +340,7 @@ export class CaterProgresService {
         petugasId: pid,
         nama: prof.nama ?? pid,
         wilayahKode: (prof as any)?.wilayahKode ?? 'WIL-KOTA',
-        ruteList: allRutes,
+        ruteList: assignedRutes,
         totalRute,
         target,
         terbaca,
@@ -290,7 +363,7 @@ export class CaterProgresService {
     list.sort((a, b) => b.terbaca - a.terbaca);
 
     // Target agregat kota konsisten dengan SSOT pelanggan
-    const totalTarget = isLocked ? globalTerbaca : Math.max(totalTargetKota, globalTerbaca);
+    const totalTarget = Math.max(totalTargetKota, globalTerbaca);
     const readRatePersen =
       totalTarget > 0 ? Number(((globalTerbaca / totalTarget) * 100).toFixed(1)) : 100;
 
@@ -309,7 +382,7 @@ export class CaterProgresService {
         totalTurun: globalTurun,
         petugasAktif: list.length,
         totalPetugas: list.length,
-        totalRute: globalRuteCount,
+        totalRute: masterRutes.length > 0 ? masterRutes.length : globalRuteCount,
       },
       dailyTrends,
       petugas: list,

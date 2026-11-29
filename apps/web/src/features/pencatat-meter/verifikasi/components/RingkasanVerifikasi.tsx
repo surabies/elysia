@@ -13,7 +13,7 @@ import {
   Task01Icon,
 } from "@/components/icons/ikon-lucide";
 import { HugeiconsIcon } from "@/components/icons/IconRenderer";
-import { ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatPeriode } from "@/features/public";
@@ -68,11 +68,15 @@ export function RingkasanVerifikasi({
   periode,
   terbuka = true,
   onToggle,
+  headerTerbuka = true,
+  onToggleHeader,
 }: {
   stats: StatsVerifikasi | null;
   periode: number | null;
   terbuka?: boolean;
   onToggle?: () => void;
+  headerTerbuka?: boolean;
+  onToggleHeader?: () => void;
 }) {
   const h = hitung(stats);
   const labelPeriode = periode ? formatPeriode(periode) : "Semua periode";
@@ -86,6 +90,23 @@ export function RingkasanVerifikasi({
         terbuka ? "grid-rows-[1fr]" : "-mb-3 grid-rows-[0fr] pointer-events-none"
       )}
     >
+      {terbuka && !headerTerbuka && onToggleHeader && (
+        <button
+          type="button"
+          aria-label="Tampilkan panel judul"
+          title="Tampilkan panel judul"
+          onClick={onToggleHeader}
+          className={cn(
+            "absolute -top-3 left-1/2 -translate-x-1/2 z-30",
+            "size-6 rounded-full border border-border bg-card",
+            "grid place-content-center cursor-pointer transition-opacity duration-150",
+            "opacity-0 pointer-events-none group-hover/kpi:opacity-100 group-hover/kpi:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto shadow-xs",
+            "hover:bg-neutral-100 hover:border-neutral-400 dark:hover:bg-neutral-800"
+          )}
+        >
+          <ChevronDown className="size-3.5 text-muted-foreground" />
+        </button>
+      )}
       <div className={cn("min-h-0 min-w-0", !terbuka && "overflow-hidden")}>
         <section
           aria-label="Indikator Ringkasan Verifikasi"
@@ -189,7 +210,6 @@ export function RingkasanVerifikasi({
         </section>
       </div>
 
-      {/* Floating Collapse Button di Pojok Kanan Bawah Kartu KPI */}
       {terbuka && onToggle && (
         <button
           type="button"
