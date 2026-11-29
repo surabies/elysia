@@ -74,10 +74,16 @@ export function PanelDetailPengaduan({
   initialPetugas = [],
   onMutated,
 }: PanelDetailPengaduanProps) {
-  const { detail, petugas, memuat, galat, mengirim, jalankan } =
-    useDetailTiket(pengaduanId, onMutated, initialDetail, initialPetugas);
+  const { detail, petugas, memuat, galat, mengirim, jalankan } = useDetailTiket(
+    pengaduanId,
+    onMutated,
+    initialDetail,
+    initialPetugas,
+  );
   const { mencetak, tanggalCetak, mulai: cetak } = useCetak();
-  const [subTab, setSubTab] = React.useState<"tindakan" | "obrolan">("tindakan");
+  const [subTab, setSubTab] = React.useState<"tindakan" | "obrolan">(
+    "tindakan",
+  );
   const [modeRiwayat, setModeRiwayat] =
     React.useState<ModeTampilanRiwayat>("CHAT");
   const [disalin, setDisalin] = React.useState(false);
@@ -102,9 +108,13 @@ export function PanelDetailPengaduan({
           Belum Ada Tiket Terpilih
         </p>
         <p className="max-w-xs text-copy-12 text-muted-foreground">
-          Klik salah satu baris tiket di tabel kiri (atau gunakan tombol panah{" "}
-          <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">↑</kbd>{" "}
-          <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">↓</kbd>)
+          Klik salah satu baris tiket di tabel kiri atau gunakan tombol panah{" "}
+          <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">
+            ↑
+          </kbd>{" "}
+          <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">
+            ↓
+          </kbd>
           untuk menugaskan petugas, memeriksa bukti, atau membalas warga.
         </p>
       </div>
@@ -217,7 +227,7 @@ export function PanelDetailPengaduan({
                   "hidden @[370px]/detail:inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 font-mono text-[11px]",
                   detail.sla.melanggar
                     ? "border-destructive/30 bg-destructive/10 font-semibold text-destructive"
-                    : "border-border bg-background text-muted-foreground"
+                    : "border-border bg-background text-muted-foreground",
                 )}
               >
                 <Clock className="size-3 shrink-0" />
@@ -301,7 +311,7 @@ export function PanelDetailPengaduan({
                 "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-all cursor-pointer truncate",
                 subTab === "tindakan"
                   ? "bg-card text-foreground font-semibold shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Wrench className="size-3.5 shrink-0" />
@@ -314,7 +324,7 @@ export function PanelDetailPengaduan({
                 "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-all cursor-pointer truncate",
                 subTab === "obrolan"
                   ? "bg-card text-foreground font-semibold shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               <MessageSquare className="size-3.5 shrink-0" />
