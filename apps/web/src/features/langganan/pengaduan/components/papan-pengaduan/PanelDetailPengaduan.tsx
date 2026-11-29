@@ -115,6 +115,7 @@ export function PanelDetailPengaduan({
           <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">
             ↓
           </kbd>
+          {" "}
           untuk menugaskan petugas, memeriksa bukti, atau membalas warga.
         </p>
       </div>
