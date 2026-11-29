@@ -36,7 +36,8 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import type {
   LaporanKelainanResult,
   KelainanDetailItem,
@@ -48,6 +49,7 @@ export function LaporanKelainanMeter() {
   const [data, setData] = React.useState<LaporanKelainanResult | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [periode, setPeriode] = React.useState(PERIODE_TERKUNCI_KANTOR);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [search, setSearch] = React.useState('');
   const [filterKategori, setFilterKategori] = React.useState<string>('ALL');
   const [selectedItem, setSelectedItem] = React.useState<KelainanDetailItem | null>(null);
@@ -168,9 +170,9 @@ export function LaporanKelainanMeter() {
               size="xs"
               className="border-none shadow-none font-semibold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
-              {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                <NativeSelectOption key={opt.value} value={opt.value}>
-                  {opt.label}
+              {availablePeriods.map((opt) => (
+                <NativeSelectOption key={opt.thbl} value={opt.thbl}>
+                  {opt.label} ({opt.thbl})
                 </NativeSelectOption>
               ))}
             </NativeSelect>

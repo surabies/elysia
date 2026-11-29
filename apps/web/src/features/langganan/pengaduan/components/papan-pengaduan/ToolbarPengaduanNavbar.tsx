@@ -166,13 +166,13 @@ export function ToolbarPengaduanNavbar({
                 <SelectItem key={item.thbl} value={item.thbl}>
                   <span className="flex items-center gap-2">
                     <span>{item.label}</span>
-                    {item.isCurrentMonth && !item.hasData ? (
-                      <span className="text-[11px] text-muted-foreground">
-                        (Belum di-import)
-                      </span>
-                    ) : item.isCurrentMonth ? (
+                    {item.isActivePeriod ? (
                       <span className="text-[11px] text-(--ds-green-900)">
                         (Berjalan)
+                      </span>
+                    ) : item.isCurrentMonth && !item.hasData ? (
+                      <span className="text-[11px] text-muted-foreground">
+                        (Belum di-import)
                       </span>
                     ) : null}
                   </span>

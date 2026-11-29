@@ -69,6 +69,7 @@ export interface PeriodeOption {
   thbl: string;
   label: string;
   isCurrentMonth: boolean;
+  isActivePeriod: boolean;
   hasData: boolean;
   totalCater: number;
   totalDrd: number;

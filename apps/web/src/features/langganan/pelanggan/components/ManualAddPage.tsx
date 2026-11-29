@@ -18,7 +18,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_BERJALAN_AKTIF } from '@/config/periode';
+import { PERIODE_BERJALAN_AKTIF } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import { manualAddApi } from '../api';
 import { ManualAddSatuanForm } from './ManualAddSatuanForm';
 import { ManualAddMasalTaksasi } from './ManualAddMasalTaksasi';
@@ -28,6 +29,7 @@ const numberFormat = new Intl.NumberFormat('id-ID');
 
 export function ManualAddPage() {
   const [periode, setPeriode] = React.useState(PERIODE_BERJALAN_AKTIF);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [activeTab, setActiveTab] = React.useState('masal');
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
 
@@ -119,9 +121,9 @@ export function ManualAddPage() {
                 <SelectValue placeholder="Pilih Periode" />
               </SelectTrigger>
               <SelectContent position="popper">
-                {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.value} ({opt.label.split('(')[0].trim()})
+                {availablePeriods.map((opt) => (
+                  <SelectItem key={opt.thbl} value={opt.thbl}>
+                    {opt.thbl} ({opt.label})
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -20,6 +20,7 @@ export interface PeriodeInfo {
 export interface PeriodeOption extends PeriodeInfo {
   hasData: boolean;
   isCurrentMonth: boolean;
+  isActivePeriod: boolean;
   totalCater: number;
   totalDrd: number;
 }
@@ -49,6 +50,43 @@ export function formatPeriodeInfo(thbl: string): PeriodeInfo {
     bulan,
     tahun,
   };
+}
+
+export function mapAvailablePeriodRows(
+  rows: readonly Record<string, unknown>[],
+  currentThbl: string,
+): PeriodeOption[] {
+  const periodMap = new Map<string, PeriodeOption>();
+
+  for (const row of rows) {
+    const thbl = String(row.thbl ?? '').trim();
+    if (!/^\d{6}$/.test(thbl)) continue;
+    const totalCater = Number(row.total_cater || 0);
+    const totalDrd = Number(row.total_drd || 0);
+    periodMap.set(thbl, {
+      ...formatPeriodeInfo(thbl),
+      hasData: totalCater > 0 || totalDrd > 0 || Number(row.total_dpm || 0) > 0,
+      isCurrentMonth: thbl === currentThbl,
+      isActivePeriod: row.is_active_period === true,
+      totalCater,
+      totalDrd,
+    });
+  }
+
+  if (!periodMap.has(currentThbl)) {
+    periodMap.set(currentThbl, {
+      ...formatPeriodeInfo(currentThbl),
+      hasData: false,
+      isCurrentMonth: true,
+      isActivePeriod: false,
+      totalCater: 0,
+      totalDrd: 0,
+    });
+  }
+
+  return Array.from(periodMap.values()).sort((a, b) =>
+    b.thbl.localeCompare(a.thbl),
+  );
 }
 
 export function getCurrentCalendarThbl(): string {
@@ -142,62 +180,69 @@ export class DashboardService {
   }
 
   /**
-   * Mengambil seluruh daftar periode yang tersedia di database (diurutkan terbaru dulu),
-   * ditambah bulan kalender berjalan jika belum ada datanya.
+   * Mengambil periode yang terdaftar untuk siklus billing atau memiliki data
+   * DPM, bacaan, maupun DRD. Periode baru tetap tersedia sebelum ada bacaan.
    */
   async getAvailablePeriods(): Promise<PeriodeOption[]> {
     const currentThbl = getCurrentCalendarThbl();
     const raw = await db.execute(sql`
-      WITH cater_counts AS (
-        SELECT thbl, count(*)::int AS total_cater
+      WITH periods AS (
+        SELECT trim(periode) AS thbl
+        FROM periode_penagihan
+        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        UNION
+        SELECT trim(periode) AS thbl
+        FROM daftar_catat
+        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        UNION
+        SELECT trim(thbl) AS thbl
         FROM cater_baca_meter
         WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
-        GROUP BY thbl
-      ),
-      drd_counts AS (
-        SELECT thbl, count(*)::int AS total_drd
+        UNION
+        SELECT trim(thbl) AS thbl
         FROM rekening_drd
         WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
-        GROUP BY thbl
+      ),
+      cater_counts AS (
+        SELECT trim(thbl) AS thbl, count(*)::int AS total_cater
+        FROM cater_baca_meter
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        GROUP BY trim(thbl)
+      ),
+      drd_counts AS (
+        SELECT trim(thbl) AS thbl, count(*)::int AS total_drd
+        FROM rekening_drd
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        GROUP BY trim(thbl)
+      ),
+      dpm_counts AS (
+        SELECT trim(periode) AS thbl, count(*)::int AS total_dpm
+        FROM daftar_catat
+        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        GROUP BY trim(periode)
       )
       SELECT
-        coalesce(c.thbl, d.thbl) AS thbl,
+        p.thbl,
         coalesce(c.total_cater, 0)::int AS total_cater,
-        coalesce(d.total_drd, 0)::int AS total_drd
-      FROM cater_counts c
-      FULL OUTER JOIN drd_counts d ON c.thbl = d.thbl
-      ORDER BY thbl DESC
+        coalesce(d.total_drd, 0)::int AS total_drd,
+        coalesce(m.total_dpm, 0)::int AS total_dpm,
+        EXISTS (
+          SELECT 1
+          FROM periode_penagihan active_period
+          WHERE trim(active_period.periode) = p.thbl
+            AND active_period.status = 'BERJALAN'
+        ) AS is_active_period
+      FROM periods p
+      LEFT JOIN cater_counts c ON c.thbl = p.thbl
+      LEFT JOIN drd_counts d ON d.thbl = p.thbl
+      LEFT JOIN dpm_counts m ON m.thbl = p.thbl
+      ORDER BY p.thbl DESC
       LIMIT 24
     `);
 
-    const periodMap = new Map<string, PeriodeOption>();
-
-    for (const row of raw as any[]) {
-      const thbl = String(row.thbl || '').trim();
-      if (!/^\d{6}$/.test(thbl)) continue;
-      const totalCater = Number(row.total_cater || 0);
-      const totalDrd = Number(row.total_drd || 0);
-      periodMap.set(thbl, {
-        ...formatPeriodeInfo(thbl),
-        hasData: totalCater > 0 || totalDrd > 0,
-        isCurrentMonth: thbl === currentThbl,
-        totalCater,
-        totalDrd,
-      });
-    }
-
-    if (!periodMap.has(currentThbl)) {
-      periodMap.set(currentThbl, {
-        ...formatPeriodeInfo(currentThbl),
-        hasData: false,
-        isCurrentMonth: true,
-        totalCater: 0,
-        totalDrd: 0,
-      });
-    }
-
-    return Array.from(periodMap.values()).sort((a, b) =>
-      b.thbl.localeCompare(a.thbl)
+    return mapAvailablePeriodRows(
+      raw as Record<string, unknown>[],
+      currentThbl,
     );
   }
 

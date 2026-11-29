@@ -31,7 +31,8 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { PageContainer } from '@/components/layout/page/PageContainer';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_BERJALAN_AKTIF } from '@/config/periode';
+import { PERIODE_BERJALAN_AKTIF } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -73,6 +74,7 @@ export function LaporanMonitoringKoreksi() {
   const [data, setData] = React.useState<LaporanKoreksiData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [periode, setPeriode] = React.useState(PERIODE_BERJALAN_AKTIF);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [search, setSearch] = React.useState('');
   const [filterSelisih, setFilterSelisih] = React.useState<'ALL' | 'PLUS' | 'MINUS'>('ALL');
 
@@ -191,9 +193,9 @@ export function LaporanMonitoringKoreksi() {
               size="xs"
               className="border-none shadow-none font-semibold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
-              {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                <NativeSelectOption key={opt.value} value={opt.value}>
-                  {opt.label}
+              {availablePeriods.map((opt) => (
+                <NativeSelectOption key={opt.thbl} value={opt.thbl}>
+                  {opt.label} ({opt.thbl})
                 </NativeSelectOption>
               ))}
             </NativeSelect>

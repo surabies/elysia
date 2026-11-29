@@ -133,13 +133,13 @@ export function ProgresWilayahHeader({
                     <SelectItem key={item.thbl} value={item.thbl}>
                       <span className="flex items-center gap-2">
                         <span>{item.label}</span>
-                        {item.isCurrentMonth && !item.hasData ? (
-                          <span className="text-[11px] text-muted-foreground">
-                            (Belum di-import)
-                          </span>
-                        ) : item.isCurrentMonth ? (
+                        {item.isActivePeriod ? (
                           <span className="text-[11px] text-emerald-600 dark:text-emerald-400">
                             (Berjalan)
+                          </span>
+                        ) : item.isCurrentMonth && !item.hasData ? (
+                          <span className="text-[11px] text-muted-foreground">
+                            (Belum di-import)
                           </span>
                         ) : null}
                       </span>

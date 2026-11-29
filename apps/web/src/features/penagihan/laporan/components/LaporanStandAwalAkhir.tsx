@@ -27,7 +27,8 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import type {
   LaporanStandAwalAkhirResult,
   StandAwalAkhirItem,
@@ -39,6 +40,7 @@ export function LaporanStandAwalAkhir() {
   const [data, setData] = React.useState<LaporanStandAwalAkhirResult | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [periode, setPeriode] = React.useState(PERIODE_TERKUNCI_KANTOR);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [limit, setLimit] = React.useState('100');
   const [search, setSearch] = React.useState('');
 
@@ -140,9 +142,9 @@ export function LaporanStandAwalAkhir() {
               size="xs"
               className="border-none shadow-none font-semibold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
-              {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                <NativeSelectOption key={opt.value} value={opt.value}>
-                  {opt.label}
+              {availablePeriods.map((opt) => (
+                <NativeSelectOption key={opt.thbl} value={opt.thbl}>
+                  {opt.label} ({opt.thbl})
                 </NativeSelectOption>
               ))}
             </NativeSelect>

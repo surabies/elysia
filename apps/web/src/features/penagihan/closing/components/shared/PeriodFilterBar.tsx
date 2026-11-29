@@ -10,7 +10,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { STANDAR_PERIODE_OPTIONS } from '@/config/periode';
 import { cn } from '@/lib/utils';
 import { fetchPeriodeKerjaInfo } from '../../lib/closing-api';
 import { formatPeriodeLabelId } from '../../lib/closing-format';
@@ -56,10 +55,7 @@ export function PeriodFilterBar({
         ? options
         : fetchedOptions.length > 0
           ? fetchedOptions
-          : STANDAR_PERIODE_OPTIONS.map((item) => ({
-              periode: item.value,
-              status: item.status,
-            }));
+          : [];
 
     const map = new Map<string, PeriodeDaftarItem>();
     for (const item of source) {

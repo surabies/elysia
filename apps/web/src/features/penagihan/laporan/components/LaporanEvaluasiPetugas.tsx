@@ -31,7 +31,8 @@ import {
   TableCell,
 } from '@/components/ui/table';
 import { PageContainer } from '@/components/layout/page/PageContainer';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import { cn } from '@/lib/utils';
 import type {
   LaporanEvaluasiResult,
@@ -44,6 +45,7 @@ export function LaporanEvaluasiPetugas() {
   const [data, setData] = React.useState<LaporanEvaluasiResult | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [periode, setPeriode] = React.useState(PERIODE_TERKUNCI_KANTOR);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [search, setSearch] = React.useState('');
 
   const fetchData = React.useCallback(async () => {
@@ -141,9 +143,9 @@ export function LaporanEvaluasiPetugas() {
               size="xs"
               className="border-none shadow-none font-semibold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
-              {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                <NativeSelectOption key={opt.value} value={opt.value}>
-                  {opt.label}
+              {availablePeriods.map((opt) => (
+                <NativeSelectOption key={opt.thbl} value={opt.thbl}>
+                  {opt.label} ({opt.thbl})
                 </NativeSelectOption>
               ))}
             </NativeSelect>

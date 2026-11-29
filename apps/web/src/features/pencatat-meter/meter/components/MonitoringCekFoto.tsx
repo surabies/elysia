@@ -42,7 +42,8 @@ import {
   TableRow,
 } from '@cater/ui';
 import { PageContainer } from '@/components/layout/page/PageContainer';
-import { STANDAR_PERIODE_OPTIONS, PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
+import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import { cn } from '@/lib/utils';
 import { resolveFotoUrl } from '@/lib/foto-resolver';
 import type {
@@ -56,6 +57,7 @@ export function MonitoringCekFoto() {
   const [data, setData] = React.useState<CekFotoResult | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [periode, setPeriode] = React.useState(PERIODE_TERKUNCI_KANTOR);
+  const { availablePeriods } = useAvailablePeriods(periode);
   const [kondisiFilter, setKondisiFilter] = React.useState<'all' | 'normal' | 'anomali'>('all');
   const [search, setSearch] = React.useState('');
   const [viewMode, setViewMode] = React.useState<'grid' | 'table'>('grid');
@@ -118,9 +120,9 @@ export function MonitoringCekFoto() {
               size="xs"
               className="border-none shadow-none font-semibold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
-              {STANDAR_PERIODE_OPTIONS.map((opt) => (
-                <NativeSelectOption key={opt.value} value={opt.value}>
-                  {opt.label}
+              {availablePeriods.map((opt) => (
+                <NativeSelectOption key={opt.thbl} value={opt.thbl}>
+                  {opt.label} ({opt.thbl})
                 </NativeSelectOption>
               ))}
             </NativeSelect>
