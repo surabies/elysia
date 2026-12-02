@@ -155,20 +155,23 @@ export function PembacaanDitinjau({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
+      <section
+        data-slot="widget"
+        className="flex h-full w-full flex-col justify-between gap-2 overflow-hidden rounded-[22px] border border-(--shell-line) bg-(--shell-sheet) p-1 text-(--shell-ink)"
+      >
         {/* ========================================================= */}
-        {/* HEADER KARTU (Vercel Style dengan Reset Filter)           */}
+        {/* HEADER KARTU (Double-Bezel Tinted Header ala REUI)        */}
         {/* ========================================================= */}
-        <div className="border-b border-border p-4 bg-card">
+        <div className="rounded-[18px] bg-(--shell-tint) p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Radio className="size-4 text-(--ds-red-700) animate-pulse shrink-0" />
-                <h2 className="text-heading-16 font-semibold tracking-tight text-[var(--ds-gray-1000)] truncate">
+                <Radio className="size-4 text-rose-500 animate-pulse shrink-0" />
+                <h2 className="text-sm font-medium tracking-tight text-(--shell-ink) truncate">
                   Radar Anomali Pembacaan
                 </h2>
               </div>
-              <p className="text-copy-12 text-muted-foreground mt-0.5 truncate">
+              <p className="text-xs text-(--shell-ink-soft) mt-0.5 truncate">
                 Deteksi dini lonjakan ekstrem, penurunan drastis, dan stand 0 m³ pada {periodLabel}
               </p>
             </div>
@@ -178,10 +181,10 @@ export function PembacaanDitinjau({
                 <button
                   type="button"
                   onClick={() => setFilterKategori('semua')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition-all cursor-pointer border ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono font-medium transition-all cursor-pointer border ${
                     filterKategori === 'semua'
-                      ? 'bg-(--ds-red-200) text-(--ds-red-900) border-(--ds-red-400) ring-1 ring-(--ds-red-400)'
-                      : 'bg-muted/60 text-muted-foreground border-border hover:text-foreground hover:bg-muted'
+                      ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25'
+                      : 'bg-muted/60 text-muted-foreground border-(--reui-card-border) hover:text-foreground hover:bg-muted'
                   }`}
                 >
                   <span>{totalAnomali.toLocaleString('id-ID')} Total</span>
@@ -411,25 +414,25 @@ export function PembacaanDitinjau({
         </div>
 
         {/* ========================================================= */}
-        {/* FOOTER KARTU (Navigasi Dual Senada)                       */}
+        {/* FOOTER KARTU (Tinted Footer Dual ala REUI)                */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-2 divide-x divide-border border-t border-border bg-[var(--ds-background-100)]">
+        <div className="grid grid-cols-2 divide-x divide-dashed divide-(--shell-line) rounded-[18px] bg-(--shell-tint)">
           <Link
             href="/progres/ekstrim"
-            className="flex h-9 items-center justify-center gap-1.5 px-3 text-[11px] font-medium text-muted-foreground hover:bg-[var(--ds-background-200)] hover:text-foreground transition-colors"
+            className="flex min-h-8 items-center justify-center gap-1.5 rounded-l-[18px] px-3 py-2 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-pill) hover:text-(--shell-ink) transition-colors"
           >
             <span>Buka Analitik Penuh (/progres/ekstrim)</span>
             <ExternalLink className="size-3" />
           </Link>
           <Link
             href="/verifikasi/baca-petugas"
-            className="flex h-9 items-center justify-center gap-1.5 px-3 text-[11px] font-medium text-muted-foreground hover:bg-[var(--ds-background-200)] hover:text-foreground transition-colors"
+            className="flex min-h-8 items-center justify-center gap-1.5 rounded-r-[18px] px-3 py-2 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-pill) hover:text-(--shell-ink) transition-colors"
           >
             <span>Buka Panel Verifikasi Lengkap</span>
             <ArrowRight className="size-3" />
           </Link>
         </div>
-      </div>
+      </section>
 
       {/* ========================================================= */}
       {/* MODAL DIALOG TINJAU METER RIIL                            */}

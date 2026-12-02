@@ -1,4 +1,9 @@
-import type { StyleSpecification } from "maplibre-gl"
+import type { StyleSpecification } from "mapbox-gl"
+import {
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_STANDARD_STYLE,
+  mapboxRasterTileUrl,
+} from "@/lib/mapbox"
 import type { KategoriPengaduan, StatusPengaduan } from "../types/TipePengaduan"
 
 /* ---------- Peta ---------- */
@@ -25,17 +30,20 @@ export const FONT_KLASTER = ["Noto Sans Regular"]
  * Membuat gaya dasar MapLibre dengan konfigurasi shader raster
  * yang otomatis adaptif terhadap tema terang atau gelap sejak inisialisasi pertama.
  */
-export function buatGayaPeta(gelap = false): StyleSpecification {
+export function buatGayaPeta(gelap = false): StyleSpecification | string {
+  if (MAPBOX_ACCESS_TOKEN) {
+    return MAPBOX_STANDARD_STYLE
+  }
   return {
     version: 8,
     glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
       osm: {
         type: "raster",
-        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+        tiles: [mapboxRasterTileUrl("streets-v12")],
         tileSize: 256,
         maxzoom: 19,
-        attribution: "© OpenStreetMap contributors",
+        attribution: "© Mapbox © OpenStreetMap",
       },
     },
     layers: [

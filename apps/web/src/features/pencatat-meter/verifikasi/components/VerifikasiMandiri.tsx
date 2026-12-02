@@ -41,13 +41,13 @@ import {
 } from "@/lib/data-sync"
 import type { StatsVerifikasi } from "../types"
 import { RingkasanVerifikasi } from "./RingkasanVerifikasi"
-import { KepalaPanelVerifikasi } from "./panel/KepalaPanelVerifikasi"
 import { PanelKosong, PanelMemuat } from "./panel/KomponenPanel"
 import {
   PanelTabelMandiri,
   type BarisMandiriTabel,
 } from "./panel/PanelTabelMandiri"
 import { PanelMandiri, type AksiMandiri } from "./panel/PanelMandiri"
+import { FloatingPanel } from "@/components/layout/reui-shell"
 import { MenuKonteks, type AksiKonteks } from "./MenuKonteks"
 import {
   bangunMenuAksi,
@@ -81,8 +81,6 @@ const PANEL_WIDTH_COOKIE = "verif_panel_width"
 const PANEL_WIDTH_STORAGE_KEY = "elysia-verif-panel-width"
 const PANEL_OPEN_COOKIE = "verif_panel_open"
 const PANEL_OPEN_STORAGE_KEY = "elysia-verif-panel-open"
-const HEADER_OPEN_COOKIE = "verif_header_open"
-const HEADER_OPEN_STORAGE_KEY = "elysia-verif-header-open"
 
 export function VerifikasiMandiri({
   bisaAksi,
@@ -112,17 +110,7 @@ export function VerifikasiMandiri({
   const [refreshKey, setRefreshKey] = React.useState(0)
   const [detailRefreshKey, setDetailRefreshKey] = React.useState(0)
   const [ringkasanTerbuka, setRingkasanTerbuka] = React.useState(true)
-  const [headerTerbuka, setHeaderTerbuka] = React.useState(defaultHeaderOpen)
-  const toggleHeader = React.useCallback(() => {
-    const next = !headerTerbuka
-    setHeaderTerbuka(next)
-    try {
-      localStorage.setItem(HEADER_OPEN_STORAGE_KEY, String(next))
-      document.cookie = `${HEADER_OPEN_COOKIE}=${next}; path=/; max-age=31536000; SameSite=Lax`
-    } catch (error) {
-      console.warn("Gagal menyimpan preferensi judul panel verifikasi", error)
-    }
-  }, [headerTerbuka])
+  void defaultHeaderOpen
   const [panelTerbuka, setPanelTerbuka] = React.useState(defaultPanelOpen)
   const togglePanel = React.useCallback(() => {
     const next = !panelTerbuka
@@ -175,7 +163,7 @@ export function VerifikasiMandiri({
       const startWidth = panelWidth
 
       const onMouseMove = (moveEvent: MouseEvent) => {
-        const delta = moveEvent.clientX - startX
+        const delta = startX - moveEvent.clientX
         const newWidth = Math.max(
           MIN_PANEL_WIDTH,
           Math.min(MAX_PANEL_WIDTH, Math.round(startWidth + delta))
@@ -367,174 +355,39 @@ export function VerifikasiMandiri({
   }
 
   return (
-    // Panel foto tetap di kiri dengan jarak dan bingkai seperti panel semula.
     <>
-      <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-row gap-3 p-3 overflow-hidden">
-        {/* Panel Kiri: Detail Verifikasi */}
-        <aside
-          aria-label="Detail laporan"
-          style={{
-            width: panelTerbuka ? `${panelWidth}px` : undefined,
-            minWidth: panelTerbuka ? `${panelWidth}px` : undefined,
-          }}
-          className={cn(
-            KELAS_PANEL_DETAIL,
-            "relative order-1 shrink-0 z-20",
-            panelTerbuka ? "overflow-visible" : "",
-            isResizing
-              ? "transition-none select-none"
-              : "transition-[width,opacity] duration-200 ease-in-out",
-            panelTerbuka
-              ? "shrink-0 opacity-100"
-              : "pointer-events-none lg:w-0 lg:min-w-0 lg:opacity-0 lg:!overflow-hidden lg:border-none lg:-mr-3"
-          )}
-        >
-          {/* Judul DI LUAR wadah bergulir supaya garis atasnya tidak terpotong. */}
-          <div className="relative shrink-0 border-b border-border px-4 py-2.5">
-            <h2 className="text-label-14 font-semibold text-foreground">
-              Detail laporan
-            </h2>
-            {detailMemuat && (
-              <Spinner
-                className="absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-label="Memuat detail laporan"
-              />
-            )}
-          </div>
-          <div className="sidebar-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-            {!barisDimuat ? (
-              <PanelMemuat />
-            ) : !adaBaris ? (
-              <PanelKosong
-                icon={ViewOffIcon}
-                pesan="Tidak ada laporan yang cocok dengan filter saat ini."
-              />
-            ) : idTerpilih ? (
-              <PanelMandiri
-                id={idTerpilih}
-                refreshKey={refreshKey + detailRefreshKey}
-                onLoadingChange={onDetailMemuat}
-                aksi={aksi}
-                onTutupAksi={() => setAksi(null)}
-                onSelesai={() => setRefreshKey((k) => k + 1)}
-              />
-            ) : (
-              <PanelMemuat />
-            )}
-          </div>
-
-          {/* Resize Handle di sisi kanan panel foto */}
-          <div
-            aria-hidden="true"
-            onMouseDown={handleMouseDown}
-            className="group/handle hidden lg:block absolute top-0 right-0 h-full w-4 cursor-col-resize z-50 select-none"
-          >
-            {/* Tombol Collapse di tengah handle (persis DashboardShell) */}
-            <button
-              type="button"
-              aria-label="Tutup panel detail"
-              title="Tutup panel detail"
-              onClick={(e) => {
-                e.stopPropagation()
-                togglePanel()
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation()
-              }}
-              className={cn(
-                "absolute right-0 top-1/2 -translate-y-1/2",
-                "size-6 rounded-full border border-border bg-card",
-                "grid place-content-center cursor-pointer transition-opacity duration-150",
-                "opacity-0 group-hover/handle:opacity-100 focus-visible:opacity-100 shadow-xs",
-                "hover:bg-neutral-100 hover:border-neutral-400 dark:hover:bg-neutral-800",
-                isResizing && "!opacity-0 pointer-events-none"
-              )}
-            >
-              <ChevronLeft className="size-3.5 text-muted-foreground" />
-            </button>
-          </div>
-        </aside>
-
-        {/* Floating Expand Handle di tepi kiri saat panel detail disembunyikan */}
-        {!panelTerbuka && (
-          <div
-            aria-hidden="true"
-            className="group/handle-right hidden lg:block absolute inset-y-0 left-0 w-5 z-50 select-none"
-          >
-            <button
-              type="button"
-              aria-label="Buka panel detail"
-              title="Buka panel detail"
-              onClick={togglePanel}
-              className={cn(
-                "absolute left-1.5 top-1/2 -translate-y-1/2 z-50",
-                "size-6 rounded-full border border-border bg-card",
-                "grid place-content-center cursor-pointer transition-opacity duration-150",
-                "opacity-0 group-hover/handle-right:opacity-100 focus-visible:opacity-100 shadow-xs",
-                "hover:bg-neutral-100 hover:border-neutral-400 dark:hover:bg-neutral-800"
-              )}
-            >
-              <ChevronRight className="size-3.5 text-muted-foreground" />
-            </button>
-          </div>
-        )}
-
-        {/* Panel Kanan: Judul, Ringkasan, dan Tabel Laporan */}
-        <div className="relative group/verification-main order-2 flex h-full min-h-0 min-w-0 flex-1 flex-col gap-3">
-          <KepalaPanelVerifikasi
-            konteks="Pusat Kendali Layanan Mandiri"
-            label="Layanan Pelanggan"
-            judul="Verifikasi Mandiri"
-            deskripsi="Validasi laporan baca meter mandiri pelanggan."
-            terbuka={headerTerbuka}
-            onToggle={toggleHeader}
-          />
-          <RingkasanVerifikasi
-            stats={stats}
-            periode={periode ?? null}
-            terbuka={ringkasanTerbuka}
-            onToggle={() => setRingkasanTerbuka((v) => !v)}
-            headerTerbuka={headerTerbuka}
-            onToggleHeader={toggleHeader}
-          />
-
+      <div className="relative flex min-h-full xl:h-full min-w-0 flex-1 flex-col xl:flex-row gap-4 xl:gap-6 overflow-x-hidden xl:overflow-hidden">
+        {/* Kolom Utama Kiri/Tengah: TabCard langsung di puncak agar sejajar lurus dengan FloatingPanel (xl:pt-11) */}
+        <div className="relative group/verification-main flex min-h-[72vh] xl:min-h-0 min-w-0 flex-1 flex-col">
           <div className="relative group/table-top flex min-h-0 min-w-0 flex-1 flex-col">
             {!ringkasanTerbuka && (
-              <div className="absolute -top-3 inset-x-0 z-30">
-                {!headerTerbuka && (
-                  <button
-                    type="button"
-                    aria-label="Tampilkan panel judul"
-                    title="Tampilkan panel judul"
-                    onClick={toggleHeader}
-                    className={cn(
-                      "absolute left-1/2 -translate-x-1/2 size-6 rounded-full border border-border bg-card",
-                      "grid place-content-center cursor-pointer transition-opacity duration-150",
-                      "opacity-0 pointer-events-none group-hover/table-top:opacity-100 group-hover/table-top:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto shadow-xs",
-                      "hover:bg-neutral-100 hover:border-neutral-400 dark:hover:bg-neutral-800"
-                    )}
-                  >
-                    <ChevronDown className="size-3.5 text-muted-foreground" />
-                  </button>
-                )}
+              <div className="absolute top-12 right-6 z-30 flex items-center gap-1.5">
                 <button
                   type="button"
                   aria-label="Tampilkan kartu ringkasan"
                   title="Tampilkan kartu ringkasan"
                   onClick={() => setRingkasanTerbuka(true)}
                   className={cn(
-                    "absolute right-4 size-6 rounded-full border border-border bg-card",
+                    "size-6 rounded-full border border-(--shell-line) bg-(--shell-sheet)",
                     "grid place-content-center cursor-pointer transition-opacity duration-150",
                     "opacity-0 pointer-events-none group-hover/table-top:opacity-100 group-hover/table-top:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto shadow-xs",
-                    "hover:bg-neutral-100 hover:border-neutral-400 dark:hover:bg-neutral-800"
+                    "hover:bg-(--shell-pill)"
                   )}
                 >
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                  <ChevronDown className="size-3.5 text-(--shell-ink-icon)" />
                 </button>
               </div>
             )}
 
             <PanelTabelMandiri
+              kpiSlot={
+                <RingkasanVerifikasi
+                  stats={stats}
+                  periode={periode ?? null}
+                  terbuka={ringkasanTerbuka}
+                  onToggle={() => setRingkasanTerbuka((v) => !v)}
+                />
+              }
               periodes={stats?.periodes ?? []}
               periode={periode}
               onPeriode={setPeriode}
@@ -555,6 +408,44 @@ export function VerifikasiMandiri({
             />
           </div>
         </div>
+
+        {/* Panel Kanan Melayang (Pola Beacon): Detail Laporan */}
+        <FloatingPanel
+          title="Detail laporan"
+          open={panelTerbuka}
+          onToggle={togglePanel}
+          width={panelWidth}
+          onResizeMouseDown={handleMouseDown}
+          isResizing={isResizing}
+          headerRight={
+            detailMemuat ? (
+              <Spinner
+                className="size-3.5 text-muted-foreground"
+                aria-label="Memuat detail laporan"
+              />
+            ) : null
+          }
+        >
+          {!barisDimuat ? (
+            <PanelMemuat />
+          ) : !adaBaris ? (
+            <PanelKosong
+              icon={ViewOffIcon}
+              pesan="Tidak ada laporan yang cocok dengan filter saat ini."
+            />
+          ) : idTerpilih ? (
+            <PanelMandiri
+              id={idTerpilih}
+              refreshKey={refreshKey + detailRefreshKey}
+              onLoadingChange={onDetailMemuat}
+              aksi={aksi}
+              onTutupAksi={() => setAksi(null)}
+              onSelesai={() => setRefreshKey((k) => k + 1)}
+            />
+          ) : (
+            <PanelMemuat />
+          )}
+        </FloatingPanel>
       </div>
 
       {menu && (

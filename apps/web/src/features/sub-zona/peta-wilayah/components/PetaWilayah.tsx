@@ -1,9 +1,20 @@
 "use client"
 
 import * as React from "react"
-import * as maplibregl from "maplibre-gl"
-import "maplibre-gl/dist/maplibre-gl.css"
+import type { GeoJSONSource, Map as MapboxMap } from "mapbox-gl"
+import "mapbox-gl/dist/mapbox-gl.css"
 import { useTheme } from "next-themes"
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  mapboxRasterTileUrl,
+  type MapViewMode,
+} from "@/lib/mapbox"
+import { MapViewModeSwitcher } from "@/components/map/MapViewModeSwitcher"
 import type { Geometry, Point } from "geojson"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,11 +48,11 @@ const SUMBER_GLYPH =
   "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
 function pasangZoomCluster(
-  map: maplibregl.Map,
+  map: MapboxMap,
   sourceId: string,
   layerId: string
 ) {
-  map.on("click", layerId, async (event) => {
+  map.on("click", layerId, (event) => {
     const feature = event.features?.[0]
     const clusterId = feature?.properties?.cluster_id
     if (
@@ -51,17 +62,18 @@ function pasangZoomCluster(
     )
       return
 
-    const source = map.getSource(sourceId) as maplibregl.GeoJSONSource
-    try {
-      const zoom = await source.getClusterExpansionZoom(clusterId)
+    const source = map.getSource(sourceId) as GeoJSONSource
+    source.getClusterExpansionZoom(clusterId, (error, zoom) => {
+      if (error || typeof zoom !== "number") {
+        if (error) console.error(`Gagal memperbesar cluster ${sourceId}:`, error)
+        return
+      }
       if (!map.getLayer(layerId)) return
       map.easeTo({
         center: (feature.geometry as Point).coordinates as [number, number],
         zoom,
       })
-    } catch (error) {
-      console.error(`Gagal memperbesar cluster ${sourceId}:`, error)
-    }
+    })
   })
 }
 
@@ -103,8 +115,10 @@ export function PetaWilayah({
   aset: RingkasanAsetPeta
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null)
-  const mapRef = React.useRef<maplibregl.Map | null>(null)
+  const mapRef = React.useRef<MapboxMap | null>(null)
   const [panelTerbuka, setPanelTerbuka] = React.useState(true)
+  const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>("2d")
+  const activeStyleRef = React.useRef<"standard" | "satellite">("standard")
   const [mapStatus, setMapStatus] = React.useState<
     "loading" | "ready" | "error"
   >("loading")
@@ -122,34 +136,42 @@ export function PetaWilayah({
   })
   const { resolvedTheme } = useTheme()
   const gelap = resolvedTheme === "dark"
+  const visibilitasRef = React.useRef(visibilitas)
+  const gelapRef = React.useRef(gelap)
+  React.useEffect(() => {
+    visibilitasRef.current = visibilitas
+    gelapRef.current = gelap
+  }, [visibilitas, gelap])
 
   React.useEffect(() => {
     if (!containerRef.current || mapRef.current) return
     const w = temaLayerPeta(gelap)
 
-    maplibregl.setWorkerUrl("/api/maplibre-worker")
+    const mapboxgl = getMapbox()
 
-    const map = new maplibregl.Map({
+    const map = new mapboxgl.Map({
       container: containerRef.current,
       center: PUSAT_BANDUNG,
       zoom: 11.8,
       maxZoom: 19,
-      style: {
-        version: 8,
-        glyphs: SUMBER_GLYPH,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: "© OpenStreetMap contributors",
+      style: MAPBOX_ACCESS_TOKEN
+        ? MAPBOX_STANDARD_STYLE
+        : {
+            version: 8,
+            glyphs: SUMBER_GLYPH,
+            sources: {
+              osm: {
+                type: "raster",
+                tiles: [mapboxRasterTileUrl("streets-v12")],
+                tileSize: 256,
+                maxzoom: 19,
+                attribution: "© Mapbox © OpenStreetMap",
+              },
+            },
+            layers: [
+              { id: "osm", type: "raster", source: "osm", paint: { ...w.raster } },
+            ],
           },
-        },
-        layers: [
-          { id: "osm", type: "raster", source: "osm", paint: { ...w.raster } },
-        ],
-      },
     })
     mapRef.current = map
     const observer = new ResizeObserver(() => map.resize())
@@ -306,8 +328,14 @@ export function PetaWilayah({
 
     function terapkan() {
       if (!map || !map.isStyleLoaded()) return
-      for (const [prop, nilai] of Object.entries(w.raster)) {
-        map.setPaintProperty("osm", prop as "raster-brightness-max", nilai)
+      applyMapboxStandardConfig(map, {
+        isDark: gelap,
+        show3d: mapViewMode === "3d",
+      })
+      if (map.getLayer("osm")) {
+        for (const [prop, nilai] of Object.entries(w.raster)) {
+          map.setPaintProperty("osm", prop as "raster-brightness-max", nilai)
+        }
       }
       if (map.getLayer("kecamatan-isi"))
         map.setPaintProperty("kecamatan-isi", "fill-color", w.aksen)
@@ -406,7 +434,72 @@ export function PetaWilayah({
 
     if (map.isStyleLoaded()) terapkan()
     else map.once("load", terapkan)
-  }, [gelap])
+  }, [gelap, mapViewMode])
+
+  // Sinkronkan mode 2D / 3D / Satelit
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map || mapStatus !== "ready") return
+
+    const applyMode = () => {
+      map.resize()
+      if (mapViewMode !== "satellite") {
+        applyMapboxStandardConfig(map, {
+          isDark: gelapRef.current,
+          show3d: mapViewMode === "3d",
+        })
+      }
+      easeCameraForViewMode(map, mapViewMode)
+    }
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = mapViewMode === "satellite" ? "satellite" : "standard"
+      const targetStyle =
+        nextKey === "satellite"
+          ? MAPBOX_SATELLITE_STYLE
+          : MAPBOX_STANDARD_STYLE
+
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey
+        map.once("style.load", () => {
+          tambahLayerPeta({
+            map,
+            kecamatan,
+            kelurahan,
+            rute,
+            pipa,
+            sumberAir,
+            pelanggan,
+            potensi,
+            eksPelanggan,
+            pengaduan,
+            visibilitas: visibilitasRef.current,
+            tema: temaLayerPeta(gelapRef.current),
+            useSlots: nextKey === "standard",
+          })
+          applyMode()
+        })
+        map.setStyle(targetStyle)
+        return
+      }
+    }
+
+    if (map.isStyleLoaded()) {
+      applyMode()
+    }
+  }, [
+    mapViewMode,
+    mapStatus,
+    kecamatan,
+    kelurahan,
+    rute,
+    pipa,
+    sumberAir,
+    pelanggan,
+    potensi,
+    eksPelanggan,
+    pengaduan,
+  ])
 
   // Navigasi cepat peta
   const zoomIn = () => mapRef.current?.zoomIn({ duration: 300 })
@@ -456,8 +549,8 @@ export function PetaWilayah({
       <main className="relative min-w-0 flex-1 h-full w-full overflow-hidden">
         <div ref={containerRef} className="h-full w-full" />
 
-        {/* Tombol Toggle Panel Kiri */}
-        <div className="absolute left-3 top-3 z-10">
+        {/* Tombol Toggle Panel Kiri & Mode Peta */}
+        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="icon"
@@ -472,6 +565,7 @@ export function PetaWilayah({
               <PanelLeftOpen className="size-4" />
             )}
           </Button>
+          <MapViewModeSwitcher value={mapViewMode} onChange={setMapViewMode} />
         </div>
 
         {/* Kontrol Navigasi Vertikal Peta di Kanan */}

@@ -76,11 +76,11 @@ if (
       return;
     }
 
-    // Jangan pernah intercept API, Next.js internal, atau chunks dinamis
+    // Jangan pernah intercept API, Next.js internal, atau request Mapbox
     if (
       url.pathname.startsWith('/api/') ||
       url.pathname.startsWith('/_next/') ||
-      url.pathname.includes('maplibre-worker')
+      url.hostname.endsWith('mapbox.com')
     ) {
       return;
     }

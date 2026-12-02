@@ -3,10 +3,8 @@
 // features/dashboard/verifikasi/components/AksiMassal.tsx — bilah aksi
 // untuk baris terpilih, plus pintasan papan ketik.
 //
-// KENAPA MUNCUL-HILANG, BUKAN SELALU ADA. Bilah ini hanya berarti kalau ada
-// yang dipilih; menampilkannya kosong sepanjang waktu memakan tinggi layar
-// yang lebih berguna untuk baris. Ia menempel di bawah tabel supaya jempol
-// tidak perlu naik ke atas layar setelah memilih.
+// Tampil dinamis menggantikan isi bilah bawah (footer pagination) saat ada
+// baris yang dipilih, sehingga tinggi tabel tetap stabil tanpa lompatan layout.
 //
 // PENGAMAN YANG DIJAGA: aksi massal SELALU meminta konfirmasi yang menyebut
 // JUMLAH dan RING-nya. "Verifikasi 4.812 baris ke V3" harus terbaca sebelum
@@ -24,7 +22,6 @@ import {
   X,
 } from "@/components/ui/hugeicons-compat"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   AlertDialog,
@@ -54,14 +51,14 @@ const RING_INFO: Record<
     jelas:
       "Menandai baris sudah diperiksa supervisor. Meter tujuan diisi otomatis dari meter aktif pelanggan.",
     kelasTombol:
-      "border-amber-500/30 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300",
+      "border-amber-300/80 bg-amber-100/85 text-amber-800 hover:bg-amber-100 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25",
   },
   2: {
     label: "V2 Validasi",
     pintasan: "F2",
     jelas: "Validasi manajemen. Hanya baris yang sudah lolos V1.",
     kelasTombol:
-      "border-blue-500/30 bg-blue-500/10 text-blue-800 hover:bg-blue-500/20 dark:border-blue-400/30 dark:bg-blue-400/15 dark:text-blue-300",
+      "border-sky-300/80 bg-sky-100/85 text-sky-800 hover:bg-sky-100 dark:border-sky-400/30 dark:bg-sky-400/15 dark:text-sky-300 dark:hover:bg-sky-400/25",
   },
   3: {
     label: "V3 Resmi",
@@ -69,9 +66,9 @@ const RING_INFO: Record<
     jelas:
       "Persetujuan final — MENERBITKAN pembacaan meter resmi. Hanya baris yang sudah lolos V1 dan V2.",
     kelasTombol:
-      "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
+      "border-teal-300/80 bg-teal-100/85 text-teal-800 hover:bg-teal-100 dark:border-teal-400/30 dark:bg-teal-400/15 dark:text-teal-300 dark:hover:bg-teal-400/25",
   },
-};
+}
 
 export function AksiMassal({
   jumlah,
@@ -117,89 +114,109 @@ export function AksiMassal({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2.5 shadow-xs">
-        <Badge
-          variant="pill"
-          size="lg"
-          className="h-8 rounded-md px-3 font-mono text-label-12 font-medium text-foreground border-border"
-        >
-          <span className="font-semibold text-foreground">
-            {jumlah.toLocaleString("id-ID")}
-          </span>{" "}
-          baris dipilih
-        </Badge>
-
-        {sedangJalan && kemajuan ? (
-          <span className="flex items-center gap-2 text-label-12 text-muted-foreground tabular-nums">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden />
-            {kemajuan.selesai.toLocaleString("id-ID")} /{" "}
-            {kemajuan.total.toLocaleString("id-ID")} diproses…
+      <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Pill Jumlah Baris Dipilih (Kontras Lembut ala REUI Primary Pill) */}
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-(--shell-ink) px-2.5 text-xs font-medium text-white tabular-nums dark:bg-white/15">
+            <span className="font-mono font-semibold">
+              {jumlah.toLocaleString("id-ID")}
+            </span>
+            <span>baris dipilih</span>
           </span>
-        ) : (
-          <>
-            {([1, 2, 3] as const).map((r) => (
-              <Tooltip key={r}>
-                <TooltipTrigger asChild>
-                  <span>
-                    <Button
-                      size="default"
-                      variant="outline"
-                      className={cn(RING_INFO[r].kelasTombol, "h-8 rounded-md text-label-12")}
-                      disabled={!bolehRing(r)}
-                      onClick={() => setKonfirmasi(r)}
-                    >
-                      {r === 3 ? (
-                        <ShieldCheck className="size-3.5" aria-hidden />
-                      ) : (
-                        <CheckCheck className="size-3.5" aria-hidden />
-                      )}
-                      {RING_INFO[r].label}
-                      <kbd className="ml-1 rounded border border-border/60 bg-background/80 px-1 py-0.5 text-label-11 font-mono text-current opacity-90">
-                        {RING_INFO[r].pintasan}
-                      </kbd>
-                    </Button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-64">
-                  {bolehRing(r)
-                    ? RING_INFO[r].jelas
-                    : "Role Anda tidak berwenang untuk ring ini."}
-                </TooltipContent>
-              </Tooltip>
-            ))}
 
-            <Button
-              size="default"
-              variant="outline"
-              className="h-8 rounded-md gap-1.5 text-label-12 font-medium border-border"
-              onClick={onEkspor}
-            >
-              <Download className="size-3.5" aria-hidden /> Ekspor terpilih
-            </Button>
-            <Button
-              size="default"
-              variant="ghost"
-              className="h-8 rounded-md gap-1.5 text-label-12 text-muted-foreground hover:text-foreground"
-              onClick={onBersihkan}
-            >
-              <X className="size-3.5" aria-hidden /> Batal pilih
-              <kbd className="ml-1 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-label-11 text-muted-foreground font-mono">
-                Esc
-              </kbd>
-            </Button>
-          </>
-        )}
+          {sedangJalan && kemajuan ? (
+            <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 text-xs text-(--shell-ink-soft) tabular-nums">
+              <Loader2 className="size-3.5 animate-spin text-teal-600" aria-hidden />
+              <span className="font-mono font-medium text-(--shell-ink)">
+                {kemajuan.selesai.toLocaleString("id-ID")}
+              </span>
+              <span>/</span>
+              <span className="font-mono">
+                {kemajuan.total.toLocaleString("id-ID")}
+              </span>
+              <span>diproses…</span>
+            </span>
+          ) : (
+            <>
+              {([1, 2, 3] as const).map((r) => (
+                <Tooltip key={r}>
+                  <TooltipTrigger asChild>
+                    <span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className={cn(
+                          RING_INFO[r].kelasTombol,
+                          "h-7 rounded-full gap-1.5 px-2.5 text-xs font-medium shadow-none transition-colors cursor-pointer",
+                        )}
+                        disabled={!bolehRing(r)}
+                        onClick={() => setKonfirmasi(r)}
+                      >
+                        {r === 3 ? (
+                          <ShieldCheck className="size-3.5" aria-hidden />
+                        ) : (
+                          <CheckCheck className="size-3.5" aria-hidden />
+                        )}
+                        <span>{RING_INFO[r].label}</span>
+                        <kbd className="rounded-full bg-white/75 px-1.5 py-0.5 font-mono text-[10px] leading-none text-current dark:bg-black/25">
+                          {RING_INFO[r].pintasan}
+                        </kbd>
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-64">
+                    {bolehRing(r)
+                      ? RING_INFO[r].jelas
+                      : "Role Anda tidak berwenang untuk ring ini."}
+                  </TooltipContent>
+                </Tooltip>
+              ))}
 
-        <span className="ml-auto hidden items-center gap-1.5 text-label-12 text-muted-foreground lg:flex">
-          <Keyboard className="size-3.5" aria-hidden />{" "}
-          <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-label-11 font-mono">
+              <span
+                aria-hidden="true"
+                className="hidden sm:block h-4 w-px shrink-0 bg-(--shell-line) mx-0.5"
+              />
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 rounded-full gap-1.5 px-2.5 text-xs font-medium border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 shadow-none transition-colors cursor-pointer"
+                onClick={onEkspor}
+              >
+                <Download className="size-3.5 text-(--shell-ink-icon)" aria-hidden />
+                <span>Ekspor terpilih</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 rounded-full gap-1 px-2.5 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-sheet) hover:text-(--shell-ink) transition-colors cursor-pointer"
+                onClick={onBersihkan}
+              >
+                <X className="size-3.5" aria-hidden />
+                <span>Batal pilih</span>
+                <kbd className="ml-0.5 rounded-full border border-(--shell-line) bg-(--shell-pill) px-1.5 py-0.5 font-mono text-[10px] leading-none text-(--shell-ink-soft)">
+                  Esc
+                </kbd>
+              </Button>
+            </>
+          )}
+        </div>
+
+        <span className="ml-auto hidden items-center gap-1.5 text-[11px] text-(--shell-ink-soft) xl:flex">
+          <Keyboard className="size-3.5 text-(--shell-ink-icon)" aria-hidden />
+          <kbd className="rounded-md border border-(--shell-line) bg-(--shell-sheet) px-1.5 py-0.5 font-mono text-[10px] text-(--shell-ink)">
             Ctrl+A
-          </kbd>{" "}
-          pilih semua ·{" "}
-          <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-label-11 font-mono">
+          </kbd>
+          <span>pilih semua</span>
+          <span className="text-(--shell-dot)">·</span>
+          <kbd className="rounded-md border border-(--shell-line) bg-(--shell-sheet) px-1.5 py-0.5 font-mono text-[10px] text-(--shell-ink)">
             Shift+klik
-          </kbd>{" "}
-          pilih rentang
+          </kbd>
+          <span>pilih rentang</span>
         </span>
       </div>
 

@@ -113,7 +113,7 @@ export function KontrolKolomVerifikasi({
               variant="outline"
               size="icon"
               aria-label="Atur kolom tabel"
-              className="h-8 w-8 shrink-0 border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors cursor-pointer"
+              className="size-[30px] shrink-0 rounded-full border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink-icon) shadow-none hover:border-(--shell-dot) hover:bg-white hover:text-(--shell-ink) dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <HugeiconsIcon
                 icon={Columns3CogIcon}

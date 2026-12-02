@@ -18,8 +18,7 @@ import {
   Task01Icon,
 } from "@/components/icons/ikon-lucide";
 import { HugeiconsIcon } from "@/components/icons/IconRenderer";
-import { TrendingDown } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Search, TrendingDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -34,7 +33,6 @@ import {
   kirimJson,
   ApiError,
 } from "@/lib/api-dashboard";
-import { KotakCari } from "@/features/penagihan/drd/components/data-grid";
 import { PILIHAN_UKURAN } from "../toolbar/ToolbarVerifikasi";
 import { CanvasTabelVerifikasi } from "../canvas/CanvasTabelVerifikasi";
 import { cn } from "@/lib/utils";
@@ -51,7 +49,7 @@ import {
   filterMandiriToQuery,
   queryToFilterMandiri,
 } from "../toolbar/skema-filter";
-import { TEMA_TAB_AKTIF } from "../../lib/tema-verifikasi";
+import { GlassBar, TabCard } from "@/components/layout/reui-shell";
 
 export type StatusMandiri =
   | "MENUNGGU"
@@ -174,6 +172,8 @@ export function PanelTabelMandiri({
   stats,
   bisaAksi = true,
   onBerubah,
+  headerSlot,
+  kpiSlot,
 }: {
   periodes: number[];
   /** undefined = periode awal belum ditentukan; tabel menunggu. */
@@ -192,6 +192,8 @@ export function PanelTabelMandiri({
   stats: StatsVerifikasi | null;
   bisaAksi?: boolean;
   onBerubah?: () => void;
+  headerSlot?: React.ReactNode;
+  kpiSlot?: React.ReactNode;
 }) {
   const [filter, setFilter] = React.useState<FilterMandiri>({
     q: "",
@@ -361,181 +363,157 @@ export function PanelTabelMandiri({
     setFilterQuery(filterMandiriToQuery(filter));
   }, [filter.status, filter.filterPemakaian]);
 
-  const toolbarContent = (
-    <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
-      {/* Sisi Kiri: Filter Periode & REUI Filters Status */}
-      <div className="flex items-center gap-1.5 min-w-0 overflow-visible">
-        {/* Periode Kerja */}
-        <Select
-          value={
-            periode === null || periode === undefined ? "all" : String(periode)
-          }
-          onValueChange={(v) => onPeriode(v === "all" ? null : Number(v))}
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Pilih Periode Kerja"
-            className="h-8 gap-1.5 px-2.5 text-xs font-normal border-border/60 bg-background hover:bg-muted/60 text-foreground transition-colors cursor-pointer shrink-0"
-          >
+  return (
+    <TabCard
+      tabs={[
+        {
+          id: "mandiri",
+          label: "Laporan Mandiri",
+          icon: (
             <HugeiconsIcon
-              icon={CalendarDaysIcon}
+              icon={Task01Icon}
               strokeWidth={2}
-              className="size-3.5 text-muted-foreground"
+              className="size-3.5"
               aria-hidden
             />
-            <SelectValue placeholder="Pilih Periode">
-              {periode ? formatPeriode(periode) : "Semua Periode"}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent position="popper" align="start" className="z-50">
-            <SelectItem value="all">Semua Periode</SelectItem>
-            {periodes.map((p) => (
-              <SelectItem key={p} value={String(p)}>
-                {formatPeriode(p)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          ),
+        },
+      ]}
+      activeTab="mandiri"
+      bodyClassName="gap-2.5 p-2.5 sm:p-3.5"
+    >
+      {/* BARIS KARTU KPI DI ATAS PANEL UTAMA (Shrink-0, Tidak Tergulung Tabel) */}
+      {kpiSlot}
 
-        {/* REUI Filters Bar (Status & Pemakaian Laporan Mandiri) */}
-        <div className="flex items-center gap-1.5">
-          {!filter.filterPemakaian && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setFilter((f) => ({ ...f, filterPemakaian: "MINUS" }))
-              }
-              title="Tampilkan hanya laporan mandiri dengan pemakaian minus (< 0 m³)"
-              className="h-8 gap-1.5 px-2.5 text-xs font-normal border-border/60 bg-background hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer shrink-0"
-            >
-              <TrendingDown className="size-3.5 text-rose-500" />
-              <span>Minus (&lt; 0)</span>
-            </Button>
-          )}
-          <Filters
-            fields={filterSchema}
-            query={filterQuery}
-            onQueryChange={(nextQuery) => {
-              setFilterQuery(nextQuery);
-              const updated = queryToFilterMandiri(nextQuery, filter);
-              setFilter((f) => ({
-                ...f,
-                status: updated.status,
-                filterPemakaian: updated.filterPemakaian,
-              }));
-            }}
-            showClear
-            size="sm"
-          />
-        </div>
-      </div>
-
-      {/* Sisi Kanan: Kontrol Tampilan (Collapse Ringkasan) & Paginasi Baris */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <KontrolTampilanTabel
-          ringkasanTerbuka={ringkasanTerbuka}
-          onRingkasan={onRingkasan}
-          preferensiKolom={{
-            preferensi: preferensiKolom.preferensiKolom,
-            onVisibilitas: preferensiKolom.ubahVisibilitasKolom,
-            onPindah: preferensiKolom.pindahKolom,
-            onReset: preferensiKolom.resetKolom,
-          }}
-        />
-
-        {/* Separator Antar Kontrol Tampilan & Paginasi Baris */}
-        <div
-          className="h-4 w-px bg-border/60 shrink-0 mx-0.5"
-          aria-hidden="true"
-        />
-
-        {/* Status Baris Premium dengan Indicator Dot Permanen */}
-        <div
-          className="flex items-center gap-1.5 px-2.5 h-8 rounded-md bg-muted/40 border border-border/50 text-[11px] font-mono tabular-nums text-muted-foreground shrink-0 select-none transition-colors"
-          title={
-            memuat
-              ? "Sedang menyinkronkan data..."
-              : `Data siap: ${rows.length.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} baris`
-          }
+      {/* BINGKAI GANDA PANEL UTAMA (Double-Bezel p-1 ala robot-fleet.reui.io) */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden rounded-[22px] border border-(--shell-line) bg-(--shell-sheet) p-1">
+        {/* BILAH ATAS KOMPAK (Satu Baris Kapsul REUI 30px, Tanpa Header Judul) */}
+        <GlassBar
+          variant="top"
+          className="shrink-0 min-h-10 items-center justify-between gap-1.5 px-2 py-1"
         >
-          <span
-            className={cn(
-              "size-1.5 rounded-full shrink-0 transition-colors duration-300",
-              memuat
-                ? "bg-amber-500 animate-pulse ring-2 ring-amber-500/20"
-                : "bg-emerald-500 ring-2 ring-emerald-500/20",
-            )}
-          />
-          <span className="font-medium text-foreground">
-            {rows.length.toLocaleString("id-ID")}
-          </span>
-          <span className="text-muted-foreground/40">/</span>
-          <span>{total.toLocaleString("id-ID")}</span>
-        </div>
+          <div className="flex flex-wrap items-center justify-between w-full min-w-0 overflow-visible gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 overflow-visible">
+              {/* Kotak Cari Kapsul REUI Kompak */}
+              <div
+                role="search"
+                className="relative flex h-[30px] w-48 sm:w-56 shrink-0 items-center rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 text-xs text-(--shell-ink) transition-colors focus-within:border-(--shell-ink)/35 focus-within:bg-white dark:focus-within:bg-white/10"
+              >
+                <Search
+                  className="mr-1.5 size-3.5 shrink-0 text-(--shell-ink-icon)"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  name="cari-grid"
+                  autoComplete="off"
+                  aria-label="Cari"
+                  value={cari}
+                  onChange={(e) => setCari(e.target.value)}
+                  placeholder="Cari no. langganan / nama..."
+                  className="h-full min-w-0 flex-1 bg-transparent text-xs text-(--shell-ink) placeholder:text-(--shell-ink-soft) outline-none [&::-webkit-search-cancel-button]:hidden"
+                />
+                {cari && (
+                  <button
+                    type="button"
+                    aria-label="Bersihkan pencarian"
+                    onClick={() => setCari("")}
+                    className="ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-(--shell-pill) text-(--shell-ink-icon) transition-colors hover:bg-(--shell-pill-muted) hover:text-(--shell-ink)"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                )}
+              </div>
 
-        {/* Pilihan Ukuran Baris per Halaman */}
-        <Select
-          value={String(filter.pageSize)}
-          onValueChange={(v) =>
-            setFilter((f) => ({ ...f, pageSize: Number(v) }))
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Baris per halaman"
-            className="w-auto h-8 text-xs shrink-0 cursor-pointer border-border/60 bg-background hover:bg-muted/60 transition-colors"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" align="end" className="z-50">
-            {PILIHAN_UKURAN.map((n) => (
-              <SelectItem key={n} value={String(n)}>
-                {n.toLocaleString("id-ID")} baris
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
-  );
+              <span
+                aria-hidden="true"
+                className="hidden sm:block h-4 w-px shrink-0 bg-(--shell-line)"
+              />
 
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      {/* Baris Atas: Kotak Cari Cepat, Tab Laporan Mandiri, dan Ringkasan Sebaris */}
-      <div className="flex shrink-0 items-center gap-2">
-        <KotakCari
-          nilai={cari}
-          onUbah={setCari}
-          placeholder="Cari no. langganan / nama..."
-          className="w-48 sm:w-60 h-8 text-xs shrink-0"
-        />
+              <Select
+                value={
+                  periode === null || periode === undefined
+                    ? "all"
+                    : String(periode)
+                }
+                onValueChange={(v) => onPeriode(v === "all" ? null : Number(v))}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Pilih Periode Kerja"
+                  className="h-[30px]! rounded-full gap-1.5 px-2.5 text-xs font-medium border-(--shell-line) bg-(--shell-sheet) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 text-(--shell-ink) shadow-none transition-colors cursor-pointer shrink-0"
+                >
+                  <HugeiconsIcon
+                    icon={CalendarDaysIcon}
+                    strokeWidth={2}
+                    className="size-3.5 text-(--shell-ink-icon)"
+                    aria-hidden
+                  />
+                  <SelectValue placeholder="Pilih Periode">
+                    {periode ? formatPeriode(periode) : "Semua Periode"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent position="popper" align="start" className="z-50 rounded-2xl border-(--shell-line)">
+                  <SelectItem value="all">Semua Periode</SelectItem>
+                  {periodes.map((p) => (
+                    <SelectItem key={p} value={String(p)}>
+                      {formatPeriode(p)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-        <Button
-          size="default"
-          variant="ghost"
-          className={cn("transition-all", TEMA_TAB_AKTIF)}
-        >
-          <HugeiconsIcon
-            icon={Task01Icon}
-            strokeWidth={2}
-            className="size-3.5"
-            aria-hidden
-          />{" "}
-          Laporan Mandiri
-        </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!filter.filterPemakaian && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setFilter((f) => ({ ...f, filterPemakaian: "MINUS" }))
+                    }
+                    title="Tampilkan hanya laporan mandiri dengan pemakaian minus (< 0 m³)"
+                    className="h-[30px] rounded-full gap-1.5 px-2.5 text-xs font-medium border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 dark:hover:border-rose-400/35 dark:hover:bg-rose-400/12 dark:hover:text-rose-300 shadow-none transition-colors cursor-pointer shrink-0"
+                  >
+                    <TrendingDown className="size-3.5 text-rose-500" />
+                    <span>Minus (&lt; 0)</span>
+                  </Button>
+                )}
+                <Filters
+                  fields={filterSchema}
+                  query={filterQuery}
+                  onQueryChange={(nextQuery) => {
+                    setFilterQuery(nextQuery);
+                    const updated = queryToFilterMandiri(nextQuery, filter);
+                    setFilter((f) => ({
+                      ...f,
+                      status: updated.status,
+                      filterPemakaian: updated.filterPemakaian,
+                    }));
+                  }}
+                  showClear
+                  size="sm"
+                  className="reui-pill-filters"
+                />
+              </div>
+            </div>
 
-        <div className="ml-auto flex items-center gap-3">
-          {/* Terlipat = angka ringkasan KPI pindah ke sini, tidak hilang */}
-          {!ringkasanTerbuka && <RingkasanSebaris stats={stats} />}
-        </div>
-      </div>
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <KontrolTampilanTabel
+                ringkasanTerbuka={ringkasanTerbuka}
+                onRingkasan={onRingkasan}
+                preferensiKolom={{
+                  preferensi: preferensiKolom.preferensiKolom,
+                  onVisibilitas: preferensiKolom.ubahVisibilitasKolom,
+                  onPindah: preferensiKolom.pindahKolom,
+                  onReset: preferensiKolom.resetKolom,
+                }}
+              />
+            </div>
+          </div>
+        </GlassBar>
 
-      {targetPortal ? createPortal(toolbarContent, targetPortal) : (
-        <div className="shrink-0">{toolbarContent}</div>
-      )}
-
+      {/* PANEL UTAMA: Data Grid */}
       <div className="min-h-0 flex-1">
         <CanvasTabelVerifikasi
           rows={rows}
@@ -569,7 +547,6 @@ export function PanelTabelMandiri({
             if (standBaru == null) return;
             const snapshotLama = row as BarisMandiriTabel;
 
-            // 1. Optimistic update (0ms latency)
             setRows((lama) =>
               lama.map((item) => {
                 if (item.id !== row.id) return item;
@@ -589,7 +566,6 @@ export function PanelTabelMandiri({
               }),
             );
 
-            // 2. Sinkronisasi ke server di latar belakang; rollback jika gagal
             try {
               await kirimJson(`/laporan-mandiri/${row.id}/verify`, "PATCH", {
                 standDilaporkan: standBaru,
@@ -612,54 +588,124 @@ export function PanelTabelMandiri({
         />
       </div>
 
-      {terpilih.size > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2.5 shadow-xs">
-          <Badge
-            variant="pill"
-            size="lg"
-            className="h-8 rounded-md px-3 font-mono text-label-12 font-medium text-foreground border-border"
-          >
-            <span className="font-semibold text-foreground">
-              {terpilih.size.toLocaleString("id-ID")}
-            </span>{" "}
-            baris dipilih
-          </Badge>
-          <Button
-            size="default"
-            variant="outline"
-            className="h-8 rounded-md gap-1.5 text-label-12 font-medium border-border"
-            onClick={ekspor}
-          >
-            <HugeiconsIcon
-              icon={Download01Icon}
-              strokeWidth={2}
-              className="size-3.5"
-              aria-hidden
-            />
-            Ekspor terpilih
-          </Button>
-          <Button
-            size="default"
-            variant="ghost"
-            className="h-8 rounded-md gap-1.5 text-label-12 text-muted-foreground hover:text-foreground"
-            onClick={() => setTerpilih(new Set())}
-          >
-            <HugeiconsIcon
-              icon={Cancel01Icon}
-              strokeWidth={2}
-              className="size-3.5"
-              aria-hidden
-            />
-            Batal pilih
-            <kbd className="ml-1 rounded border border-border bg-muted/60 px-1.5 py-0.5 text-label-11 text-muted-foreground font-mono">
-              Esc
-            </kbd>
-          </Button>
-          <span className="ml-auto hidden text-label-12 text-muted-foreground lg:inline">
-            Ctrl+A pilih semua · Shift+klik pilih rentang
-          </span>
-        </div>
-      )}
-    </div>
+      {/* BILAH BAWAH DINAMIS: Menggantikan Pagination dengan Aksi Massal Secara Mulus Saat Ceklis Aktif */}
+      <GlassBar variant="bottom" className="shrink-0 min-h-9 px-2 py-1">
+        {terpilih.size > 0 ? (
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-(--shell-ink) px-2.5 text-xs font-medium text-white tabular-nums dark:bg-white/15">
+                <span className="font-mono font-semibold">
+                  {terpilih.size.toLocaleString("id-ID")}
+                </span>
+                <span>baris dipilih</span>
+              </span>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 rounded-full gap-1.5 px-2.5 text-xs font-medium border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 shadow-none transition-colors cursor-pointer"
+                onClick={ekspor}
+              >
+                <HugeiconsIcon
+                  icon={Download01Icon}
+                  strokeWidth={2}
+                  className="size-3.5 text-(--shell-ink-icon)"
+                  aria-hidden
+                />
+                <span>Ekspor terpilih</span>
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 rounded-full gap-1 px-2.5 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-sheet) hover:text-(--shell-ink) transition-colors cursor-pointer"
+                onClick={() => setTerpilih(new Set())}
+              >
+                <HugeiconsIcon
+                  icon={Cancel01Icon}
+                  strokeWidth={2}
+                  className="size-3.5"
+                  aria-hidden
+                />
+                <span>Batal pilih</span>
+                <kbd className="ml-0.5 rounded-full border border-(--shell-line) bg-(--shell-pill) px-1.5 py-0.5 font-mono text-[10px] leading-none text-(--shell-ink-soft)">
+                  Esc
+                </kbd>
+              </Button>
+            </div>
+
+            <span className="ml-auto hidden items-center gap-1.5 text-[11px] text-(--shell-ink-soft) lg:flex">
+              <kbd className="rounded-md border border-(--shell-line) bg-(--shell-sheet) px-1.5 py-0.5 font-mono text-[10px] text-(--shell-ink)">
+                Ctrl+A
+              </kbd>
+              <span>pilih semua</span>
+              <span className="text-(--shell-dot)">·</span>
+              <kbd className="rounded-md border border-(--shell-line) bg-(--shell-sheet) px-1.5 py-0.5 font-mono text-[10px] text-(--shell-ink)">
+                Shift+klik
+              </kbd>
+              <span>pilih rentang</span>
+            </span>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+              <div
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 font-mono tabular-nums text-(--shell-ink-soft) select-none"
+                title={
+                  memuat
+                    ? "Sedang menyinkronkan data..."
+                    : `Data siap: ${rows.length.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} baris`
+                }
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full shrink-0 transition-colors duration-300",
+                    memuat ? "bg-amber-400 animate-pulse" : "bg-teal-400",
+                  )}
+                />
+                <span className="font-semibold text-(--shell-ink)">
+                  {rows.length.toLocaleString("id-ID")}
+                </span>
+                <span className="text-(--shell-dot)">/</span>
+                <span>{total.toLocaleString("id-ID")}</span>
+              </div>
+
+              {!ringkasanTerbuka && <RingkasanSebaris stats={stats} />}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Select
+                value={String(filter.pageSize)}
+                onValueChange={(v) =>
+                  setFilter((f) => ({ ...f, pageSize: Number(v) }))
+                }
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Baris per halaman"
+                  className="w-auto h-7! rounded-full px-2.5 text-xs font-medium shrink-0 cursor-pointer border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 shadow-none transition-colors"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  align="end"
+                  className="z-50 rounded-2xl border-(--shell-line)"
+                >
+                  {PILIHAN_UKURAN.map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n.toLocaleString("id-ID")} baris
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </>
+        )}
+      </GlassBar>
+      </div>
+    </TabCard>
   );
 }

@@ -857,33 +857,75 @@ export class CaterProgressService {
       dates.push(`${yr}-${mo}-${String(day).padStart(2, "0")}`);
     }
 
-    // 2. Ambil data ringkasan tiap petugas resmi dari database nyata secara efisien (tanpa cartesian join)
-    const officersList = await db.execute<{ id: string; nama: string }>(sql`
-      SELECT id, nama FROM petugas_cater WHERE id != '-' ORDER BY nama ASC
-    `);
+    // 2. Ambil data ringkasan tiap petugas & sesi harian secara paralel (tanpa cartesian join pelanggan x daftar_catat)
+    const [officersList, ruteRows, bacaRows, sessionRows] = await Promise.all([
+      db.execute<{ id: string; nama: string }>(sql`
+        SELECT id, nama FROM petugas_cater WHERE id != '-' ORDER BY nama ASC
+      `),
+      db.execute<{
+        petugas_id: string;
+        total_rute: number;
+        target_pelanggan: number;
+        target_dpm: number;
+      }>(sql`
+        WITH pel_per_rute AS (
+          SELECT
+            rute_kode,
+            count(*) FILTER (WHERE status IN ('PELANGGAN AKTIF', 'AKTIF'))::int as total_aktif
+          FROM pelanggan
+          WHERE rute_kode IS NOT NULL
+          GROUP BY rute_kode
+        ),
+        dpm_per_rute AS (
+          SELECT
+            rute_kode,
+            count(*)::int as total_dpm
+          FROM daftar_catat
+          WHERE periode = ${activeThbl}
+            AND status != 'DICABUT'
+            AND rute_kode IS NOT NULL
+          GROUP BY rute_kode
+        )
+        SELECT
+          r.pencatat_default as petugas_id,
+          count(r.kode)::int as total_rute,
+          coalesce(sum(p.total_aktif), 0)::int as target_pelanggan,
+          coalesce(sum(d.total_dpm), 0)::int as target_dpm
+        FROM rute_cater r
+        LEFT JOIN pel_per_rute p ON r.kode = p.rute_kode
+        LEFT JOIN dpm_per_rute d ON r.kode = d.rute_kode
+        WHERE r.pencatat_default IS NOT NULL
+        GROUP BY r.pencatat_default
+      `),
+      db.execute<{ petugas_id: string; total_baca: number }>(sql`
+        SELECT
+          petugas_id,
+          count(id)::int as total_baca
+        FROM cater_baca_meter
+        WHERE thbl = ${activeThbl}
+        GROUP BY petugas_id
+      `),
+      db.execute<{
+        petugas_id: string;
+        tanggal: string;
+        meter_terbaca: number;
+        kubikasi_m3: number;
+        rentang_menit: number;
+        anomali: number;
+      }>(sql`
+        SELECT
+          c.petugas_id,
+          to_char(c.tgl_catat, 'YYYY-MM-DD') as tanggal,
+          count(c.id)::int as meter_terbaca,
+          round(coalesce(sum(c.pakai_m3::float), 0)::numeric, 1)::float as kubikasi_m3,
+          round(coalesce(extract(epoch from (max(c.tgl_catat) - min(c.tgl_catat))) / 60, 0))::int as rentang_menit,
+          count(case when c.is_anomali = true then 1 end)::int as anomali
+        FROM cater_baca_meter c
+        WHERE c.thbl = ${activeThbl}
+        GROUP BY c.petugas_id, to_char(c.tgl_catat, 'YYYY-MM-DD')
+      `),
+    ]);
 
-    const ruteRows = await db.execute<{
-      petugas_id: string;
-      total_rute: number;
-      target_pelanggan: number;
-      target_dpm: number;
-    }>(sql`
-      SELECT 
-        r.pencatat_default as petugas_id,
-        count(distinct r.kode)::int as total_rute,
-        count(distinct pel.nolg) FILTER (
-          WHERE pel.status IN ('PELANGGAN AKTIF', 'AKTIF')
-        )::int as target_pelanggan,
-        count(distinct dpm.nolg)::int as target_dpm
-      FROM rute_cater r
-      LEFT JOIN pelanggan pel ON r.kode = pel.rute_kode
-      LEFT JOIN daftar_catat dpm
-        ON r.kode = dpm.rute_kode
-        AND dpm.periode = ${activeThbl}
-        AND dpm.status != 'DICABUT'
-      WHERE r.pencatat_default IS NOT NULL
-      GROUP BY r.pencatat_default
-    `);
     const hasDpmTarget = ruteRows.some((row) => row.target_dpm > 0);
     const ruteMap = new Map<string, { total_rute: number; target_pelanggan: number }>();
     for (const r of ruteRows) {
@@ -895,14 +937,6 @@ export class CaterProgressService {
       }
     }
 
-    const bacaRows = await db.execute<{ petugas_id: string; total_baca: number }>(sql`
-      SELECT 
-        petugas_id,
-        count(id)::int as total_baca
-      FROM cater_baca_meter
-      WHERE thbl = ${activeThbl}
-      GROUP BY petugas_id
-    `);
     const bacaMap = new Map<string, number>();
     for (const b of bacaRows) {
       if (b.petugas_id) {
@@ -921,27 +955,6 @@ export class CaterProgressService {
         target_pelanggan: rInfo.target_pelanggan,
       };
     });
-
-    // 3. Ambil data sesi per tanggal untuk semua petugas
-    const sessionRows = await db.execute<{
-      petugas_id: string;
-      tanggal: string;
-      meter_terbaca: number;
-      kubikasi_m3: number;
-      rentang_menit: number;
-      anomali: number;
-    }>(sql`
-      SELECT 
-        c.petugas_id,
-        to_char(c.tgl_catat, 'YYYY-MM-DD') as tanggal,
-        count(c.id)::int as meter_terbaca,
-        round(coalesce(sum(c.pakai_m3::float), 0)::numeric, 1)::float as kubikasi_m3,
-        round(coalesce(extract(epoch from (max(c.tgl_catat) - min(c.tgl_catat))) / 60, 0))::int as rentang_menit,
-        count(case when c.is_anomali = true then 1 end)::int as anomali
-      FROM cater_baca_meter c
-      WHERE c.thbl = ${activeThbl}
-      GROUP BY c.petugas_id, to_char(c.tgl_catat, 'YYYY-MM-DD')
-    `);
 
     const sessionMap = new Map<string, (typeof sessionRows)[0]>();
     for (const s of sessionRows) {

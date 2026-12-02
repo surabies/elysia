@@ -1,25 +1,30 @@
 "use client"
 
-import "maplibre-gl/dist/maplibre-gl.css"
+import "mapbox-gl/dist/mapbox-gl.css"
 import "./peta.css"
 
 import type { FC, Pengaduan, TitikDraft } from "../types/TipePengaduan"
-import * as maplibregl from "maplibre-gl"
 import type {
   ExpressionSpecification,
   GeoJSONSource,
-  GeoJSONSourceSpecification,
-  Map as MapLibreMap,
-} from "maplibre-gl"
+  Map as MapboxMap,
+  Marker as MapboxMarker,
+  Popup as MapboxPopup,
+} from "mapbox-gl"
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  type MapViewMode,
+} from "@/lib/mapbox"
+import { MapViewModeSwitcher } from "@/components/map/MapViewModeSwitcher"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { useTheme } from "next-themes"
 import { FONT_KLASTER, PETA, STATUS_META, buatGayaPeta } from "../lib/KonstantaPengaduan"
-
-// Atur worker URL jika di browser
-if (typeof window !== "undefined") {
-  maplibregl.setWorkerUrl("/api/maplibre-worker")
-}
 
 /** Perintah yang bisa dipanggil container terhadap peta. */
 export interface PetaHandle {
@@ -50,7 +55,7 @@ interface Props {
 }
 
 const SUMBER = "pengaduan"
-type DataGeo = Exclude<GeoJSONSourceSpecification["data"], string>
+type DataGeo = GeoJSON.FeatureCollection
 
 // Pengaduan -> GeoJSON. Jika terdapat koordinat yang sama (seperti data uji pada titik pusat yang sama),
 // lakukan sebaran melingkar mikro (~25m) agar semua titik terlihat dan bisa diklik secara individual.
@@ -114,10 +119,14 @@ export function PetaPengaduanCanvas({
   const gelap = resolvedTheme === "dark"
 
   const wadahRef = useRef<HTMLDivElement>(null)
-  const petaRef = useRef<MapLibreMap | null>(null)
-  const penandaRef = useRef<maplibregl.Marker | null>(null)
-  const popupRef = useRef<maplibregl.Popup | null>(null)
+  const petaRef = useRef<MapboxMap | null>(null)
+  const penandaRef = useRef<MapboxMarker | null>(null)
+  const popupRef = useRef<MapboxPopup | null>(null)
   const [siap, setSiap] = useState(false)
+  const [mapViewMode, setMapViewMode] = useState<MapViewMode>("2d")
+  const activeStyleRef = useRef<"standard" | "satellite">("standard")
+  const tambahSemuaLayerRef = useRef<((useSlots?: boolean) => void) | null>(null)
+  const terpilihIdRef = useRef(terpilihId)
 
   // Elemen DOM tempat popup MapLibre berisi komponen React (lewat portal)
   const [popupEl] = useState(() =>
@@ -139,13 +148,14 @@ export function PetaPengaduanCanvas({
     kecamatanRef.current = kecamatan
     pelangganRef.current = pelanggan
     visibilitasRef.current = visibilitas
+    terpilihIdRef.current = terpilihId
   })
 
   // 1) Buat peta sekali
   useEffect(() => {
     if (!wadahRef.current || petaRef.current) return
 
-    maplibregl.setWorkerUrl("/api/maplibre-worker")
+    const mapboxgl = getMapbox()
 
     // Deteksi sinkron apakah browser saat ini dalam tema gelap (dari class HTML langsung)
     const isGelapAwal =
@@ -153,14 +163,15 @@ export function PetaPengaduanCanvas({
         ? document.documentElement.classList.contains("dark")
         : false
 
-    const peta = new maplibregl.Map({
+    const peta = new mapboxgl.Map({
       container: wadahRef.current,
       style: buatGayaPeta(isGelapAwal),
       center: PETA.pusat,
       zoom: PETA.zoom,
       minZoom: PETA.zoomMin,
-      attributionControl: { compact: true },
+      attributionControl: false,
     })
+    peta.addControl(new mapboxgl.AttributionControl({ compact: true }))
     petaRef.current = peta
 
     const ro = new ResizeObserver(() => {
@@ -175,13 +186,17 @@ export function PetaPengaduanCanvas({
       console.error("MapLibre runtime error:", e.error)
     })
 
-    let layerSudahDitambahkan = false
-    const inisialisasiLayer = () => {
-      if (layerSudahDitambahkan || !peta.isStyleLoaded()) return
-      layerSudahDitambahkan = true
+    const tambahSemuaLayer = (useSlots = true) => {
+      if (peta.getSource(SUMBER)) return
       peta.resize()
 
       const curVis = visibilitasRef.current
+      const gelapSaatIni =
+        typeof document !== "undefined"
+          ? document.documentElement.classList.contains("dark")
+          : isGelapAwal
+      const slotProp = (slot: "middle" | "top") => (useSlots ? { slot } : {})
+      const fontProp = useSlots && MAPBOX_ACCESS_TOKEN ? {} : { "text-font": FONT_KLASTER }
 
       // A) Layer Batas Wilayah: Kelurahan
       if (kelurahanRef.current && kelurahanRef.current.features?.length > 0) {
@@ -192,6 +207,7 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "kelurahan-isi",
           type: "fill",
+          ...slotProp("middle"),
           source: "kelurahan",
           layout: { visibility: curVis.wilayah ? "visible" : "none" },
           paint: {
@@ -209,6 +225,7 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "kelurahan-garis",
           type: "line",
+          ...slotProp("top"),
           source: "kelurahan",
           layout: { visibility: curVis.wilayah ? "visible" : "none" },
           paint: {
@@ -227,11 +244,12 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "kelurahan-nama",
           type: "symbol",
+          ...slotProp("top"),
           source: "kelurahan",
           minzoom: 12,
           layout: {
             "text-field": ["get", "nama"],
-            "text-font": FONT_KLASTER,
+            ...fontProp,
             "text-size": 11,
             "text-transform": "uppercase",
             "text-letter-spacing": 0.05,
@@ -254,6 +272,7 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "kecamatan-garis",
           type: "line",
+          ...slotProp("top"),
           source: "kecamatan",
           layout: { visibility: curVis.wilayah ? "visible" : "none" },
           paint: {
@@ -266,12 +285,13 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "kecamatan-nama",
           type: "symbol",
+          ...slotProp("top"),
           source: "kecamatan",
           minzoom: 9.5,
           maxzoom: 12.5,
           layout: {
             "text-field": ["get", "nama"],
-            "text-font": FONT_KLASTER,
+            ...fontProp,
             "text-size": 13,
             "text-transform": "uppercase",
             visibility: curVis.wilayah ? "visible" : "none",
@@ -296,6 +316,7 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "pelanggan-cluster",
           type: "circle",
+          ...slotProp("top"),
           source: "pelanggan",
           layout: { visibility: curVis.pelanggan ? "visible" : "none" },
           filter: ["has", "point_count"],
@@ -310,11 +331,12 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "pelanggan-cluster-angka",
           type: "symbol",
+          ...slotProp("top"),
           source: "pelanggan",
           filter: ["has", "point_count"],
           layout: {
             "text-field": ["get", "point_count_abbreviated"],
-            "text-font": FONT_KLASTER,
+            ...fontProp,
             "text-size": 10,
             visibility: curVis.pelanggan ? "visible" : "none",
           },
@@ -323,6 +345,7 @@ export function PetaPengaduanCanvas({
         peta.addLayer({
           id: "pelanggan-titik",
           type: "circle",
+          ...slotProp("top"),
           source: "pelanggan",
           filter: ["!", ["has", "point_count"]],
           layout: { visibility: curVis.pelanggan ? "visible" : "none" },
@@ -347,6 +370,7 @@ export function PetaPengaduanCanvas({
       peta.addLayer({
         id: "titik-halo",
         type: "circle",
+        ...slotProp("top"),
         source: SUMBER,
         layout: { visibility: curVis.aduan ? "visible" : "none" },
         paint: {
@@ -363,6 +387,7 @@ export function PetaPengaduanCanvas({
       peta.addLayer({
         id: "titik",
         type: "circle",
+        ...slotProp("top"),
         source: SUMBER,
         layout: { visibility: curVis.aduan ? "visible" : "none" },
         paint: {
@@ -377,11 +402,12 @@ export function PetaPengaduanCanvas({
       peta.addLayer({
         id: "titik-label",
         type: "symbol",
+        ...slotProp("top"),
         source: SUMBER,
         minzoom: 13,
         layout: {
           "text-field": ["get", "nomor"],
-          "text-font": FONT_KLASTER,
+          ...fontProp,
           "text-size": 10,
           "text-offset": [0, 1.4],
           "text-anchor": "top",
@@ -398,17 +424,26 @@ export function PetaPengaduanCanvas({
       peta.addLayer({
         id: "titik-terpilih",
         type: "circle",
+        ...slotProp("top"),
         source: SUMBER,
-        filter: ["==", ["get", "id"], ""],
+        filter: ["==", ["get", "id"], terpilihIdRef.current ?? ""],
         layout: { visibility: curVis.aduan ? "visible" : "none" },
         paint: {
           "circle-radius": 15,
           "circle-color": "rgba(0,0,0,0)",
           "circle-stroke-width": 3.5,
-          "circle-stroke-color": isGelapAwal ? "#38bdf8" : "#0f172a",
+          "circle-stroke-color": gelapSaatIni ? "#38bdf8" : "#0f172a",
         },
       })
+    }
 
+    tambahSemuaLayerRef.current = tambahSemuaLayer
+
+    let layerSudahDitambahkan = false
+    const inisialisasiLayer = () => {
+      if (layerSudahDitambahkan || !peta.isStyleLoaded()) return
+      layerSudahDitambahkan = true
+      tambahSemuaLayer()
       setSiap(true)
     }
 
@@ -429,18 +464,20 @@ export function PetaPengaduanCanvas({
       const coordinates = f.geometry.coordinates as [number, number]
       const [lng, lat] = coordinates
 
-      if (f.layer.id === "pelanggan-cluster") {
+      if (f.layer?.id === "pelanggan-cluster") {
         const clusterId = Number(f.properties?.cluster_id)
         if (!Number.isNaN(clusterId)) {
           const sumber = peta.getSource("pelanggan") as GeoJSONSource | undefined
-          sumber
-            ?.getClusterExpansionZoom(clusterId)
-            .then((zoom) => peta.easeTo({ center: [lng, lat], zoom }))
+          sumber?.getClusterExpansionZoom(clusterId, (err, zoom) => {
+            if (!err && typeof zoom === "number") {
+              peta.easeTo({ center: [lng, lat], zoom })
+            }
+          })
         }
         return
       }
 
-      if (f.layer.id === "titik") {
+      if (f.layer?.id === "titik") {
         cb.current.onPilihPengaduan(String(f.properties?.id ?? ""))
       }
     })
@@ -529,6 +566,11 @@ export function PetaPengaduanCanvas({
     function terapkanTema() {
       if (!peta || !peta.isStyleLoaded()) return
 
+      applyMapboxStandardConfig(peta, {
+        isDark: gelap,
+        show3d: mapViewMode === "3d",
+      })
+
       if (peta.getLayer("osm")) {
         peta.setPaintProperty(
           "osm",
@@ -579,7 +621,46 @@ export function PetaPengaduanCanvas({
         peta.off("styledata", terapkanTema)
       }
     }
-  }, [gelap, siap])
+  }, [gelap, siap, mapViewMode])
+
+  // Sinkronkan mode 2D / 3D / Satelit
+  useEffect(() => {
+    const peta = petaRef.current
+    if (!peta || !siap) return
+
+    const applyMode = () => {
+      peta.resize()
+      if (mapViewMode !== "satellite") {
+        applyMapboxStandardConfig(peta, {
+          isDark: gelap,
+          show3d: mapViewMode === "3d",
+        })
+      }
+      easeCameraForViewMode(peta, mapViewMode)
+    }
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = mapViewMode === "satellite" ? "satellite" : "standard"
+      const targetStyle =
+        nextKey === "satellite"
+          ? MAPBOX_SATELLITE_STYLE
+          : MAPBOX_STANDARD_STYLE
+
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey
+        peta.once("style.load", () => {
+          tambahSemuaLayerRef.current?.(nextKey === "standard")
+          applyMode()
+        })
+        peta.setStyle(targetStyle)
+        return
+      }
+    }
+
+    if (peta.isStyleLoaded()) {
+      applyMode()
+    }
+  }, [mapViewMode, siap, gelap])
 
   // Penanda + popup di titik yang diklik
   useEffect(() => {
@@ -596,8 +677,10 @@ export function PetaPengaduanCanvas({
 
     const posisi: [number, number] = [draft.lng, draft.lat]
 
+    const mapboxgl = getMapbox()
+
     if (!penandaRef.current) {
-      penandaRef.current = new maplibregl.Marker({ color: "#ef4444" })
+      penandaRef.current = new mapboxgl.Marker({ color: "#ef4444" })
         .setLngLat(posisi)
         .addTo(peta)
     } else {
@@ -605,7 +688,7 @@ export function PetaPengaduanCanvas({
     }
 
     if (!popupRef.current) {
-      popupRef.current = new maplibregl.Popup({
+      popupRef.current = new mapboxgl.Popup({
         offset: 40, // di atas pin
         closeButton: false, // tombol tutup ada di isi popup
         closeOnClick: false,
@@ -621,6 +704,11 @@ export function PetaPengaduanCanvas({
         ref={wadahRef}
         className="h-full w-full"
         style={{ width: "100%", height: "100%", minHeight: "100%" }}
+      />
+      <MapViewModeSwitcher
+        value={mapViewMode}
+        onChange={setMapViewMode}
+        className="absolute top-3 left-3 z-10"
       />
       {popupEl && draft && createPortal(popupDraft, popupEl)}
     </div>

@@ -246,31 +246,37 @@ export function RiwayatPembacaan({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="w-full rounded-lg border border-border bg-card text-card-foreground overflow-hidden select-none">
+      <section
+        data-slot="widget"
+        className="flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-[22px] border border-(--shell-line) bg-(--shell-sheet) p-1 text-(--shell-ink) select-none"
+      >
         {/* ========================================================= */}
-        {/* A. HEADER KARTU                                           */}
+        {/* A. HEADER TINTED KARTU (Double-Bezel ala REUI)            */}
         {/* ========================================================= */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-border bg-card">
+        <header
+          data-tinted="true"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[18px] bg-(--shell-tint) px-4 py-2.5"
+        >
           <div>
-            <h2 className="text-heading-16 font-semibold text-[var(--ds-gray-1000)] tracking-tight">
+            <h2 className="text-sm font-medium text-(--shell-ink) tracking-tight">
               {judul}
             </h2>
-            <p className="text-copy-13 text-muted-foreground mt-0.5">
+            <p className="text-xs text-(--shell-ink-soft) mt-0.5">
               {headerSubtitle}
             </p>
           </div>
 
           {/* Kontrol Kanan: Filter dropdown, Refresh, Settings, More */}
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 gap-1.5 text-copy-12 font-medium">
+                <Button variant="outline" size="sm" className="h-8 rounded-full px-3 gap-1.5 text-xs font-medium border-(--reui-card-border)">
                   <Filter className="size-3.5 text-muted-foreground" />
                   <span>{filterRute}</span>
                   <ChevronDown className="size-3.5 text-muted-foreground opacity-70" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="text-copy-13 font-sans">
+              <DropdownMenuContent align="end" className="rounded-2xl text-copy-13 font-sans">
                 <DropdownMenuItem onClick={() => setFilterRute("Semua rute")}>
                   Semua rute ({activeList.length})
                 </DropdownMenuItem>
@@ -287,7 +293,7 @@ export function RiwayatPembacaan({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-8 text-muted-foreground hover:text-foreground"
+                className="size-8 rounded-full text-muted-foreground hover:text-foreground"
                 title="Muat ulang data database"
                 onClick={onRefresh}
               >
@@ -298,7 +304,7 @@ export function RiwayatPembacaan({
             <Button
               variant="ghost"
               size="icon"
-              className="size-8 text-muted-foreground hover:text-foreground"
+              className="size-8 rounded-full text-muted-foreground hover:text-foreground"
               title="Pengaturan rentang sesi dan urutan"
               onClick={() => setIsSettingsOpen(true)}
             >
@@ -310,13 +316,13 @@ export function RiwayatPembacaan({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-8 text-muted-foreground hover:text-foreground"
+                  className="size-8 rounded-full text-muted-foreground hover:text-foreground"
                   title="Menu aksi lainnya"
                 >
                   <MoreVertical className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="text-copy-13 font-sans w-52">
+              <DropdownMenuContent align="end" className="rounded-2xl text-copy-13 font-sans w-52">
                 <DropdownMenuItem onClick={handleExportCsv} className="gap-2 cursor-pointer">
                   <Download className="size-4 text-muted-foreground" />
                   <span>Ekspor Riwayat (.CSV)</span>
@@ -333,71 +339,71 @@ export function RiwayatPembacaan({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </div>
+        </header>
 
         {/* ========================================================= */}
-        {/* B. STRIP 4 RINGKASAN (Metrik Riil Operasional PDAM)       */}
+        {/* B. STRIP 4 RINGKASAN (Garis Putus-Putus ala REUI)         */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border border-b border-border bg-muted/20">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-y-3 border-b border-dashed border-(--shell-line) px-4 py-3.5">
           {/* Sel 1: Total SL Tercatat */}
-          <div className="p-4 min-w-0">
-            <span className="text-label-12 font-normal text-muted-foreground block truncate">
+          <div className="min-w-0 border-dashed border-(--shell-line) pr-3 lg:first:pl-0">
+            <span className="text-xs font-medium text-(--shell-ink) block truncate">
               Total SL Tercatat
             </span>
-            <span className="text-[22px] font-bold text-foreground tracking-tight tabular-nums block mt-0.5">
+            <span className="text-[22px] font-medium text-(--shell-ink) tracking-tight tabular-nums block mt-1">
               {ringkasan.totalMeterTerbaca.toLocaleString("id-ID")} SL
             </span>
-            <span className="text-copy-12 font-medium text-muted-foreground block mt-0.5 truncate">
+            <span className="text-xs text-(--shell-ink-soft) block mt-0.5 truncate">
               {ringkasan.capaianKotaPersen}% dari {ringkasan.targetKotaTotal.toLocaleString("id-ID")} target kota
             </span>
           </div>
 
           {/* Sel 2: Rata-rata Laju Harian */}
-          <div className="p-4 min-w-0">
-            <span className="text-label-12 font-normal text-muted-foreground block truncate">
+          <div className="min-w-0 border-dashed border-(--shell-line) lg:border-l lg:px-4">
+            <span className="text-xs font-medium text-(--shell-ink) block truncate">
               Rata-rata Laju Harian
             </span>
-            <span className="text-[22px] font-bold text-foreground tracking-tight tabular-nums block mt-0.5">
+            <span className="text-[22px] font-medium text-(--shell-ink) tracking-tight tabular-nums block mt-1">
               {ringkasan.rataRataLajuHarian.toLocaleString("id-ID")} SL/hari
             </span>
-            <span className="text-copy-12 font-medium text-muted-foreground block mt-0.5 truncate">
+            <span className="text-xs text-(--shell-ink-soft) block mt-0.5 truncate">
               Produktivitas per hari kerja aktif
             </span>
           </div>
 
-          {/* Sel 3: Hari Kerja Siklus (dengan bar proporsi Geist) */}
-          <div className="p-4 min-w-0">
-            <span className="text-label-12 font-normal text-muted-foreground block truncate">
+          {/* Sel 3: Hari Kerja Siklus */}
+          <div className="min-w-0 border-dashed border-(--shell-line) lg:border-l lg:px-4">
+            <span className="text-xs font-medium text-(--shell-ink) block truncate">
               Hari Kerja Siklus
             </span>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[22px] font-bold text-foreground tracking-tight tabular-nums">
+            <div className="flex items-center gap-2 mt-1">
+              <span className="text-[22px] font-medium text-(--shell-ink) tracking-tight tabular-nums">
                 {ringkasan.hariKerjaAktif} Hari
               </span>
-              <div className="flex-1 flex h-2 rounded-full overflow-hidden bg-muted max-w-[90px]">
+              <div className="flex-1 flex h-2 rounded-full overflow-hidden bg-(--shell-pill) max-w-[90px] gap-0.5">
                 <div
-                  className="h-full bg-[#0070f3] rounded-l-full"
+                  className="h-full bg-teal-400 rounded-full"
                   style={{
                     width: `${ringkasan.totalHariSiklus > 0 ? (ringkasan.hariKerjaAktif / ringkasan.totalHariSiklus) * 100 : 0}%`,
                   }}
                 />
-                <div className="h-full bg-muted-foreground/30 flex-1 rounded-r-full" />
+                <div className="h-full bg-(--shell-dot) flex-1 rounded-full" />
               </div>
             </div>
-            <span className="text-copy-12 font-medium text-muted-foreground block mt-0.5 truncate">
+            <span className="text-xs text-(--shell-ink-soft) block mt-0.5 truncate">
               {ringkasan.totalHariSiklus - ringkasan.hariKerjaAktif} hari libur / istirahat rute
             </span>
           </div>
 
           {/* Sel 4: Hari Puncak Lapangan */}
-          <div className="p-4 min-w-0">
-            <span className="text-label-12 font-normal text-muted-foreground block truncate">
+          <div className="min-w-0 border-dashed border-(--shell-line) lg:border-l lg:pl-4">
+            <span className="text-xs font-medium text-(--shell-ink) block truncate">
               Hari Puncak Lapangan
             </span>
-            <span className="text-[22px] font-bold text-foreground tracking-tight tabular-nums block mt-0.5">
+            <span className="text-[22px] font-medium text-(--shell-ink) tracking-tight tabular-nums block mt-1">
               {ringkasan.puncakPembacaanSL.toLocaleString("id-ID")} SL
             </span>
-            <span className="text-copy-12 font-medium text-muted-foreground block truncate mt-0.5">
+            <span className="text-xs text-(--shell-ink-soft) block truncate mt-0.5">
               Tercatat tertinggi pada {ringkasan.puncakTanggalTeks}
             </span>
           </div>
@@ -627,33 +633,36 @@ export function RiwayatPembacaan({
         )}
 
         {/* ========================================================= */}
-        {/* D. LEGENDA KARTU                                          */}
+        {/* D. LEGENDA KARTU (Tinted Footer ala REUI)                 */}
         {/* ========================================================= */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 border-t border-border bg-muted/10 text-copy-12 text-muted-foreground">
-          {/* Kiri: Titik Berwarna Status Sesi (Paten Vercel) */}
-          <div className="flex items-center gap-4 flex-wrap font-medium">
+        <footer
+          data-tinted="true"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[18px] bg-(--shell-tint) px-4 py-2.5 text-xs text-(--shell-ink-soft)"
+        >
+          {/* Kiri: Titik Berwarna Status Sesi */}
+          <div className="flex items-center gap-4 flex-wrap font-medium text-(--shell-ink)">
             <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-[#0070f3] inline-block" />
+              <span className="size-2 rounded-full bg-teal-400 inline-block" />
               <span>Tercatat Aktif</span>
             </span>
 
             <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-[#f5a623] inline-block" />
+              <span className="size-2 rounded-full bg-amber-400 inline-block" />
               <span>Anomali Lapangan (&gt;30%)</span>
             </span>
 
             <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-muted-foreground/30 inline-block" />
+              <span className="size-2 rounded-full bg-(--shell-dot) inline-block" />
               <span>Libur / Tidak Bertugas</span>
             </span>
           </div>
 
           {/* Kanan: Penjelasan Skala Pil */}
-          <span className="text-muted-foreground font-normal">
+          <span className="text-(--shell-ink-soft) font-normal">
             Tinggi pil menunjukkan volume sambungan langganan (SL) yang dibaca per hari
           </span>
-        </div>
-      </div>
+        </footer>
+      </section>
 
       {/* ========================================================= */}
       {/* MODAL DIALOG DETAIL SESI HARIAN                           */}

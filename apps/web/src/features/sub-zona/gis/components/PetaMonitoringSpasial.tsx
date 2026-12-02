@@ -1,7 +1,19 @@
 "use client";
 
 import * as React from "react";
-import "maplibre-gl/dist/maplibre-gl.css";
+import { useTheme } from "next-themes";
+import "mapbox-gl/dist/mapbox-gl.css";
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  mapboxRasterTileUrl,
+  type MapViewMode,
+} from "@/lib/mapbox";
+import { MapViewModeSwitcher } from "@/components/map/MapViewModeSwitcher";
 import {
   AlertTriangle,
   ShieldAlert,
@@ -79,6 +91,10 @@ export function PetaMonitoringSpasial() {
     geofenceAlert: 0,
   });
 
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>("3d");
+  const activeStyleRef = React.useRef<"standard" | "satellite">("standard");
   const [periode, setPeriode] = React.useState(PERIODE_TERKUNCI_KANTOR);
   const { availablePeriods } = useAvailablePeriods(periode);
   const [filterMode, setFilterMode] = React.useState<FilterMode>("semua");
@@ -115,55 +131,64 @@ export function PetaMonitoringSpasial() {
     fetchData();
   }, [fetchData]);
 
-  // Initialize MapLibre
+  // Initialize Mapbox
   React.useEffect(() => {
     if (!mapContainerRef.current) return;
 
     let isMounted = true;
 
     async function initMap() {
-      const maplibre = await import("maplibre-gl");
-      if (
-        typeof window !== "undefined" &&
-        typeof (maplibre as any).setWorkerUrl === "function"
-      ) {
-        (maplibre as any).setWorkerUrl("/api/maplibre-worker");
-      }
+      await import("mapbox-gl");
+      const mapboxgl = getMapbox();
 
       if (!isMounted || !mapContainerRef.current) return;
 
       if (!mapRef.current) {
-        const map = new maplibre.Map({
+        const map = new mapboxgl.Map({
           container: mapContainerRef.current,
           maxZoom: 18.5,
           minZoom: 10,
-          style: {
-            version: 8,
-            sources: {
-              "osm-tiles": {
-                type: "raster",
-                tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-                tileSize: 256,
-                maxzoom: 18,
-                attribution: "&copy; OpenStreetMap Contributors",
-              },
-            },
-            layers: [
-              {
-                id: "osm-tiles-layer",
-                type: "raster",
-                source: "osm-tiles",
-                paint: {
-                  "raster-fade-duration": 0,
-                  "raster-resampling": "linear",
+          style: MAPBOX_ACCESS_TOKEN
+            ? MAPBOX_STANDARD_STYLE
+            : {
+                version: 8,
+                sources: {
+                  "osm-tiles": {
+                    type: "raster",
+                    tiles: [mapboxRasterTileUrl("streets-v12")],
+                    tileSize: 256,
+                    maxzoom: 19,
+                    attribution: "&copy; OpenStreetMap Contributors",
+                  },
                 },
-                minzoom: 0,
-                maxzoom: 20,
+                layers: [
+                  {
+                    id: "osm-tiles-layer",
+                    type: "raster",
+                    source: "osm-tiles",
+                    paint: {
+                      "raster-fade-duration": 0,
+                      "raster-resampling": "linear",
+                    },
+                    minzoom: 0,
+                    maxzoom: 20,
+                  },
+                ],
               },
-            ],
-          },
           center: [107.6191, -6.9175],
           zoom: 13,
+          pitch: 50,
+          bearing: -17.6,
+        });
+
+        map.on("style.load", () => {
+          map.resize();
+          if (activeStyleRef.current === "standard") {
+            applyMapboxStandardConfig(map, {
+              isDark: document.documentElement.classList.contains("dark"),
+              show3d: true,
+            });
+          }
         });
 
         // Tangkap dan abaikan missing tile 404 agar tidak memicu dialog Ajax error saat zoom
@@ -178,7 +203,7 @@ export function PetaMonitoringSpasial() {
         });
 
         map.addControl(
-          new maplibre.NavigationControl({ showCompass: true }),
+          new mapboxgl.NavigationControl({ showCompass: true }),
           "bottom-right",
         );
         mapRef.current = map;
@@ -192,6 +217,42 @@ export function PetaMonitoringSpasial() {
     };
   }, []);
 
+  // Sinkronkan mode tampilan 2D / 3D / Satelit & tema gelap
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyMode = () => {
+      map.resize();
+      if (mapViewMode !== "satellite") {
+        applyMapboxStandardConfig(map, {
+          isDark,
+          show3d: mapViewMode === "3d",
+        });
+      }
+      easeCameraForViewMode(map, mapViewMode);
+    };
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = mapViewMode === "satellite" ? "satellite" : "standard";
+      const targetStyle =
+        nextKey === "satellite"
+          ? MAPBOX_SATELLITE_STYLE
+          : MAPBOX_STANDARD_STYLE;
+
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey;
+        map.once("style.load", applyMode);
+        map.setStyle(targetStyle);
+        return;
+      }
+    }
+
+    if (map.isStyleLoaded()) {
+      applyMode();
+    }
+  }, [mapViewMode, isDark]);
+
   // Update Markers on Data change
   React.useEffect(() => {
     const map = mapRef.current;
@@ -200,11 +261,12 @@ export function PetaMonitoringSpasial() {
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    import("maplibre-gl").then((maplibre) => {
+    import("mapbox-gl").then(() => {
+      const mapboxgl = getMapbox();
       const validPoints = data.filter((d) => d.pelangganCoord);
       if (validPoints.length === 0) return;
 
-      const bounds = new maplibre.LngLatBounds();
+      const bounds = new mapboxgl.LngLatBounds();
 
       validPoints.forEach((item) => {
         const [lon, lat] = item.pelangganCoord!;
@@ -241,7 +303,7 @@ export function PetaMonitoringSpasial() {
           map.flyTo({ center: [lon, lat], zoom: 16, essential: true });
         });
 
-        const marker = new maplibre.Marker({ element: el })
+        const marker = new mapboxgl.Marker({ element: el })
           .setLngLat([lon, lat])
           .addTo(map);
 
@@ -395,6 +457,13 @@ export function PetaMonitoringSpasial() {
               </span>
             </div>
           </div>
+
+          {/* Switcher Mode Peta: 2D / 3D / Satelit */}
+          <MapViewModeSwitcher
+            value={mapViewMode}
+            onChange={setMapViewMode}
+            className="material-menu"
+          />
         </div>
 
         {/* Selected Customer Inspector Drawer (Slide-Over from Right - Geist Material Modal) */}

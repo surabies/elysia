@@ -10,12 +10,19 @@
 //
 // Sumber koordinat: Pelanggan.geoLat/geoLong (Float biasa).
 import * as React from "react";
-import * as maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-
-if (typeof window !== "undefined" && typeof (maplibregl as any).setWorkerUrl === "function") {
-  (maplibregl as any).setWorkerUrl("/maplibre-gl-worker.js");
-}
+import type { Map as MapboxMap } from "mapbox-gl";
+import "mapbox-gl/dist/mapbox-gl.css";
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  mapboxRasterTileUrl,
+  type MapViewMode,
+} from "@/lib/mapbox";
+import { MapViewModeSwitcher } from "@/components/map/MapViewModeSwitcher";
 import {
   ArrowDown01Icon,
   Location01Icon,
@@ -30,30 +37,35 @@ import { KELAS_JUDUL_PANEL } from "../lib/tema-verifikasi";
 
 function PetaMini({ lat, lng }: { lat: number; lng: number }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const mapRef = React.useRef<maplibregl.Map | null>(null);
+  const mapRef = React.useRef<MapboxMap | null>(null);
+  const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>("2d");
+  const activeStyleRef = React.useRef<"standard" | "satellite">("standard");
 
   React.useEffect(() => {
     if (!containerRef.current) return;
 
-    const map = new maplibregl.Map({
+    const mapboxgl = getMapbox();
+    const map = new mapboxgl.Map({
       container: containerRef.current,
       center: [lng, lat],
       zoom: 15,
-      attributionControl: { compact: true },
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: "raster",
-            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            attribution: "© OpenStreetMap contributors",
+      attributionControl: false,
+      style: MAPBOX_ACCESS_TOKEN
+        ? MAPBOX_STANDARD_STYLE
+        : {
+            version: 8,
+            sources: {
+              osm: {
+                type: "raster",
+                tiles: [mapboxRasterTileUrl("streets-v12")],
+                tileSize: 256,
+                attribution: "© OpenStreetMap contributors",
+              },
+            },
+            layers: [{ id: "osm", type: "raster", source: "osm" }],
           },
-        },
-        layers: [{ id: "osm", type: "raster", source: "osm" }],
-      },
     });
-    new maplibregl.Marker({ color: "var(--primary)" })
+    new mapboxgl.Marker({ color: "var(--primary)" })
       .setLngLat([lng, lat])
       .addTo(map);
     mapRef.current = map;
@@ -64,11 +76,51 @@ function PetaMini({ lat, lng }: { lat: number; lng: number }) {
     };
   }, [lat, lng]);
 
+  React.useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const applyMode = () => {
+      map.resize();
+      if (mapViewMode !== "satellite") {
+        applyMapboxStandardConfig(map, {
+          isDark: document.documentElement.classList.contains("dark"),
+          show3d: mapViewMode === "3d",
+        });
+      }
+      easeCameraForViewMode(map, mapViewMode);
+    };
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = mapViewMode === "satellite" ? "satellite" : "standard";
+      const targetStyle =
+        nextKey === "satellite"
+          ? MAPBOX_SATELLITE_STYLE
+          : MAPBOX_STANDARD_STYLE;
+
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey;
+        map.once("style.load", applyMode);
+        map.setStyle(targetStyle);
+        return;
+      }
+    }
+
+    if (map.isStyleLoaded()) {
+      applyMode();
+    }
+  }, [mapViewMode]);
+
   return (
-    <div
-      ref={containerRef}
-      className="h-36 w-full overflow-hidden"
-    />
+    <div className="relative h-36 w-full overflow-hidden">
+      <div ref={containerRef} className="h-full w-full" />
+      <MapViewModeSwitcher
+        value={mapViewMode}
+        onChange={setMapViewMode}
+        compact
+        className="absolute top-2 left-2 z-10"
+      />
+    </div>
   );
 }
 

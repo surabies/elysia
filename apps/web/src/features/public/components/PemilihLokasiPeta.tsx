@@ -9,8 +9,18 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import * as maplibregl from "maplibre-gl"
-import "maplibre-gl/dist/maplibre-gl.css"
+import type { Map as MapboxMap, Marker as MapboxMarker } from "mapbox-gl"
+import "mapbox-gl/dist/mapbox-gl.css"
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  type MapViewMode,
+} from "@/lib/mapbox"
+import { MapViewModeSwitcher } from "@/components/map/MapViewModeSwitcher"
 import {
   Crosshair,
   MapPin,
@@ -26,11 +36,6 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { buatGayaPeta, PETA } from "@/features/peta-pengaduan/lib/KonstantaPengaduan"
-
-// Set worker maplibre jika di browser
-if (typeof window !== "undefined") {
-  maplibregl.setWorkerUrl("/api/maplibre-worker")
-}
 
 export interface PemilihLokasiPetaProps {
   koordinat: { lat: number; lng: number } | null
@@ -59,8 +64,10 @@ export function PemilihLokasiPeta({
 }: PemilihLokasiPetaProps) {
   const { resolvedTheme } = useTheme()
   const mapContainerRef = React.useRef<HTMLDivElement>(null)
-  const mapRef = React.useRef<maplibregl.Map | null>(null)
-  const markerRef = React.useRef<maplibregl.Marker | null>(null)
+  const mapRef = React.useRef<MapboxMap | null>(null)
+  const markerRef = React.useRef<MapboxMarker | null>(null)
+  const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>("2d")
+  const activeStyleRef = React.useRef<"standard" | "satellite">("standard")
 
   // State pencarian & geokode
   const [queryCari, setQueryCari] = React.useState("")
@@ -109,7 +116,8 @@ export function PemilihLokasiPeta({
       ? [koordinat.lng, koordinat.lat]
       : PETA.pusat
 
-    const map = new maplibregl.Map({
+    const mapboxgl = getMapbox()
+    const map = new mapboxgl.Map({
       container: mapContainerRef.current,
       style: buatGayaPeta(gelap),
       center: pusatAwal,
@@ -117,6 +125,16 @@ export function PemilihLokasiPeta({
       minZoom: 10,
       maxZoom: 18,
       attributionControl: false,
+    })
+
+    map.on("style.load", () => {
+      map.resize()
+      if (activeStyleRef.current === "standard") {
+        applyMapboxStandardConfig(map, {
+          isDark: gelap,
+          show3d: mapViewMode === "3d",
+        })
+      }
     })
 
     // Custom HTML Element untuk Marker Pin yang menarik & draggable
@@ -134,7 +152,7 @@ export function PemilihLokasiPeta({
       </div>
     `
 
-    const marker = new maplibregl.Marker({
+    const marker = new mapboxgl.Marker({
       element: el,
       draggable: true,
       anchor: "bottom",
@@ -176,6 +194,43 @@ export function PemilihLokasiPeta({
       markerRef.current = null
     }
   }, [resolvedTheme, lakukanReverseGeocode]) // Inisialisasi hanya saat container/tema mount
+
+  // Sinkronkan mode 2D / 3D / Satelit
+  React.useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    const gelap = resolvedTheme === "dark"
+    const applyMode = () => {
+      map.resize()
+      if (mapViewMode !== "satellite") {
+        applyMapboxStandardConfig(map, {
+          isDark: gelap,
+          show3d: mapViewMode === "3d",
+        })
+      }
+      easeCameraForViewMode(map, mapViewMode)
+    }
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = mapViewMode === "satellite" ? "satellite" : "standard"
+      const targetStyle =
+        nextKey === "satellite"
+          ? MAPBOX_SATELLITE_STYLE
+          : MAPBOX_STANDARD_STYLE
+
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey
+        map.once("style.load", applyMode)
+        map.setStyle(targetStyle)
+        return
+      }
+    }
+
+    if (map.isStyleLoaded()) {
+      applyMode()
+    }
+  }, [mapViewMode, resolvedTheme])
 
   // Sinkronkan posisi marker saat koordinat dari luar berubah
   React.useEffect(() => {
@@ -345,11 +400,18 @@ export function PemilihLokasiPeta({
           </div>
         )}
 
-        {/* Elemen Kanvas Peta MapLibre */}
+        {/* Elemen Kanvas Peta Mapbox */}
         <div
           ref={mapContainerRef}
           className="w-full h-64 sm:h-72 bg-muted transition-opacity duration-200"
           style={{ minHeight: "240px" }}
+        />
+
+        <MapViewModeSwitcher
+          value={mapViewMode}
+          onChange={setMapViewMode}
+          compact
+          className="absolute top-2.5 left-2.5 z-10"
         />
 
         {/* Kontrol Zoom di Pojok Kanan Bawah */}

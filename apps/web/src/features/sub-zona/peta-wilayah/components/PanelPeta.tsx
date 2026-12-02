@@ -412,19 +412,43 @@ export function PanelPeta({
               <AccordionContent className="px-3 pb-3 pt-1 space-y-2">
                 <div className="space-y-1.5 divide-y divide-border/40 text-xs">
                   {/* Layer Pipa Jaringan */}
-                  <label className="flex items-center justify-between gap-2 pt-1 cursor-pointer">
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        checked={visibilitas.pipa}
-                        onCheckedChange={(c) => onVisibilitasChange("pipa", c === true)}
-                      />
-                      <span className="h-1 w-3 rounded-full bg-sky-500" />
-                      <span className="font-medium text-foreground">Pipa Distribusi &amp; Transmisi</span>
+                  <div className="space-y-1.5 pt-1">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          checked={visibilitas.pipa}
+                          onCheckedChange={(c) => onVisibilitasChange("pipa", c === true)}
+                        />
+                        <span className="h-1 w-3 rounded-full bg-sky-500" />
+                        <span className="font-medium text-foreground">Pipa Distribusi &amp; Transmisi</span>
+                      </div>
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {statistikPipa.totalPanjangKm} km
+                      </span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-6 text-[10px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-1 w-2.5 rounded-full bg-[#14b8a6]" />
+                        &lt;100mm
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-1 w-2.5 rounded-full bg-[#0284c7]" />
+                        100–199
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-1 w-2.5 rounded-full bg-[#6366f1]" />
+                        200–399
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-1 w-2.5 rounded-full bg-[#f59e0b]" />
+                        400–599
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="h-1 w-2.5 rounded-full bg-[#ef4444]" />
+                        ≥600mm
+                      </span>
                     </div>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      {statistikPipa.totalPanjangKm} km
-                    </span>
-                  </label>
+                  </div>
 
                   {/* Layer Sumber Air & Booster */}
                   <label className="flex items-center justify-between gap-2 pt-2 cursor-pointer">

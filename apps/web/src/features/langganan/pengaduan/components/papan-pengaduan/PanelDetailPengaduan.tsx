@@ -114,8 +114,7 @@ export function PanelDetailPengaduan({
           </kbd>{" "}
           <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">
             ↓
-          </kbd>
-          {" "}
+          </kbd>{" "}
           untuk menugaskan petugas, memeriksa bukti, atau membalas warga.
         </p>
       </div>
@@ -132,7 +131,7 @@ export function PanelDetailPengaduan({
           <Skeleton className="h-6 w-40 rounded-md" />
           <Skeleton className="h-6 w-20 rounded-md" />
         </div>
-        <div className="h-[88px] border-b border-border px-3.5 py-2.5 flex flex-col justify-between">
+        <div className="h-22 border-b border-border px-3.5 py-2.5 flex flex-col justify-between">
           <Skeleton className="h-4 w-48 rounded-md" />
           <Skeleton className="h-8 w-full rounded-lg" />
         </div>
@@ -279,7 +278,7 @@ export function PanelDetailPengaduan({
 
         {/* Baris 2 (h-[88px] = 88px, garis separator bawah dengan gap kiri-kanan mx-3.5):
             Identitas Ringkas Pelapor + Tab Switcher Lega */}
-        <div className="mx-3.5 flex h-[88px] flex-col justify-between border-b border-border py-2.5">
+        <div className="mx-3.5 flex h-22 flex-col justify-between border-b border-border py-2.5">
           {/* Strip Identitas Pelapor & Petugas */}
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <div className="flex min-w-0 items-center gap-1.5 truncate">

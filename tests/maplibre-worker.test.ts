@@ -1,16 +1,18 @@
 import { describe, it, expect } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-describe("MapLibre Web Worker Asset", () => {
-  it("file worker harus tersedia di public directory dengan ukuran valid", () => {
-    const workerPathJs = join(process.cwd(), "apps", "web", "public", "maplibre-gl-worker.js");
-    const workerPathMjs = join(process.cwd(), "apps", "web", "public", "maplibre-gl-worker.mjs");
+describe("Mapbox GL Configuration", () => {
+  it("apps/web menggunakan mapbox-gl dan memiliki helper src/lib/mapbox.ts", () => {
+    const pkgPath = join(process.cwd(), "apps", "web", "package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
 
-    expect(existsSync(workerPathJs)).toBe(true);
-    expect(existsSync(workerPathMjs)).toBe(true);
+    expect(pkg.dependencies?.["mapbox-gl"]).toBeDefined();
+    expect(pkg.dependencies?.["maplibre-gl"]).toBeUndefined();
 
-    const stat = statSync(workerPathJs);
-    expect(stat.size).toBeGreaterThan(100000); // ~519 KB
+    const helperPath = join(process.cwd(), "apps", "web", "src", "lib", "mapbox.ts");
+    expect(existsSync(helperPath)).toBe(true);
   });
 });

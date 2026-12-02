@@ -1,8 +1,19 @@
 'use client';
 
 import * as React from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import type { Map as MapboxMap } from 'mapbox-gl';
+import 'mapbox-gl/dist/mapbox-gl.css';
+import {
+  applyMapboxStandardConfig,
+  easeCameraForViewMode,
+  getMapbox,
+  MAPBOX_ACCESS_TOKEN,
+  MAPBOX_SATELLITE_STYLE,
+  MAPBOX_STANDARD_STYLE,
+  mapboxRasterTileUrl,
+  type MapViewMode,
+} from '@/lib/mapbox';
+import { MapViewModeSwitcher } from '@/components/map/MapViewModeSwitcher';
 import {
   Plus,
   Minus,
@@ -16,13 +27,6 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-
-if (
-  typeof window !== 'undefined' &&
-  typeof (maplibregl as any).setWorkerUrl === 'function'
-) {
-  (maplibregl as any).setWorkerUrl('/api/maplibre-worker');
-}
 
 const DEFAULT_BANDUNG: [number, number] = [107.60981, -6.914744];
 
@@ -58,7 +62,7 @@ export const PetaPinpointGps = React.forwardRef<
   ref
 ) {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const mapRef = React.useRef<maplibregl.Map | null>(null);
+  const mapRef = React.useRef<MapboxMap | null>(null);
   const isInternalMoveRef = React.useRef(false);
   const onChangeRef = React.useRef(onChange);
 
@@ -66,7 +70,8 @@ export const PetaPinpointGps = React.forwardRef<
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  const [basemap, setBasemap] = React.useState<'satellite' | 'street'>('satellite');
+  const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>('satellite');
+  const activeStyleRef = React.useRef<'standard' | 'satellite'>('satellite');
 
   const validCoord =
     lat !== null &&
@@ -82,60 +87,59 @@ export const PetaPinpointGps = React.forwardRef<
     ? [lng!, lat!]
     : DEFAULT_BANDUNG;
 
-  // Inisialisasi MapLibre
+  // Inisialisasi Mapbox
   React.useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const map = new maplibregl.Map({
+    const mapboxgl = getMapbox();
+    const map = new mapboxgl.Map({
       container: containerRef.current,
       center: initialCenter,
       zoom: validCoord ? 18.5 : 13.5,
       maxZoom: 19.5,
       minZoom: 10,
       attributionControl: false,
-      style: {
-        version: 8,
-        sources: {
-          satellite: {
-            type: 'raster',
-            tiles: [
-              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-            ],
-            tileSize: 256,
-            maxzoom: 18,
-          },
-          osm: {
-            type: 'raster',
-            tiles: [
-              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            ],
-            tileSize: 256,
-            maxzoom: 18,
-          },
-        },
-        layers: [
-          {
-            id: 'satellite-layer',
-            type: 'raster',
-            source: 'satellite',
-            paint: {
-              'raster-fade-duration': 0,
-              'raster-resampling': 'linear',
+      style: MAPBOX_ACCESS_TOKEN
+        ? MAPBOX_SATELLITE_STYLE
+        : {
+            version: 8,
+            sources: {
+              satellite: {
+                type: 'raster',
+                tiles: [mapboxRasterTileUrl('satellite-streets-v12')],
+                tileSize: 256,
+                maxzoom: 19,
+              },
+              osm: {
+                type: 'raster',
+                tiles: [mapboxRasterTileUrl('streets-v12')],
+                tileSize: 256,
+                maxzoom: 19,
+              },
             },
-            layout: { visibility: 'visible' },
+            layers: [
+              {
+                id: 'satellite-layer',
+                type: 'raster',
+                source: 'satellite',
+                paint: {
+                  'raster-fade-duration': 0,
+                  'raster-resampling': 'linear',
+                },
+                layout: { visibility: 'visible' },
+              },
+              {
+                id: 'osm-layer',
+                type: 'raster',
+                source: 'osm',
+                paint: {
+                  'raster-fade-duration': 0,
+                  'raster-resampling': 'linear',
+                },
+                layout: { visibility: 'none' },
+              },
+            ],
           },
-          {
-            id: 'osm-layer',
-            type: 'raster',
-            source: 'osm',
-            paint: {
-              'raster-fade-duration': 0,
-              'raster-resampling': 'linear',
-            },
-            layout: { visibility: 'none' },
-          },
-        ],
-      },
     });
 
     mapRef.current = map;
@@ -205,19 +209,47 @@ export const PetaPinpointGps = React.forwardRef<
     }
   }, [lat, lng, validCoord]);
 
-  // Ganti basemap Satelit vs Jalan (OSM)
+  // Ganti mode peta: 2D / 3D / Satelit
   React.useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map) return;
 
-    const isSat = basemap === 'satellite';
+    const isSat = mapViewMode === 'satellite';
+    const applyMode = () => {
+      map.resize();
+      if (!isSat) {
+        applyMapboxStandardConfig(map, {
+          isDark: document.documentElement.classList.contains('dark'),
+          show3d: mapViewMode === '3d',
+        });
+      }
+      easeCameraForViewMode(map, mapViewMode);
+    };
+
+    if (MAPBOX_ACCESS_TOKEN) {
+      const nextKey = isSat ? 'satellite' : 'standard';
+      const targetStyle = isSat ? MAPBOX_SATELLITE_STYLE : MAPBOX_STANDARD_STYLE;
+      if (activeStyleRef.current !== nextKey) {
+        activeStyleRef.current = nextKey;
+        map.once('style.load', applyMode);
+        map.setStyle(targetStyle);
+        return;
+      }
+      if (map.isStyleLoaded()) {
+        applyMode();
+      }
+      return;
+    }
+
+    if (!map.isStyleLoaded()) return;
     if (map.getLayer('satellite-layer')) {
       map.setLayoutProperty('satellite-layer', 'visibility', isSat ? 'visible' : 'none');
     }
     if (map.getLayer('osm-layer')) {
       map.setLayoutProperty('osm-layer', 'visibility', !isSat ? 'visible' : 'none');
     }
-  }, [basemap]);
+    easeCameraForViewMode(map, mapViewMode);
+  }, [mapViewMode]);
 
   // Geser mikro (Micro-Nudge ±2 meter)
   const handleNudge = (dLat: number, dLng: number) => {
@@ -281,33 +313,12 @@ export const PetaPinpointGps = React.forwardRef<
           <div className="absolute size-1.5 rounded-full bg-white ring-2 ring-(--ds-blue-700)" />
         </div>
 
-        {/* Menu Tab Basemap (Satelit / Peta Jalan) - Segmented Control Rapi */}
-        <div className="absolute top-2.5 left-2.5 z-10 flex items-center rounded-lg border border-border bg-card/95 p-0.5 shadow-sm backdrop-blur-xs">
-          <button
-            type="button"
-            onClick={() => setBasemap('satellite')}
-            className={cn(
-              'px-3 py-1 rounded-md text-label-12 font-medium transition-colors cursor-pointer text-center',
-              basemap === 'satellite'
-                ? 'bg-foreground text-background shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Satelit
-          </button>
-          <button
-            type="button"
-            onClick={() => setBasemap('street')}
-            className={cn(
-              'px-3 py-1 rounded-md text-label-12 font-medium transition-colors cursor-pointer text-center',
-              basemap === 'street'
-                ? 'bg-foreground text-background shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Peta Jalan
-          </button>
-        </div>
+        {/* Switcher Mode Peta: 2D / 3D / Satelit */}
+        <MapViewModeSwitcher
+          value={mapViewMode}
+          onChange={setMapViewMode}
+          className="absolute top-2.5 left-2.5 z-10"
+        />
 
         {/* Tombol Zoom & Tengah di Kanan Atas */}
         <div className="absolute top-2.5 right-2.5 z-10 flex flex-col gap-1 rounded-md border border-border bg-card/95 p-1 shadow-sm backdrop-blur-xs">

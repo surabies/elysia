@@ -1,4 +1,5 @@
-import * as maplibregl from "maplibre-gl"
+import type * as mapboxgl from "mapbox-gl"
+import { getMapbox } from "@/lib/mapbox"
 import styles from "./PopupPeta.module.css"
 
 type JenisPopup =
@@ -187,7 +188,7 @@ function buatKontenPopup(opsi: OpsiPopup) {
 
 function opsiPopup(
   layerId: string,
-  feature: maplibregl.MapGeoJSONFeature,
+  feature: mapboxgl.GeoJSONFeature,
   coordinates: [number, number]
 ): OpsiPopup | null {
   const properties = feature.properties
@@ -404,7 +405,7 @@ function opsiPopup(
   return null
 }
 
-export function pasangPopupFiturPeta(map: maplibregl.Map) {
+export function pasangPopupFiturPeta(map: mapboxgl.Map) {
   const layerPrioritas = [
     "pengaduan-titik",
     "pengaduan-cluster",
@@ -421,7 +422,7 @@ export function pasangPopupFiturPeta(map: maplibregl.Map) {
     "kelurahan-isi",
     "kecamatan-isi",
   ]
-  let popupAktif: maplibregl.Popup | null = null
+  let popupAktif: mapboxgl.Popup | null = null
 
   map.on("click", (event) => {
     const fitur = map.queryRenderedFeatures(event.point, {
@@ -430,20 +431,21 @@ export function pasangPopupFiturPeta(map: maplibregl.Map) {
     const terpilih = fitur
       .map((feature) => ({
         feature,
-        prioritas: layerPrioritas.indexOf(feature.layer.id),
+        prioritas: layerPrioritas.indexOf(feature.layer?.id ?? ""),
       }))
       .filter((item) => item.prioritas >= 0)
       .sort((a, b) => a.prioritas - b.prioritas)[0]
     if (!terpilih) return
 
-    const opsi = opsiPopup(terpilih.feature.layer.id, terpilih.feature, [
+    const opsi = opsiPopup(terpilih.feature.layer?.id ?? "", terpilih.feature, [
       event.lngLat.lng,
       event.lngLat.lat,
     ])
     if (!opsi) return
 
     popupAktif?.remove()
-    const popup = new maplibregl.Popup({
+    const mapboxgl = getMapbox()
+    const popup = new mapboxgl.Popup({
       className: styles.popup,
       closeButton: true,
       closeOnClick: true,
@@ -454,8 +456,8 @@ export function pasangPopupFiturPeta(map: maplibregl.Map) {
       .setDOMContent(buatKontenPopup(opsi))
     popup.on("open", () => {
       const tombolTutup = popup
-        ?.getElement()
-        .querySelector<HTMLButtonElement>(".maplibregl-popup-close-button")
+        .getElement()
+        ?.querySelector<HTMLButtonElement>(".mapboxgl-popup-close-button")
       tombolTutup?.setAttribute("aria-label", "Tutup informasi")
       tombolTutup?.setAttribute("title", "Tutup informasi")
     })

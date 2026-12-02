@@ -1,13 +1,5 @@
 ﻿"use client";
 
-// features/dashboard/verifikasi/components/KomponenPanel.tsx — potongan kecil
-// yang dipakai panel verifikasi (lapangan & mandiri) dan modalnya: judul
-// bagian (modal), seksi lipat (panel), kartu informasi pelanggan, grid stand
-// tabel stand/histori dan empty state panel.
-//
-// SEKSI LIPAT memakai Collapsible, bukan Accordion: tanpa animasi tinggi yang
-// diukur lewat JS, dan isi seksi yang tertutup TIDAK dirender — histori dan
-// foto pembanding baru mengambil data setelah seksinya dibuka.
 import * as React from "react";
 import { ArrowDown01Icon } from "@/components/icons/ikon-lucide";
 import {
@@ -21,15 +13,14 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ReuiEmptyState } from "@/components/layout/reui-shell";
 import {
   KELAS_JUDUL_PANEL,
-  KELAS_TEKS_BANTUAN,
   KELAS_TEKS_META,
 } from "../../lib/tema-verifikasi";
 import { HistoriPemakaian } from "../HistoriPemakaian";
 import type { PembacaanPanelRingkas } from "../../types";
 
-/// Judul bagian untuk modal (bukan seksi lipat).
 export function Bagian({
   judul,
   children,
@@ -39,12 +30,7 @@ export function Bagian({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p
-        className={cn(
-          "text-center text-muted-foreground",
-          KELAS_JUDUL_PANEL,
-        )}
-      >
+      <p className={cn("text-center text-muted-foreground", KELAS_JUDUL_PANEL)}>
         {judul}
       </p>
       {children}
@@ -58,7 +44,6 @@ export function Seksi({
   children,
 }: {
   judul: string;
-  /** Terbuka saat pertama kali, sebelum Anda mengubahnya. */
   awalBuka?: boolean;
   children: React.ReactNode;
 }) {
@@ -68,29 +53,33 @@ export function Seksi({
     <Collapsible
       open={buka}
       onOpenChange={setBuka}
-      className="w-full min-w-0 border-b border-border/60 last:border-b-0"
+      className="w-full min-w-0 border-b border-dashed border-(--shell-line) last:border-b-0"
     >
       <CollapsibleTrigger
         className={cn(
-          "group flex w-full items-center justify-between gap-2 px-1 py-2 text-left text-foreground transition-colors hover:text-muted-foreground",
+          "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-2.5 text-left text-(--shell-ink) transition-colors hover:bg-(--shell-tint)",
           KELAS_JUDUL_PANEL,
         )}
       >
-        <span className="font-semibold tracking-tight truncate">{judul}</span>
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          strokeWidth={2}
-          className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
-          aria-hidden
-        />
+        <span className="truncate text-xs font-medium tracking-tight text-(--shell-ink)">
+          {judul}
+        </span>
+        <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-(--shell-pill) text-(--shell-ink-icon) transition-transform group-data-[state=open]:rotate-180">
+          <HugeiconsIcon
+            icon={ArrowDown01Icon}
+            strokeWidth={2}
+            className="size-3"
+            aria-hidden
+          />
+        </span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="w-full min-w-0 px-0.5 pb-3 overflow-hidden">{children}</CollapsibleContent>
+      <CollapsibleContent className="w-full min-w-0 overflow-hidden px-0.5 pb-3 pt-0.5">
+        {children}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
 
-/// Informasi pelanggan: nama + badge status di satu baris (seperti semula),
-/// lalu baris label–nilai ala tabel. Baris tanpa nilai dilewati.
 export function InfoPelanggan({
   nama,
   nomor,
@@ -112,22 +101,22 @@ export function InfoPelanggan({
     { label: "Alamat", nilai: alamat },
   ];
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 rounded-md bg-muted/40 p-2.5">
-      <p className="min-w-0 text-copy-14 leading-snug font-semibold break-words [overflow-wrap:anywhere] text-foreground">
+    <div className="flex min-w-0 flex-col gap-2 rounded-[16px] bg-(--shell-tint) p-3 text-(--shell-ink)">
+      <p className="min-w-0 text-[13px] leading-snug font-semibold break-words [overflow-wrap:anywhere] text-(--shell-ink)">
         {nama}
       </p>
-      <dl className="divide-y divide-border/60 border-t border-border/60 text-copy-13">
+      <dl className="divide-y divide-dashed divide-(--shell-line) border-t border-dashed border-(--shell-line) text-xs">
         {baris
           .filter((b) => b.nilai)
           .map((b) => (
             <div
               key={b.label}
-              className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-2 py-1"
+              className="grid grid-cols-[4.25rem_minmax(0,1fr)] items-start gap-2 py-1.5"
             >
               <dt className={KELAS_TEKS_META}>{b.label}</dt>
               <dd
                 className={cn(
-                  "min-w-0 break-words [overflow-wrap:anywhere] text-foreground",
+                  "min-w-0 break-words [overflow-wrap:anywhere] text-(--shell-ink)",
                   b.mono && "font-mono",
                 )}
               >
@@ -139,14 +128,6 @@ export function InfoPelanggan({
     </div>
   );
 }
-
-/// Kelas kolom ditulis utuh, bukan dirangkai — Tailwind memindai source secara statis.
-const KOLOM_GRID: Record<number, string> = {
-  1: "grid-cols-1",
-  2: "grid-cols-2",
-  3: "grid-cols-3",
-  4: "grid-cols-4",
-};
 
 export function RingkasanPelanggan({
   nama,
@@ -178,7 +159,7 @@ export function RingkasanPelanggan({
         />
         {peringatan}
         {pembacaan && (
-          <div className="flex flex-col rounded-md bg-muted/40 p-2">
+          <div className="flex flex-col rounded-[16px] border border-(--shell-line) bg-(--shell-sheet) p-2.5">
             <HistoriPemakaian
               pelangganId={pelangganId}
               terkini={pembacaan}
@@ -199,24 +180,30 @@ export function PanelKosong({
   pesan: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2.5 px-6 py-14 text-center">
-      <HugeiconsIcon
-        icon={icon}
-        strokeWidth={2}
-        className="size-5 text-muted-foreground"
-        aria-hidden
-      />
-      <p className={KELAS_TEKS_BANTUAN}>{pesan}</p>
-    </div>
+    <ReuiEmptyState
+      icon={
+        <HugeiconsIcon
+          icon={icon}
+          strokeWidth={1.8}
+          className="size-5 text-muted-foreground"
+          aria-hidden
+        />
+      }
+      description={pesan}
+      className="py-12"
+    />
   );
 }
 
 export function PanelMemuat() {
   return (
-    <div className="flex flex-col gap-2 p-3" aria-label="Memuat laporan pertama">
-      <Skeleton className="h-20 w-full" />
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
+    <div
+      className="flex flex-col gap-2.5 p-2"
+      aria-label="Memuat laporan pertama"
+    >
+      <Skeleton className="h-24 w-full rounded-2xl" />
+      <Skeleton className="h-16 w-full rounded-2xl" />
+      <Skeleton className="h-20 w-full rounded-2xl" />
     </div>
   );
 }
