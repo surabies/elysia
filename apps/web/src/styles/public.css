@@ -144,3 +144,73 @@
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Android-Inspired Compact Mobile Design Tokens & Fluid Responsive Utilities
+   Dibungkus @layer utilities agar TIDAK mengalahkan breakpoint sm:/md:/lg: Tailwind!
+   ========================================================================== */
+
+@layer utilities {
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fluid-hero-title {
+    font-size: clamp(1.5rem, 6.6vw, 2rem);
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+  }
+
+  .fluid-page-title {
+    font-size: clamp(1.25rem, 4.8vw, 2.25rem);
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+
+  .fluid-section-title {
+    font-size: clamp(1.25rem, 4.5vw, 1.875rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .fluid-card-title {
+    font-size: clamp(1rem, 3.8vw, 1.125rem);
+    line-height: 1.32;
+    letter-spacing: -0.015em;
+  }
+
+  .fluid-body {
+    font-size: clamp(0.8125rem, 3.4vw, 0.9375rem);
+    line-height: 1.55;
+  }
+
+  .fluid-price {
+    font-size: clamp(1.5rem, 6.5vw, 2.25rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+}
+
+/* Android Touch Surface & Tactile Micro-Press */
+.android-surface {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.android-pressable {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.android-pressable:active {
+  transform: scale(0.98);
+}

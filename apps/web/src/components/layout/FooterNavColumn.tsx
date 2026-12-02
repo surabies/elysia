@@ -18,29 +18,29 @@ export function FooterNavColumn({ group }: FooterNavColumnProps) {
   const isDesktop = useMediaQuery("(min-width: 62rem)")
 
   return (
-    <details open={isDesktop || open} className="group lg:ml-6 lg:w-50">
+    <details open={isDesktop || open} className="group border-b border-border/60 py-2.5 last:border-b-0 lg:border-b-0 lg:py-0 lg:ml-6 lg:w-50">
       <summary
         onClick={(event) => {
           event.preventDefault()
           setOpen((current) => !current)
         }}
-        className="relative mb-6 flex h-6 cursor-pointer list-none items-center text-label-13 font-semibold text-foreground uppercase tracking-wider outline-none lg:pointer-events-none lg:mb-5 lg:p-0 [&::-webkit-details-marker]:hidden"
+        className="relative flex h-7 cursor-pointer list-none items-center justify-between text-xs sm:text-label-13 font-semibold text-foreground uppercase tracking-wider outline-none lg:pointer-events-none lg:mb-5 lg:h-6 lg:p-0 [&::-webkit-details-marker]:hidden"
       >
-        {group.title}
+        <span>{group.title}</span>
         <ChevronDown
-          size={32}
-          className="absolute inset-y-0 right-0 my-auto transition-transform duration-150 ease-in group-open:rotate-180 lg:hidden"
+          size={16}
+          className="shrink-0 text-muted-foreground transition-transform duration-150 ease-in group-open:rotate-180 lg:hidden"
           aria-hidden="true"
         />
       </summary>
 
-      <nav aria-label={group.title}>
+      <nav aria-label={group.title} className="pt-1.5 pb-1 lg:pt-0 lg:pb-0">
         {group.links.map((link) => (
-          <div key={link.label} className="my-3 lg:my-2.5">
+          <div key={link.label} className="my-2 lg:my-2.5">
             <Link
               href={link.href}
               {...getLinkProps(link)}
-              className="text-copy-13 text-muted-foreground hover:text-foreground transition-colors block"
+              className="text-xs sm:text-copy-13 text-muted-foreground hover:text-foreground transition-colors block py-0.5 lg:py-0"
             >
               {link.label}
             </Link>

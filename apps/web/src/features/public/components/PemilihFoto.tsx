@@ -33,6 +33,7 @@ export function PemilihFoto({
   disabled = false,
   rasio = "16/9",
   mode = "isi",
+  compact = false,
 }: {
   previewUrl: string | null
   onPilih: (file: File, previewUrl: string) => void
@@ -43,6 +44,7 @@ export function PemilihFoto({
   disabled?: boolean
   rasio?: RasioFoto
   mode?: "isi" | "utuh"
+  compact?: boolean
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
 
@@ -123,35 +125,50 @@ export function PemilihFoto({
             <X className="size-4" />
           </button>
         </div>
+      ) : compact ? (
+        <button
+          onClick={() => inputRef.current?.click()}
+          className="android-pressable group flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/40 px-2.5 py-3.5 text-foreground transition-all hover:border-blue-500 hover:bg-blue-500/5 cursor-pointer"
+          type="button"
+          disabled={disabled}
+        >
+          <div className="flex size-9 items-center justify-center rounded-xl bg-card shadow-2xs ring-1 ring-border group-hover:ring-blue-400">
+            <Camera className="size-4.5 text-blue-600 dark:text-sky-400" />
+          </div>
+          <p className="text-xs font-semibold text-foreground leading-tight text-center">
+            Ambil / Pilih Foto
+          </p>
+          <span className="text-[10px] text-muted-foreground">JPG, PNG, WEBP</span>
+        </button>
       ) : (
         <button
           onClick={() => inputRef.current?.click()}
-          className="group relative flex w-full flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-border bg-muted/40 p-6 sm:p-8 text-foreground transition-all hover:border-blue-500 hover:bg-blue-500/5 active:scale-[0.99] cursor-pointer"
+          className="android-pressable group relative flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-muted/40 p-4 sm:p-7 text-foreground transition-all hover:border-blue-500 hover:bg-blue-500/5 cursor-pointer"
           type="button"
           disabled={disabled}
         >
           {/* Viewfinder Target Corner Accents */}
-          <div className="absolute top-2 left-2 size-3 border-t-2 border-l-2 border-border rounded-tl-sm group-hover:border-blue-500 transition-colors" />
-          <div className="absolute top-2 right-2 size-3 border-t-2 border-r-2 border-border rounded-tr-sm group-hover:border-blue-500 transition-colors" />
-          <div className="absolute bottom-2 left-2 size-3 border-b-2 border-l-2 border-border rounded-bl-sm group-hover:border-blue-500 transition-colors" />
-          <div className="absolute bottom-2 right-2 size-3 border-b-2 border-r-2 border-border rounded-br-sm group-hover:border-blue-500 transition-colors" />
+          <div className="absolute top-2 left-2 size-2.5 sm:size-3 border-t-2 border-l-2 border-border rounded-tl-sm group-hover:border-blue-500 transition-colors" />
+          <div className="absolute top-2 right-2 size-2.5 sm:size-3 border-t-2 border-r-2 border-border rounded-tr-sm group-hover:border-blue-500 transition-colors" />
+          <div className="absolute bottom-2 left-2 size-2.5 sm:size-3 border-b-2 border-l-2 border-border rounded-bl-sm group-hover:border-blue-500 transition-colors" />
+          <div className="absolute bottom-2 right-2 size-2.5 sm:size-3 border-b-2 border-r-2 border-border rounded-br-sm group-hover:border-blue-500 transition-colors" />
 
           {/* Camera Icon Pill */}
-          <div className="flex size-13 items-center justify-center rounded-2xl bg-card shadow-xs ring-1 ring-border transition-transform group-hover:scale-105 group-hover:ring-blue-400">
-            <Camera className="size-6 text-blue-600 dark:text-sky-400" />
+          <div className="flex size-10 sm:size-12 items-center justify-center rounded-xl sm:rounded-2xl bg-card shadow-2xs ring-1 ring-border transition-transform group-hover:scale-105 group-hover:ring-blue-400">
+            <Camera className="size-5 sm:size-6 text-blue-600 dark:text-sky-400" />
           </div>
 
           <div className="text-center">
             <p className="text-xs sm:text-sm font-semibold text-foreground">
-              Ambil Foto / Pilih dari Galeri
+              Ambil Foto / Pilih Galeri
             </p>
-            <p className="mt-0.5 text-[11px] sm:text-xs text-muted-foreground">
-              Ketuk untuk membuka kamera ponsel Anda
+            <p className="mt-0.5 text-[10.5px] sm:text-xs text-muted-foreground">
+              Ketuk untuk membuka kamera ponsel
             </p>
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[10px] font-medium text-muted-foreground shadow-2xs">
-            JPG, PNG, WEBP · Otomatis Teroptimasi
+          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[9.5px] sm:text-[10px] font-medium text-muted-foreground shadow-2xs">
+            JPG, PNG, WEBP · Otomatis Kompresi
           </span>
         </button>
       )}

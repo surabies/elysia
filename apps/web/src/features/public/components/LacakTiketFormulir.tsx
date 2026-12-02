@@ -52,25 +52,25 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-6">
       <form onSubmit={onSubmit} noValidate>
-        <FieldGroup className="gap-3">
+        <FieldGroup className="gap-2.5 sm:gap-3">
           <Field>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <FieldLabel
                 htmlFor="nomorTiket"
-                className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-foreground uppercase"
+                className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-foreground uppercase truncate"
               >
-                <Ticket className="size-3.5 text-blue-600 dark:text-sky-400" />
-                Nomor Tiket Pengaduan
+                <Ticket className="size-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
+                <span className="truncate">Nomor Tiket Pengaduan</span>
               </FieldLabel>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                Format: 14 Karakter Resmi PDAM
+              <span className="font-mono text-[10px] sm:text-[11px] text-muted-foreground shrink-0">
+                14 Karakter
               </span>
             </div>
 
-            <div className="mt-1.5 flex flex-col gap-2.5 sm:flex-row">
-              <div className="relative flex-1">
+            <div className="mt-1.5 flex items-center gap-1.5 sm:gap-2.5">
+              <div className="relative flex-1 min-w-0">
                 <Input
                   id="nomorTiket"
                   name="nomorTiket"
@@ -84,13 +84,13 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
                   disabled={pending}
                   required
                   size="lg"
-                  className="font-mono text-base tracking-wider uppercase rounded-xl border-border focus-visible:ring-blue-500/20 focus-visible:border-blue-600 pr-9"
+                  className="h-11 font-mono text-base tracking-wider uppercase rounded-xl border-border focus-visible:ring-blue-500/20 focus-visible:border-blue-600 pr-8"
                 />
                 {nomor.length > 0 && !pending && (
                   <button
                     type="button"
                     onClick={() => setNomor("")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
                     title="Hapus"
                   >
                     ✕
@@ -100,24 +100,25 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
               <TombolUtama
                 type="submit"
                 size="lg"
-                className="w-full sm:w-auto px-6 rounded-xl font-medium shadow-sm transition-all"
+                className="android-pressable shrink-0 h-11 px-3.5 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-all"
                 disabled={pending || !nomor.trim()}
               >
                 {pending ? <Spinner className="size-4" /> : <Search className="size-4" />}
-                {pending ? "Melacak Tiket…" : "Lacak Tiket"}
+                <span className="sm:hidden">{pending ? "…" : "Lacak"}</span>
+                <span className="hidden sm:inline">{pending ? "Melacak Tiket…" : "Lacak Tiket"}</span>
               </TombolUtama>
             </div>
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <FieldDescription className="text-xs text-muted-foreground">
-                Kunci pelacakan 14 karakter yang terbit setelah pengaduan dikirimkan.
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-xs text-muted-foreground">
+              <FieldDescription className="text-[11px] sm:text-xs text-muted-foreground">
+                Kunci pelacakan yang terbit saat melapor.
               </FieldDescription>
               <button
                 type="button"
                 onClick={() => setNomor("BP012611190001")}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
+                className="android-pressable inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
               >
-                <Sparkles className="size-3 text-amber-500" />
+                <Sparkles className="size-2.5 sm:size-3 text-amber-500" />
                 Contoh: BP012611190001
               </button>
             </div>
@@ -133,9 +134,7 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       </form>
 
       {tiket && (
-        <div className="rounded-2xl border border-border bg-card text-card-foreground shadow-[0_8px_30px_-6px_rgba(0,0,0,0.06)] overflow-hidden">
-          <KartuTiket tiket={tiket} onPerbarui={() => ambil(tiket.nomorTiket)} />
-        </div>
+        <KartuTiket tiket={tiket} onPerbarui={() => ambil(tiket.nomorTiket)} />
       )}
     </div>
   )

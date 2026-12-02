@@ -105,10 +105,8 @@ export function SearchExperience({
             setOpen(true)
           }}
           className={cn(
-            "flex size-8 items-center justify-center rounded-full transition-all duration-200 outline-none md:size-8 xl:hidden cursor-pointer",
-            isMenuOpen
-              ? "border-2 border-background bg-background text-foreground shadow-md"
-              : "border-2 border-transparent bg-foreground text-background hover:opacity-80"
+            "android-pressable flex size-8.5 items-center justify-center rounded-xl border border-border/80 bg-muted/65 text-foreground transition-all duration-200 outline-none hover:bg-muted xl:hidden cursor-pointer",
+            isMenuOpen && "bg-card shadow-xs"
           )}
         >
           <Search className="size-4" aria-hidden="true" />

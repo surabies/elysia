@@ -118,16 +118,36 @@ export default async function PengaduanPage({
         </>
       }
     >
-      <div className="rounded-3xl border border-border bg-card text-card-foreground p-4 sm:p-7 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+      {/* Strip Cepat SLA & Peta GIS Khusus Mobile (< lg) */}
+      <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card/85 px-3 py-2 text-xs shadow-2xs lg:hidden">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground min-w-0 truncate">
+          <Clock className="size-3.5 text-amber-500 shrink-0" />
+          <span className="truncate text-[11.5px]">
+            Respon TRC Pipa Bocor <strong>&lt; 6 Jam</strong>
+          </span>
+        </span>
+        <Link
+          href="/peta-pengaduan"
+          className="android-pressable inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-600 dark:text-sky-300"
+        >
+          <MapPin className="size-3" />
+          <span>Peta GIS</span>
+          <ArrowUpRight className="size-3" />
+        </Link>
+      </div>
+
+      <div className="rounded-2xl sm:rounded-3xl border border-border/85 bg-card text-card-foreground p-3.5 sm:p-7 shadow-2xs sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         <PillTabs defaultValue={tabAwal} key={`${tabAwal}-${nomorAwal ?? ""}`}>
           <PillTabsList>
             <PillTabsTrigger value="lapor">
-              <MessageSquare className="size-4 shrink-0 text-blue-600 dark:text-sky-400" />
-              <span>Buat Pengaduan Baru</span>
+              <MessageSquare className="size-3.5 sm:size-4 shrink-0 text-blue-600 dark:text-sky-400" />
+              <span className="sm:hidden truncate">Buat Aduan</span>
+              <span className="hidden sm:inline">Buat Pengaduan Baru</span>
             </PillTabsTrigger>
             <PillTabsTrigger value="lacak">
-              <Ticket className="size-4 shrink-0 text-muted-foreground" />
-              <span>Lacak Tiket Aduan</span>
+              <Ticket className="size-3.5 sm:size-4 shrink-0 text-muted-foreground" />
+              <span className="sm:hidden truncate">Lacak Tiket</span>
+              <span className="hidden sm:inline">Lacak Tiket Aduan</span>
             </PillTabsTrigger>
           </PillTabsList>
 

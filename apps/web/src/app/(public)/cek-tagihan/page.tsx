@@ -136,6 +136,23 @@ export default async function CekTagihanPage({
         </>
       }
     >
+      {/* Strip Cepat Mitra Pembayaran Khusus Mobile (< lg) */}
+      <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card/85 px-3 py-2 text-xs shadow-2xs lg:hidden">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground min-w-0 truncate">
+          <WalletCards className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span className="truncate text-[11.5px]">
+            Bayar via <strong>QRIS, BJB, Bank &amp; Minimarket</strong>
+          </span>
+        </span>
+        <Link
+          href="/cara-pembayaran"
+          className="android-pressable inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+        >
+          <span>Cara Bayar</span>
+          <ArrowUpRight className="size-3" />
+        </Link>
+      </div>
+
       <CekTagihanForm nomorAwal={nomorAwal} />
     </HalamanPublik>
   )

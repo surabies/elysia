@@ -24,7 +24,7 @@ export function FieldValue({
   return (
     <p
       className={cn(
-        "text-sm font-medium text-foreground",
+        "text-xs sm:text-sm font-medium text-foreground break-words",
         mono && "font-mono",
         className
       )}
@@ -42,7 +42,7 @@ export function StatusDot({ className }: { className: string }) {
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mb-3 text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
+    <p className="mb-2 sm:mb-3 text-[10px] font-semibold tracking-widest text-muted-foreground uppercase">
       {children}
     </p>
   )
@@ -62,14 +62,14 @@ export function BiayaRow({
   return (
     <div
       className={cn(
-        "flex items-center justify-between py-2.5",
+        "flex items-center justify-between gap-2 py-2 sm:py-2.5",
         !last && "border-b border-dashed border-border/60"
       )}
     >
-      <span className="text-sm text-muted-foreground">{label}</span>
+      <span className="text-xs sm:text-sm text-muted-foreground min-w-0 truncate">{label}</span>
       <span
         className={cn(
-          "font-mono text-sm font-semibold tabular-nums",
+          "font-mono text-xs sm:text-sm font-semibold tabular-nums shrink-0",
           accent ? "text-destructive" : "text-foreground"
         )}
       >

@@ -343,22 +343,22 @@ export function PemilihLokasiPeta({
   return (
     <div className={cn("space-y-2", className)}>
       {/* Kontainer Peta Interaktif */}
-      <div className="relative overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-xl border border-border/85 bg-card shadow-2xs">
         {/* Baris Pencarian Jalan & Landmark di Atas Peta */}
-        <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex gap-1.5 items-center">
-          <div className="relative flex-1 min-w-0 shadow-sm">
-            <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+        <div className="absolute top-2 left-2 right-2 z-20 flex gap-1.5 items-center">
+          <div className="relative flex-1 min-w-0 shadow-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
             <Input
               type="text"
               size="sm"
-              placeholder="Cari jalan / kelurahan di Bandung..."
+              placeholder="Cari jalan / kelurahan..."
               value={queryCari}
               onChange={(e) => setQueryCari(e.target.value)}
               onFocus={() => daftarHasil.length > 0 && setPanelCariTerbuka(true)}
-              className="pl-8 pr-7 bg-background/95 backdrop-blur-xs text-xs h-8.5 rounded-lg border-border"
+              className="pl-8 pr-7 bg-background/95 backdrop-blur-md text-base sm:text-xs h-9 rounded-xl sm:rounded-lg border-border/90"
             />
             {mencari && (
-              <Loader2 className="absolute right-2.5 top-2.5 size-3.5 animate-spin text-muted-foreground" />
+              <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 size-3.5 animate-spin text-muted-foreground" />
             )}
           </div>
 
@@ -369,21 +369,21 @@ export function PemilihLokasiPeta({
             onClick={deteksiGps}
             disabled={sedangDeteksiGps}
             title="Gunakan Lokasi GPS Saya"
-            className="h-8.5 px-2.5 bg-background/95 backdrop-blur-xs text-xs gap-1.5 shrink-0 shadow-sm"
+            className="android-pressable h-9 px-2.5 rounded-xl sm:rounded-lg bg-background/95 backdrop-blur-md text-xs font-semibold gap-1.5 shrink-0 shadow-xs"
           >
             {sedangDeteksiGps ? (
               <Loader2 className="size-3.5 animate-spin" />
             ) : (
               <Crosshair className="size-3.5 text-primary" />
             )}
-            <span className="max-sm:hidden">Lokasi Saya</span>
+            <span className="text-[11px] sm:text-xs">GPS</span>
           </Button>
         </div>
 
         {/* Dropdown Hasil Pencarian */}
         {panelCariTerbuka && daftarHasil.length > 0 && (
-          <div className="absolute top-12 left-2.5 right-2.5 z-20 max-h-48 overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-lg text-xs py-1">
-            <div className="px-2 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+          <div className="absolute top-12 left-2 right-2 z-30 max-h-48 overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-lg text-xs py-1">
+            <div className="px-2.5 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
               Hasil Pencarian:
             </div>
             {daftarHasil.map((item, idx) => (
@@ -391,36 +391,37 @@ export function PemilihLokasiPeta({
                 key={idx}
                 type="button"
                 onClick={() => pilihHasil(item)}
-                className="w-full text-left px-3 py-1.5 hover:bg-accent transition-colors flex items-start gap-2"
+                className="w-full text-left px-3 py-2 hover:bg-accent transition-colors flex items-start gap-2"
               >
                 <MapPin className="size-3.5 text-primary shrink-0 mt-0.5" />
-                <span className="line-clamp-2 leading-relaxed">{item.label}</span>
+                <span className="line-clamp-2 leading-snug">{item.label}</span>
               </button>
             ))}
           </div>
         )}
 
-        {/* Elemen Kanvas Peta Mapbox */}
+        {/* Elemen Kanvas Peta Mapbox (Proporsional di Mobile & Desktop) */}
         <div
           ref={mapContainerRef}
-          className="w-full h-64 sm:h-72 bg-muted transition-opacity duration-200"
-          style={{ minHeight: "240px" }}
+          className="w-full h-52 sm:h-72 bg-muted transition-opacity duration-200"
+          style={{ minHeight: "208px" }}
         />
 
+        {/* Mode 2D/3D/Satelit — Posisi di Bawah Bar Pencarian Agar Tidak Bertumpuk */}
         <MapViewModeSwitcher
           value={mapViewMode}
           onChange={setMapViewMode}
           compact
-          className="absolute top-2.5 left-2.5 z-10"
+          className="absolute top-12.5 left-2 z-10"
         />
 
         {/* Kontrol Zoom di Pojok Kanan Bawah */}
-        <div className="absolute bottom-2.5 right-2.5 z-10 flex flex-col gap-1 shadow-sm">
+        <div className="absolute bottom-2 right-2 z-10 flex flex-col gap-1 shadow-xs">
           <Button
             type="button"
             variant="outline"
             size="icon"
-            className="size-7 bg-background/90 backdrop-blur-xs rounded-md shadow-xs"
+            className="size-7.5 bg-background/92 backdrop-blur-md rounded-lg shadow-2xs"
             onClick={() => mapRef.current?.zoomIn()}
             title="Perbesar"
           >
@@ -430,7 +431,7 @@ export function PemilihLokasiPeta({
             type="button"
             variant="outline"
             size="icon"
-            className="size-7 bg-background/90 backdrop-blur-xs rounded-md shadow-xs"
+            className="size-7.5 bg-background/92 backdrop-blur-md rounded-lg shadow-2xs"
             onClick={() => mapRef.current?.zoomOut()}
             title="Perkecil"
           >
@@ -438,11 +439,13 @@ export function PemilihLokasiPeta({
           </Button>
         </div>
 
-        {/* Petunjuk Interaksi Melayang di Bawah Peta */}
-        <div className="absolute bottom-2.5 left-2.5 z-10 pointer-events-none">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-full bg-background/90 backdrop-blur-xs border border-border/80 text-foreground shadow-xs">
+        {/* Petunjuk Interaksi Melayang di Bawah Peta (Aman Tidak Menabrak Tombol Zoom) */}
+        <div className="absolute bottom-2 left-2 right-11 z-10 pointer-events-none">
+          <span className="inline-flex max-w-full items-center gap-1.5 px-2.5 py-1 text-[10.5px] sm:text-[11px] font-medium rounded-full bg-background/92 backdrop-blur-md border border-border/80 text-foreground shadow-2xs">
             <MapPin className="size-3 text-destructive shrink-0" />
-            {koordinat ? "Klik atau geser pin untuk menyempurnakan titik" : "Klik di peta untuk menandai titik"}
+            <span className="truncate">
+              {koordinat ? "Geser pin / ketuk peta untuk sesuaikan" : "Ketuk peta untuk tandai titik"}
+            </span>
           </span>
         </div>
       </div>

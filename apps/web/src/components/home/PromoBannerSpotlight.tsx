@@ -47,8 +47,8 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
   const currentPhoto = allPhotos[activePhotoIdx] || allPhotos[0]
 
   return (
-    <div className="rounded-lg border border-border/80 bg-card p-3.5 sm:p-6 md:p-8 lg:p-10 shadow-none transition-all hover:border-foreground/20 hover:shadow-xs">
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 lg:gap-12 items-stretch">
+    <div className="rounded-2xl md:rounded-lg border border-border/80 bg-card p-4 sm:p-6 md:p-8 lg:p-10 shadow-2xs md:shadow-none transition-all hover:border-foreground/20 hover:shadow-xs">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 md:gap-8 lg:gap-12 items-stretch">
         
         {/* ========================================================
             KOLOM KIRI: MULTI-FOTO ADAPTIF (Landscape & Portrait)
@@ -56,7 +56,7 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
         <div className="md:col-span-6 lg:col-span-6 flex flex-col justify-between">
           <div
             onClick={() => onOpenModal(item)}
-            className="group/img relative flex-1 min-h-[190px] xs:min-h-[220px] sm:min-h-[300px] md:min-h-[400px] w-full overflow-hidden rounded-md bg-neutral-950 flex items-center justify-center border border-border/80 shadow-none cursor-pointer select-none"
+            className="group/img relative aspect-16/10 sm:aspect-auto sm:flex-1 sm:min-h-[300px] md:min-h-[400px] w-full overflow-hidden rounded-xl md:rounded-md bg-neutral-950 flex items-center justify-center border border-border/80 shadow-none cursor-pointer select-none"
             title="Klik untuk melihat dokumen dan brosur resolusi penuh"
           >
             {/* Ambient Blur Backdrop: Memastikan foto potret / vertikal tidak memiliki ruang kosong jelek */}
@@ -163,17 +163,17 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
             ======================================================== */}
         <div className="md:col-span-6 lg:col-span-6 flex flex-col justify-between h-full">
           {/* Bagian Atas: Dimulai tepat di tepi atas gambar */}
-          <div className="space-y-3 sm:space-y-4">
+          <div className="space-y-2 sm:space-y-4">
             {/* Periode Tanggal Ringkas Tanpa Badge */}
             {details?.periode && (
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono text-muted-foreground">
+              <div className="flex items-center gap-1.5 text-[10.5px] sm:text-xs font-mono text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
-                <span>Periode: {details.periode}</span>
+                <span className="truncate">Periode: {details.periode}</span>
               </div>
             )}
 
             {/* Judul Headline Promo */}
-            <h2 className="text-base sm:text-xl md:text-2xl lg:text-3xl font-bold tracking-tight text-foreground leading-snug sm:leading-tight">
+            <h2 className="text-lg sm:text-xl md:text-2xl lg:text-3xl font-bold tracking-tight text-foreground leading-snug sm:leading-tight">
               {item.judul}
             </h2>
 
@@ -184,7 +184,7 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
 
             {/* Highlight Penawaran & Butir Keunggulan */}
             {details && (details.highlightDiskon || (details.keunggulan && details.keunggulan.length > 0)) && (
-              <div className="rounded-lg bg-muted/40 border border-border/80 p-3 sm:p-4 space-y-2">
+              <div className="rounded-xl md:rounded-lg bg-muted/40 border border-border/80 p-3 sm:p-4 space-y-2">
                 {details.highlightDiskon && (
                   <p className="text-xs sm:text-copy-14 font-semibold text-foreground flex items-center gap-2">
                     <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
@@ -209,9 +209,9 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
             )}
           </div>
 
-          {/* Bagian Bawah: Tombol Aksi */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-4 pt-3.5 sm:pt-5 border-t border-border/80 mt-3 sm:mt-auto">
-            <PillButton asChild className="w-full sm:w-auto text-center justify-center">
+          {/* Bagian Bawah: Tombol Aksi Proporsional Tanpa Terhimpit */}
+          <div className="flex flex-col min-[420px]:flex-row sm:flex-row items-stretch min-[420px]:items-center gap-2.5 sm:gap-4 pt-3.5 sm:pt-5 border-t border-border/80 mt-3.5 sm:mt-auto">
+            <PillButton asChild className="w-full min-[420px]:w-auto text-center justify-center">
               <Link href={details?.ctaLink || '/pasang-baru'}>
                 {details?.ctaText || 'Daftar Sekarang'}
               </Link>
@@ -220,7 +220,7 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
             <button
               type="button"
               onClick={() => onOpenModal(item)}
-              className="text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 cursor-pointer text-center py-1 sm:py-0"
+              className="text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 cursor-pointer text-center py-1 min-[420px]:py-0"
             >
               Lihat Syarat &amp; Dokumen
             </button>
@@ -359,35 +359,35 @@ export function PromoBannerSpotlight() {
       aria-labelledby="promo-spotlight-title"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="section-white relative bg-transparent pt-2 md:pt-4 pb-10 sm:pb-14 md:pb-18 text-foreground overflow-hidden"
+      className="section-white relative bg-transparent pt-2 md:pt-4 pb-8 sm:pb-14 md:pb-18 text-foreground overflow-hidden"
     >
       {/* Kontainer Sejajar Lebar Navbar (max-w-360 / 1440px) dengan Scroll-In-View Motion */}
       <motion.div
-        initial={{ opacity: 0, y: 32 }}
+        initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         className="mx-auto w-full max-w-360 px-4 lg:px-12"
       >
         {/* Header Seksi Ringkas & Tegas */}
-        <div className="flex items-center justify-between gap-4 mb-4 sm:mb-5">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-5">
+          <div className="flex items-center gap-2 min-w-0">
             <h2
               id="promo-spotlight-title"
-              className="text-lg sm:text-heading-26 md:text-heading-30 font-bold tracking-tight text-foreground"
+              className="text-xl sm:text-heading-26 md:text-heading-30 font-bold tracking-tight text-foreground"
             >
               Program &amp; Penawaran Warga
             </h2>
           </div>
 
           {daftarPromo.length > 1 && (
-            <span className="font-mono text-copy-13 font-medium text-muted-foreground">
+            <span className="font-mono text-xs sm:text-copy-13 font-medium text-muted-foreground shrink-0">
               {selectedIndex + 1} / {daftarPromo.length}
             </span>
           )}
         </div>
 
-        {/* Carousel Wrapper dengan Arrow Navigasi di Sisi Kiri & Kanan */}
+        {/* Carousel Wrapper dengan Arrow Navigasi di Sisi Kiri & Kanan (sm+, di mobile cukup geser layar agar tidak menimpa teks) */}
         <div className="relative group">
           {/* Tombol Arrow Kiri (Sebelumnya) */}
           {daftarPromo.length > 1 && (
@@ -398,13 +398,13 @@ export function PromoBannerSpotlight() {
                 setProgress(0)
               }}
               aria-label="Iklan sebelumnya"
-              className="absolute left-1 sm:-left-4 lg:-left-5 top-1/2 -translate-y-1/2 z-20 size-8 sm:size-10 lg:size-11 rounded-full bg-card/95 hover:bg-card text-foreground shadow-md border border-border flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
+              className="hidden sm:flex absolute sm:-left-4 lg:-left-5 top-1/2 -translate-y-1/2 z-20 size-10 lg:size-11 rounded-full bg-card/95 hover:bg-card text-foreground shadow-md border border-border items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
             >
-              <ChevronLeft className="size-4 sm:size-5" />
+              <ChevronLeft className="size-5" />
             </button>
           )}
 
-          {/* Viewport Carousel (dengan breathing room p-1 -m-1 agar border & rounded hover tidak terpotong) */}
+          {/* Viewport Carousel */}
           <div ref={emblaRef} className="overflow-hidden p-1 -m-1">
             <div className="flex">
               {daftarPromo.map((item) => (
@@ -427,16 +427,16 @@ export function PromoBannerSpotlight() {
                 setProgress(0)
               }}
               aria-label="Iklan selanjutnya"
-              className="absolute right-1 sm:-right-4 lg:-right-5 top-1/2 -translate-y-1/2 z-20 size-8 sm:size-10 lg:size-11 rounded-full bg-card/95 hover:bg-card text-foreground shadow-md border border-border flex items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
+              className="hidden sm:flex absolute sm:-right-4 lg:-right-5 top-1/2 -translate-y-1/2 z-20 size-10 lg:size-11 rounded-full bg-card/95 hover:bg-card text-foreground shadow-md border border-border items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-xs"
             >
-              <ChevronRight className="size-4 sm:size-5" />
+              <ChevronRight className="size-5" />
             </button>
           )}
         </div>
 
         {/* Indikator Titik (Pagination Dots) dengan Visual Bar Timer Bergerak */}
         {daftarPromo.length > 1 && (
-          <div className="flex items-center justify-center gap-2 pt-6">
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2 pt-3 sm:pt-6">
             {daftarPromo.map((_, idx) => (
               <button
                 key={idx}

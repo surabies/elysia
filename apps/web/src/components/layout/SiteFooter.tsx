@@ -20,13 +20,15 @@ import {
 } from "@/config/site"
 import type { SocialLink } from "@/types/site"
 
+import { cn } from "@/lib/utils"
+
 const socialIcons = {
   instagram: InstagramIcon,
   tiktok: TiktokIcon,
   linkedin: LinkedinIcon,
 } satisfies Record<SocialLink["platform"], typeof InstagramIcon>
 
-export function SiteFooter() {
+export function SiteFooter({ compactMobile = false }: { compactMobile?: boolean } = {}) {
   const { footerLogo } = siteConfig
 
   const [infoKontak, setInfoKontak] = useState({
@@ -55,7 +57,12 @@ export function SiteFooter() {
   }, [])
 
   return (
-    <footer className="relative overflow-hidden border-t border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 pt-14 pb-8 text-foreground lg:pt-16">
+    <footer
+      className={cn(
+        "relative overflow-hidden border-t border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 text-foreground lg:pt-16 lg:pb-8",
+        compactMobile ? "pt-7 pb-6" : "pt-12 pb-8"
+      )}
+    >
       {/* Soft Gradient Blur Orbs (selaras dengan Card Total Estimasi) */}
       <div
         aria-hidden="true"
@@ -68,10 +75,10 @@ export function SiteFooter() {
 
       {/* Footer utama (Selebar Navbar max-w-360 px-4 lg:px-12) */}
       <div className="relative z-10 mx-auto flex w-full max-w-360 flex-wrap px-4 pb-2 lg:px-12 lg:pb-8">
-        <div className="mb-15 w-full lg:w-auto">
+        <div className="mb-5 lg:mb-15 w-full lg:w-auto">
           <Link href="/" className="block max-w-[220px]">
-            <div className="flex items-center gap-3">
-              <div className="relative size-12 shrink-0">
+            <div className="flex items-center gap-2.5 lg:gap-3">
+              <div className="relative size-9 lg:size-12 shrink-0">
                 <Image
                   src={footerLogo.src}
                   alt={footerLogo.alt}
@@ -81,18 +88,18 @@ export function SiteFooter() {
                 />
               </div>
               <div>
-                <p className="font-extrabold text-heading-16 tracking-tight leading-tight text-foreground">
+                <p className="font-extrabold text-sm lg:text-heading-16 tracking-tight leading-tight text-foreground">
                   PERUMDA
                   <br />
                   TIRTAWENING
                 </p>
-                <p className="text-label-11-mono font-mono text-muted-foreground uppercase tracking-wider">
+                <p className="text-[10px] lg:text-label-11-mono font-mono text-muted-foreground uppercase tracking-wider">
                   Kota Bandung
                 </p>
               </div>
             </div>
           </Link>
-          <div className="mt-4 max-w-xs text-copy-13 text-muted-foreground leading-relaxed">
+          <div className="mt-3 lg:mt-4 max-w-xs text-xs lg:text-copy-13 text-muted-foreground leading-relaxed">
             <p className="font-semibold text-foreground">Kantor Pusat:</p>
             <p>{infoKontak.alamat}</p>
             <p className="mt-1">Call Center: {infoKontak.callCenter}</p>
@@ -100,7 +107,7 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="flex w-full flex-col justify-end lg:mb-11 lg:w-auto lg:flex-1 lg:flex-row lg:pb-7.5">
+        <div className="flex w-full flex-col justify-end rounded-xl max-lg:border max-lg:border-border/60 max-lg:bg-card/60 max-lg:px-3.5 max-lg:py-1 lg:mb-11 lg:w-auto lg:flex-1 lg:flex-row lg:pb-7.5">
           {footerNavGroups.map((group) => (
             <FooterNavColumn key={group.title} group={group} />
           ))}
@@ -113,18 +120,18 @@ export function SiteFooter() {
       </div>
 
       {/* Footer sekunder (Selebar Navbar max-w-360 px-4 lg:px-12) */}
-      <div className="relative z-10 mx-auto flex w-full max-w-360 flex-col border-t border-border/80 px-4 pt-8 lg:flex-row lg:flex-wrap lg:items-center lg:px-12 lg:pt-6">
+      <div className="relative z-10 mx-auto flex w-full max-w-360 flex-col border-t border-border/80 px-4 pt-5 lg:flex-row lg:flex-wrap lg:items-center lg:px-12 lg:pt-6">
         <LanguageSwitcher className="lg:mr-8" />
 
-        <div className="flex flex-col lg:flex-1 lg:flex-row lg:items-center lg:justify-end">
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 lg:mt-0 lg:flex-1 lg:flex-row lg:items-center lg:justify-end">
           {legalLinks.map((link) => (
-            <div key={link.href} className="mt-6 lg:mt-0 lg:mr-6">
-              <Link href={link.href} className="text-copy-13 text-muted-foreground hover:text-foreground transition-colors">
+            <div key={link.href} className="lg:mr-6">
+              <Link href={link.href} className="text-xs lg:text-copy-13 text-muted-foreground hover:text-foreground transition-colors">
                 {link.label}
               </Link>
             </div>
           ))}
-          <div className="mt-6 flex gap-2 lg:mt-0">
+          <div className="flex gap-2.5 ml-auto lg:ml-0">
             {socialLinks.map((social) => {
               const Icon = socialIcons[social.platform]
               return (
@@ -137,7 +144,7 @@ export function SiteFooter() {
                   rel="noopener noreferrer"
                   className="text-foreground/70 hover:text-foreground transition-colors"
                 >
-                  <Icon className="block size-6" />
+                  <Icon className="block size-5 lg:size-6" />
                 </a>
               )
             })}
@@ -145,14 +152,14 @@ export function SiteFooter() {
         </div>
 
         <AppStoreButtons
-          className="my-8 lg:hidden"
+          className={cn("my-5 lg:hidden", compactMobile && "hidden")}
           buttonClassName="uppercase"
         />
 
-        <span className="my-3 block text-copy-13 lg:order-first lg:m-0 font-medium text-foreground">
+        <span className="mt-4 mb-1 block text-xs lg:text-copy-13 lg:order-first lg:m-0 font-medium text-foreground">
           {siteConfig.copyright}
         </span>
-        <span className="block w-full text-copy-12 text-muted-foreground lg:mt-7">
+        <span className="block w-full text-[11px] lg:text-copy-12 text-muted-foreground lg:mt-7">
           {siteConfig.trademark}
         </span>
       </div>

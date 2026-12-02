@@ -36,6 +36,7 @@ export function PemilihVideo({
   label,
   deskripsi,
   disabled = false,
+  compact = false,
 }: {
   previewUrl: string | null
   onPilih: (file: File, previewUrl: string) => void
@@ -44,6 +45,7 @@ export function PemilihVideo({
   label: string
   deskripsi?: string
   disabled?: boolean
+  compact?: boolean
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [memeriksa, setMemeriksa] = React.useState(false)
@@ -108,6 +110,25 @@ export function PemilihVideo({
             <X className="size-4" />
           </button>
         </div>
+      ) : compact ? (
+        <button
+          onClick={() => inputRef.current?.click()}
+          className="android-pressable group flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/40 px-2.5 py-3.5 text-foreground transition-all hover:border-blue-500 hover:bg-blue-500/5 disabled:opacity-60 cursor-pointer"
+          type="button"
+          disabled={disabled || memeriksa}
+        >
+          <div className="flex size-9 items-center justify-center rounded-xl bg-card shadow-2xs ring-1 ring-border group-hover:ring-blue-400">
+            {memeriksa ? (
+              <Spinner className="size-4.5" />
+            ) : (
+              <Video className="size-4.5 text-amber-600 dark:text-amber-400" />
+            )}
+          </div>
+          <p className="text-xs font-semibold text-foreground leading-tight text-center">
+            {memeriksa ? "Memeriksa…" : "Rekam / Video"}
+          </p>
+          <span className="text-[10px] text-muted-foreground">Maks. 60 detik</span>
+        </button>
       ) : (
         <button
           onClick={() => inputRef.current?.click()}

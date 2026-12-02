@@ -57,16 +57,16 @@ function KonsumsiCard({
   }))
 
   return (
-    <div>
+    <div className="rounded-xl border border-border/75 bg-muted/30 p-3 sm:p-4">
       <SectionLabel>Konsumsi bulan ini</SectionLabel>
-      <div className="space-y-3">
-        <div className="flex items-end justify-between">
-          <p className="text-sm text-muted-foreground">
+      <div className="space-y-2.5">
+        <div className="flex items-end justify-between gap-2">
+          <p className="text-xs sm:text-sm text-muted-foreground">
             {formatPeriode(terbaru.periode)}
           </p>
-          <p className="font-mono text-2xl font-bold text-foreground">
+          <p className="font-mono text-xl sm:text-2xl font-bold text-foreground">
             {terbaru.pemakaianM3}{" "}
-            <span className="text-sm font-normal text-muted-foreground">
+            <span className="text-xs sm:text-sm font-normal text-muted-foreground">
               m³
             </span>
           </p>
@@ -75,7 +75,7 @@ function KonsumsiCard({
         {/* Recharts merender kotak kosong untuk 1 titik data — pelanggan
             baru dengan satu periode tagihan hanya melihat angka di atas. */}
         {chartData.length >= 2 && (
-          <ResponsiveContainer width="100%" height={100}>
+          <ResponsiveContainer width="100%" height={92}>
             <BarChart
               data={chartData}
               barSize={BAR_SIZE}
@@ -131,30 +131,29 @@ function RiwayatList({ riwayat }: { riwayat: TagihanPublik[] }) {
   return (
     <div>
       <SectionLabel>Riwayat tagihan</SectionLabel>
-      <div>
+      <div className="rounded-xl border border-border/75 bg-muted/25 px-3 sm:px-4">
         {riwayat.map((t, i) => (
           <div
             key={t.periode}
-            className={`flex items-center justify-between py-3 ${i < riwayat.length - 1 ? "border-b border-dashed border-border/50" : ""}`}
+            className={`flex items-center justify-between gap-2 py-2.5 sm:py-3 ${i < riwayat.length - 1 ? "border-b border-dashed border-border/60" : ""}`}
           >
-            <div>
-              <p className="text-sm font-medium text-foreground">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-foreground truncate">
                 {formatPeriode(t.periode)}
               </p>
-              <p className="text-[11px] text-muted-foreground">
-                Pemakaian {t.pemakaianM3} m³
+              <p className="text-[10.5px] sm:text-[11px] text-muted-foreground">
+                Pemakaian <span className="font-mono font-medium text-foreground/85">{t.pemakaianM3} m³</span>
               </p>
             </div>
-            <p className="font-mono text-sm font-semibold text-foreground tabular-nums">
+            <p className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums shrink-0">
               {formatRupiah(t.totalTagihan)}
             </p>
           </div>
         ))}
       </div>
-      <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-2.5 text-[10.5px] sm:text-[11px] leading-relaxed text-muted-foreground">
         Daftar ini menampilkan tagihan yang diterbitkan beserta pemakaiannya.
-        Status pembayaran tidak ditampilkan di sini — untuk memastikannya,
-        hubungi loket atau kantor pelayanan.
+        Status pembayaran dapat dipastikan melalui kanal pembayaran atau kantor pelayanan.
       </p>
     </div>
   )
@@ -173,7 +172,7 @@ export function TabRiwayat({ hasil }: { hasil: HasilCekTagihan }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <KonsumsiCard terbaru={terbaru} riwayat={riwayat} />
       <RiwayatList riwayat={riwayat} />
     </div>

@@ -20,8 +20,11 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
   const singleSetRef = React.useRef<HTMLUListElement>(null)
   const singleSetWidthRef = React.useRef(0)
 
-  // Ukur lebar satu set kartu layanan setelah mount dan saat resize window
+  // Ukur lebar satu set kartu layanan (termasuk saat ukuran kartu responsif berubah)
   React.useEffect(() => {
+    const el = singleSetRef.current
+    if (!el) return
+
     function ukur() {
       if (singleSetRef.current) {
         const width = singleSetRef.current.offsetWidth
@@ -29,8 +32,14 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
       }
     }
     ukur()
+
+    const ro = new ResizeObserver(ukur)
+    ro.observe(el)
     window.addEventListener("resize", ukur)
-    return () => window.removeEventListener("resize", ukur)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener("resize", ukur)
+    }
   }, [content.events])
 
   // Animasi bergerak horizontal berkelanjutan menggunakan useAnimationFrame (60/120fps)
@@ -39,13 +48,10 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
     const singleWidth = singleSetWidthRef.current
     if (singleWidth <= 0) return
 
-    // Clamp delta agar tidak melompat/berkedip setelah tab-switch atau jeda scroll mobile
     const safeDelta = Math.min(delta, 50)
-    // Kecepatan 34 pixel per detik (halus dan nyaman dibaca)
     const speed = 34
     xPos.current -= (speed * safeDelta) / 1000
 
-    // Wrap mulus saat mencapai ujung satu set kartu
     if (xPos.current <= -singleWidth) {
       xPos.current += singleWidth
     }
@@ -55,25 +61,25 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
   return (
     <section
       aria-labelledby="top-events-title"
-      className="section-white relative overflow-hidden bg-transparent py-10 sm:py-14 md:py-18 text-foreground"
+      className="section-white relative overflow-hidden bg-transparent py-7 sm:py-14 md:py-18 text-foreground"
     >
       <Container>
         <motion.div
-          initial={{ opacity: 0, y: 28 }}
+          initial={{ opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: '-50px' }}
-          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         >
-          {/* Header Seksi Layanan Unggulan */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+          {/* Header Seksi Layanan Unggulan — Bertumpuk Rapi di Mobile agar Tidak Terhimpit */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 mb-5 sm:mb-6">
             <div>
               <h2
                 id="top-events-title"
-                className="text-heading-24 sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
+                className="text-xl sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
               >
                 {content.title}
               </h2>
-              <p className="text-copy-13 sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed mt-1.5">
+              <p className="text-xs sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed mt-1.5">
                 {content.description}
               </p>
             </div>
@@ -87,7 +93,7 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
         </motion.div>
       </Container>
 
-      {/* Rel marquee dinamis bergerak menggunakan motion */}
+      {/* Rel marquee dinamis seragam di Mobile (246x328) & Desktop (300x400) */}
       <div
         className="relative overflow-hidden py-2 select-none"
         onMouseEnter={() => {
@@ -105,22 +111,20 @@ export function TopEventsSection({ content }: TopEventsSectionProps) {
       >
         <motion.div
           style={{ x }}
-          className="flex gap-4 will-change-transform"
+          className="flex gap-3.5 sm:gap-4 will-change-transform"
         >
-          {/* Set 1: Kartu Utama (diukur lebarnya) */}
           <ul
             ref={singleSetRef}
-            className="flex gap-4 shrink-0 m-0 p-0 list-none ps-4 md:ps-8"
+            className="flex gap-3.5 sm:gap-4 shrink-0 m-0 p-0 list-none ps-4 md:ps-8"
           >
             {content.events.map((event) => (
               <EventCard key={`set1-${event.id}`} event={event} />
             ))}
           </ul>
 
-          {/* Set 2: Duplikasi Seamless Loop */}
           <ul
             aria-hidden="true"
-            className="flex gap-4 shrink-0 m-0 p-0 list-none pe-4 md:pe-8"
+            className="flex gap-3.5 sm:gap-4 shrink-0 m-0 p-0 list-none pe-4 md:pe-8"
           >
             {content.events.map((event) => (
               <EventCard key={`set2-${event.id}`} event={event} />

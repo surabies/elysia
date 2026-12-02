@@ -45,9 +45,9 @@ export function SiteHeader() {
         />
         <nav
           aria-label="Navigasi Utama"
-          className="mx-auto flex max-w-360 items-center justify-between px-4 py-3.5 flex-nowrap lg:px-12 lg:py-4 border-x border-dashed border-border/60"
+          className="mx-auto flex max-w-360 items-center justify-between px-3.5 py-2.5 sm:px-4 md:py-3.5 flex-nowrap lg:px-12 lg:py-4 md:border-x md:border-dashed md:border-border/60"
         >
-          <Logo className="shrink-0" />
+          <Logo className="shrink-0 min-w-0" />
 
           {/* Search Bar Desktop (xl+) di samping Logo */}
           <SearchExperience
@@ -56,7 +56,7 @@ export function SiteHeader() {
           />
 
           {/* Grup Elemen Kanan */}
-          <div className="ml-auto flex items-center shrink-0 gap-2">
+          <div className="ml-auto flex items-center shrink-0 gap-1.5 sm:gap-2">
             {/* Menu Link Desktop (md+) */}
             <ul className="hidden items-center md:flex shrink-0">
               {visibleNavLinks.map((link) => (

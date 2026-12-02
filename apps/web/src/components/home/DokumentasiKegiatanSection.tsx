@@ -93,11 +93,11 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onClick={() => onOpenModal(item)}
-      className="group relative flex flex-col justify-between rounded-lg border border-border/80 bg-card p-4 sm:p-5 shadow-none transition-all duration-200 hover:border-foreground/20 hover:shadow-xs cursor-pointer select-none h-full"
+      className="android-pressable group relative flex flex-col justify-between rounded-2xl md:rounded-lg border border-border/80 bg-card p-4 sm:p-5 shadow-2xs md:shadow-none transition-all duration-200 hover:border-foreground/20 hover:shadow-xs cursor-pointer select-none h-full"
     >
-      <div className="space-y-3.5">
+      <div className="space-y-3 sm:space-y-3.5">
         {/* Frame Foto 16:10 dengan Auto-Crossfade Multi-Foto */}
-        <div className="group/img relative aspect-16/10 w-full overflow-hidden rounded-md bg-neutral-950 border border-border/80 shadow-none">
+        <div className="group/img relative aspect-16/10 w-full overflow-hidden rounded-xl md:rounded-md bg-neutral-950 border border-border/80 shadow-none">
           {/* Ambient Backdrop Blur untuk menyesuaikan foto portrait maupun landscape */}
           {currentPhoto?.url && (
             <div
@@ -165,10 +165,10 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
             </>
           )}
 
-          {/* Tag Lokasi Unit Pelayanan 5 */}
-          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-white border border-white/10 shadow-xs">
+          {/* Tag Lokasi Unit Pelayanan 5 — Aman Tidak Menabrak Dots */}
+          <div className="absolute bottom-2.5 left-2.5 z-20 flex max-w-[calc(100%-5rem)] items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-white border border-white/10 shadow-xs">
             <MapPin className="size-3 text-emerald-400 shrink-0" />
-            <span className="truncate max-w-[170px] sm:max-w-[210px]">
+            <span className="truncate">
               {item.lokasiWilayah || 'Pelayanan Wilayah 5'}
             </span>
           </div>
@@ -214,11 +214,11 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
             )}
           </div>
 
-          <h3 className="text-heading-16 sm:text-heading-17 font-bold text-foreground group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors leading-snug line-clamp-2">
+          <h3 className="fluid-card-title sm:text-heading-17 font-bold text-foreground group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors leading-snug line-clamp-2">
             {item.judul}
           </h3>
 
-          <p className="text-copy-13 text-muted-foreground line-clamp-2 leading-relaxed">
+          <p className="text-xs sm:text-copy-13 text-muted-foreground line-clamp-2 leading-relaxed">
             {item.ringkasan}
           </p>
 
@@ -239,7 +239,7 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
       </div>
 
       {/* Footer Kartu dengan Tombol Rincian */}
-      <div className="mt-4 pt-3.5 border-t border-border/80 flex items-center justify-between">
+      <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3.5 border-t border-border/80 flex items-center justify-between">
         <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-1.5">
           <Camera className="size-3.5 text-muted-foreground" />
           <span>Dokumentasi Lapangan</span>
@@ -390,33 +390,33 @@ export function DokumentasiKegiatanSection() {
     <section
       id="dokumentasi-wilayah-5"
       aria-labelledby="dokumentasi-wilayah-title"
-      className="section-white relative overflow-hidden py-10 sm:py-14 md:py-18 bg-transparent text-foreground"
+      className="section-white relative overflow-hidden py-7 sm:py-14 md:py-18 bg-transparent text-foreground"
     >
       <Container className="max-w-360 px-4 lg:px-12">
         <motion.div
-          initial={{ opacity: 0, y: 24 }}
+          initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: '-50px' }}
-          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
         >
           {/* Header Seksi Ringkas & Tegas */}
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-2 sm:mb-3">
             <h2
               id="dokumentasi-wilayah-title"
-              className="text-heading-24 sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
+              className="text-xl sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
             >
               Pelayanan Wilayah 5
             </h2>
           </div>
 
-          {/* Subtitle & Filter Baris */}
-          <div className="mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-5">
-            <p className="text-copy-14 sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed">
+          {/* Subtitle & Filter Baris (Scrollable Rapi di Mobile & Desktop) */}
+          <div className="mb-5 sm:mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-3.5 sm:gap-5">
+            <p className="text-xs sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed">
               Dokumentasi berkala pemeliharaan jaringan transmisi, tera akurasi meter digital, dan respons teknisi Perumda Tirtawening demi menjamin kontinuitas air minum bersih bagi warga.
             </p>
 
-            {/* Filter Tab Senada Pill Navigasi (Disembunyikan di Mobile) */}
-            <div className="hidden md:flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar shrink-0">
+            {/* Filter Tab Senada Pill Navigasi */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar shrink-0 -mx-4 px-4 sm:mx-0 sm:px-0">
               {[
                 { id: 'SEMUA', label: 'Semua Agenda' },
                 { id: 'PIPA', label: 'Jaringan Pipa' },
@@ -432,10 +432,10 @@ export function DokumentasiKegiatanSection() {
                     setActiveMobileIdx(0)
                     scrollContainerRef.current?.scrollTo({ left: 0, behavior: 'smooth' })
                   }}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer select-none ${
+                  className={`android-pressable shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer select-none ${
                     kategoriFilter === tab.id
-                      ? 'bg-foreground text-background font-semibold shadow-xs'
-                      : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border'
+                      ? 'bg-foreground text-background font-semibold shadow-2xs'
+                      : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border/80'
                   }`}
                 >
                   {tab.label}
@@ -444,7 +444,7 @@ export function DokumentasiKegiatanSection() {
             </div>
           </div>
 
-          {/* Carousel Otomatis di Mobile (1 Konten Penuh Lebar Layar tanpa scrollbar/celah tepi), Grid di Layar Desktop */}
+          {/* Carousel 1 Kartu Penuh Lega di Mobile, Grid 3 Kolom di Desktop */}
           <div
             ref={scrollContainerRef}
             onScroll={handleMobileScroll}

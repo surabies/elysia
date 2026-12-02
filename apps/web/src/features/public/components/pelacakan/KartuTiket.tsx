@@ -70,24 +70,24 @@ export function KartuTiket({
   const { sla } = tiket
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="rounded-2xl border-border/85 bg-card/95 shadow-2xs overflow-hidden">
+      <CardHeader className="border-b border-border/70 bg-muted/25 px-3.5 py-3 sm:px-6 sm:py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <code className="font-mono text-sm font-semibold tracking-wider">
+          <code className="font-mono text-xs sm:text-sm font-bold tracking-wider text-blue-600 dark:text-sky-400">
             {tiket.nomorTiket}
           </code>
           <Badge variant="outline" className={status.badgeClass}>
             {status.label}
           </Badge>
         </div>
-        <CardTitle className="text-base">{tiket.judul}</CardTitle>
-        <CardDescription>
+        <CardTitle className="fluid-card-title font-bold mt-1">{tiket.judul}</CardTitle>
+        <CardDescription className="text-xs">
           {LABEL_JENIS_PENGADUAN[tiket.jenis] ?? tiket.jenis} · dilaporkan{" "}
           {formatWaktu(tiket.createdAt)} WIB
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className="flex flex-col gap-4 p-3.5 sm:p-6">
         {/* Spanduk keterlambatan tampil ke WARGA, bukan disembunyikan. Kalau
             kita melewati janji sendiri, menyembunyikannya dari orang yang
             menunggu hanya membuat mereka menelepon — dan tidak memperbaiki

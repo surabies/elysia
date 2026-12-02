@@ -143,23 +143,23 @@ export function CekLaporanMeterForm({
    * MODUL SEMENTARA (TESTING & UAT ONLY)
    */
   const pemilihPeriodeUji = periodeUji?.aktif ? (
-    <div className="space-y-2 rounded-xl border border-dashed border-amber-500/60 bg-amber-500/10 p-4 text-xs">
+    <div className="space-y-1.5 rounded-xl border border-dashed border-amber-500/60 bg-amber-500/10 p-3 sm:p-4 text-xs">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="periode-uji-cek" className="font-semibold text-amber-900 dark:text-amber-200">
-            [MODE UJI SEMENTARA] Periode Status Laporan
+          <Label htmlFor="periode-uji-cek" className="text-[11px] sm:text-xs font-semibold text-amber-900 dark:text-amber-200 truncate">
+            Mode Uji · Periode Status Laporan
           </Label>
-          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-            Testing Only
+          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-amber-800 dark:text-amber-200">
+            Testing
           </span>
         </div>
         <Select value={pilihanPeriode} onValueChange={ubahPeriode}>
-          <SelectTrigger id="periode-uji-cek" className="rounded-xl bg-white dark:bg-background border-amber-500/30">
+          <SelectTrigger id="periode-uji-cek" className="h-9.5 sm:h-10 rounded-xl bg-white dark:bg-background border-amber-500/30 text-xs">
             <SelectValue placeholder="Pilih periode..." />
           </SelectTrigger>
           <SelectContent>
             {periodeUji.periodes.map((periode) => (
-              <SelectItem key={periode} value={String(periode)}>
+              <SelectItem key={periode} value={String(periode)} className="text-xs">
                 Periode Database: {formatPeriode(periode)} ({periode})
               </SelectItem>
             ))}

@@ -23,14 +23,14 @@ export function InputNomorLangganan({
   const isLengkap = nomor.length === 11
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
+    <div className="space-y-1.5 sm:space-y-2">
+      <div className="flex items-center justify-between gap-2">
         <Label htmlFor={id} className="text-xs sm:text-sm font-semibold text-foreground">
           Nomor Langganan
         </Label>
         <span
           className={cn(
-            "font-mono text-[11px] transition-colors",
+            "font-mono text-[10.5px] sm:text-[11px] transition-colors shrink-0",
             isLengkap
               ? "font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1"
               : "text-muted-foreground"
@@ -38,7 +38,7 @@ export function InputNomorLangganan({
         >
           {isLengkap ? (
             <>
-              <CheckCircle2 className="size-3 text-emerald-500" /> 11 / 11 Digit Siap
+              <CheckCircle2 className="size-3 text-emerald-500" /> 11 / 11 Siap
             </>
           ) : (
             `${nomor.length} / 11 Digit`
@@ -46,8 +46,8 @@ export function InputNomorLangganan({
         </span>
       </div>
 
-      <div className="flex gap-2">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="relative flex-1 min-w-0">
           <Input
             id={id}
             value={nomor}
@@ -63,13 +63,13 @@ export function InputNomorLangganan({
             maxLength={11}
             disabled={pending}
             size="lg"
-            className="w-full rounded-xl font-mono text-base tracking-wider pr-8 border-border focus-visible:ring-blue-500/20 focus-visible:border-blue-600"
+            className="w-full h-11 rounded-xl font-mono text-base tracking-wider pr-8 border-border focus-visible:ring-blue-500/20 focus-visible:border-blue-600"
           />
           {nomor.length > 0 && !pending && (
             <button
               type="button"
               onClick={() => onNomorChange("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
               title="Hapus"
             >
               ✕
@@ -80,7 +80,7 @@ export function InputNomorLangganan({
         <Button
           type="button"
           size="lg"
-          className="shrink-0 rounded-xl px-4 sm:px-5 font-medium transition-all"
+          className="android-pressable shrink-0 h-11 rounded-xl px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-all"
           onClick={() => onCari(nomor)}
           disabled={!isLengkap || pending}
           aria-label="Cari nomor pelanggan"
@@ -90,7 +90,7 @@ export function InputNomorLangganan({
           ) : (
             <Search className="size-4" />
           )}
-          <span className="hidden sm:inline ml-1.5">Cari</span>
+          <span className="ml-1.5">Cari</span>
         </Button>
       </div>
 
@@ -98,12 +98,12 @@ export function InputNomorLangganan({
         <p className="text-[11px] sm:text-xs">
           {pending
             ? "Mencari data sambungan…"
-            : "11 digit angka tertera pada rekening Anda."}
+            : "11 digit angka pada rekening Anda."}
         </p>
         <button
           type="button"
           onClick={() => onNomorChange("00401700010")}
-          className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors"
+          className="android-pressable inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
         >
           <Sparkles className="size-2.5 sm:size-3 text-amber-500" />
           Contoh: 00401700010

@@ -119,21 +119,21 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
   return (
     <section
       aria-labelledby={titleId}
-      className="section-white relative bg-transparent py-5 sm:py-10 lg:py-14 text-foreground"
+      className="section-white relative bg-transparent py-4 sm:py-10 lg:py-14 text-foreground"
     >
       <Container className="max-w-360 px-4 lg:px-12">
         <motion.div
-          initial={{ opacity: 0, y: 28 }}
+          initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: "-50px" }}
-          transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
           className={cn(
-            "flex flex-col gap-5 sm:gap-8 rounded-xl border border-border/80 bg-card p-4 sm:p-7 lg:p-10 shadow-none transition-all hover:border-foreground/20 hover:shadow-xs md:items-center lg:gap-12",
+            "flex flex-col gap-4 sm:gap-8 rounded-2xl lg:rounded-xl border border-border/80 bg-card p-4 sm:p-7 lg:p-10 shadow-2xs lg:shadow-none transition-all hover:border-foreground/20 hover:shadow-xs md:items-center lg:gap-12",
             mediaPosition === "right" ? "md:flex-row-reverse" : "md:flex-row"
           )}
         >
           {/* Kolom Media */}
-          <div className="w-full md:w-5/12 lg:w-5/12 shrink-0 overflow-hidden rounded-lg">
+          <div className="w-full md:w-5/12 lg:w-5/12 shrink-0 overflow-hidden rounded-xl lg:rounded-lg">
             <SwipeRevealMedia>
               <FeatureMediaView media={media} />
             </SwipeRevealMedia>
@@ -158,9 +158,9 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
             {highlights && highlights.length > 0 && (
               <ul className="space-y-1.5 sm:space-y-2 pt-0.5">
                 {highlights.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-[12px] sm:text-sm text-foreground/90 font-normal">
-                    <span className="mt-0.5 flex size-3.5 sm:size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                      <Check className="size-2 sm:size-2.5 stroke-[2.5]" />
+                  <li key={idx} className="flex items-start gap-2 text-xs sm:text-sm text-foreground/90 font-normal">
+                    <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <Check className="size-2.5 stroke-[2.5]" />
                     </span>
                     <span className="leading-snug">{item}</span>
                   </li>
@@ -168,19 +168,19 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
               </ul>
             )}
 
-            {/* Baris Statistik Ringkas (Rapi & Tidak Berdesakan di Layar Kecil) */}
+            {/* Baris Statistik — Adaptif: Baris Lega di Layar Sempit (< 420px), 3 Kolom di Layar Lebar */}
             {stats && stats.length > 0 && (
-              <div className="grid grid-cols-3 divide-x divide-border/80 rounded-lg border border-border/80 bg-muted/30 overflow-hidden">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-3 divide-y min-[420px]:divide-y-0 min-[420px]:divide-x divide-border/80 rounded-xl lg:rounded-lg border border-border/80 bg-muted/30 overflow-hidden">
                 {stats.map((st, idx) => (
                   <div
                     key={idx}
-                    className="px-2 py-2.5 sm:px-3.5 sm:py-3 text-center sm:text-left min-w-0"
+                    className="flex min-[420px]:block items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-3 min-w-0"
                   >
-                    <p className="font-mono text-[11px] sm:text-sm md:text-base font-bold text-foreground truncate" title={st.value}>
-                      {st.value}
-                    </p>
-                    <p className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 leading-tight truncate" title={st.label}>
+                    <p className="min-[420px]:order-2 text-xs min-[420px]:text-[10.5px] sm:text-[11px] text-muted-foreground min-[420px]:mt-0.5 leading-snug">
                       {st.label}
+                    </p>
+                    <p className="min-[420px]:order-1 font-mono text-xs sm:text-sm md:text-base font-bold text-foreground">
+                      {st.value}
                     </p>
                   </div>
                 ))}

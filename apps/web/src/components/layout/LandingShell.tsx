@@ -7,7 +7,9 @@ import type { ReactNode } from "react"
 import { SplashIntro } from "@/components/home/SplashIntro"
 import { SiteFooter } from "@/components/layout/SiteFooter"
 import { SiteHeader } from "@/components/layout/SiteHeader"
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav"
 import { InteractiveWaterBackdrop } from "@/components/layout/InteractiveWaterBackdrop"
+import { cn } from "@/lib/utils"
 
 const RUTE_PUBLIK: string[] = [
   "/cek-tagihan",
@@ -25,6 +27,12 @@ const RUTE_PUBLIK: string[] = [
   "/syarat-ketentuan",
 ]
 
+const RUTE_MOBILE_APP: string[] = [
+  "/cek-tagihan",
+  "/lapor-meter",
+  "/pengaduan-air",
+]
+
 function halamanPublik(pathname: string) {
   return (
     pathname === "/" ||
@@ -32,9 +40,17 @@ function halamanPublik(pathname: string) {
   )
 }
 
+function halamanMobileApp(pathname: string) {
+  return (
+    pathname === "/" ||
+    RUTE_MOBILE_APP.some((r) => pathname === r || pathname.startsWith(`${r}/`))
+  )
+}
+
 export function LandingShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/"
   const isHome = pathname === "/"
+  const showBottomNav = halamanMobileApp(pathname)
   const [splashActive, setSplashActive] = React.useState(false)
 
   if (!halamanPublik(pathname)) return <>{children}</>
@@ -47,7 +63,10 @@ export function LandingShell({ children }: { children: ReactNode }) {
       <div
         inert={isLocked}
         aria-hidden={isLocked || undefined}
-        className="relative isolate flex min-h-screen flex-col bg-background text-foreground font-sans overflow-x-clip"
+        className={cn(
+          "android-surface relative isolate flex min-h-screen flex-col bg-background text-foreground font-sans overflow-x-clip",
+          showBottomNav && "max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]"
+        )}
       >
         {/* Dynamic Water & Dot Matrix Backdrop with Interactive Riak Air */}
         <InteractiveWaterBackdrop />
@@ -56,7 +75,8 @@ export function LandingShell({ children }: { children: ReactNode }) {
         <main className="flex flex-1 flex-col [&_.section-white+.section-white]:pt-0">
           {children}
         </main>
-        <SiteFooter />
+        <SiteFooter compactMobile={showBottomNav} />
+        {showBottomNav ? <MobileBottomNav /> : null}
       </div>
     </>
   )

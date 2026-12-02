@@ -4,6 +4,7 @@ import * as React from 'react'
 import Image from 'next/image'
 
 import { HoloCard, type HoloCardDisplayData } from '@/components/ui/holo-card'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import type { TicketEvent } from '@/types/home'
 
 interface EventCardProps {
@@ -107,6 +108,10 @@ function CardTopBar({ badge }: { badge?: string }) {
 
 /** Kartu Layanan Unggulan Pelanggan — Minimalis & Fokus Tipografi */
 export function EventCard({ event }: EventCardProps) {
+  const isSmUp = useMediaQuery('(min-width: 640px)')
+  const cardWidth = isSmUp ? 300 : 246
+  const cardHeight = isSmUp ? 400 : 328
+
   const meta = META_LAYANAN[event.id] ?? {
     href: '/cek-tagihan',
     kategori: 'Layanan Mandiri',
@@ -134,8 +139,8 @@ export function EventCard({ event }: EventCardProps) {
     <li className="shrink-0 snap-start select-none">
       <HoloCard
         data={cardData}
-        width={300}
-        height={400}
+        width={cardWidth}
+        height={cardHeight}
         showSparkles={true}
         branding={{
           logo: '/logo.png',
@@ -144,22 +149,22 @@ export function EventCard({ event }: EventCardProps) {
           iconAlt: 'Tirtawening',
         }}
         renderFront={(data) => (
-          <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-black/50 via-black/10 to-black/82 p-4 text-white">
+          <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-black/50 via-black/10 to-black/82 p-3 sm:p-4 text-white">
             <CardTopBar badge={data.badge} />
 
-            <div className="flex w-full flex-col gap-2 rounded-xl bg-black/58 p-4 backdrop-blur-md border border-white/15">
+            <div className="flex w-full flex-col gap-1.5 sm:gap-2 rounded-xl bg-black/58 p-3 sm:p-4 backdrop-blur-md border border-white/15">
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-white/70 truncate">
                 {data.subtitle}
               </span>
 
               <h3
-                className="font-sans text-[17px] font-semibold tracking-tight text-white leading-snug truncate"
+                className="font-sans text-[15px] sm:text-[17px] font-semibold tracking-tight text-white leading-snug truncate"
                 title={data.name}
               >
                 {data.name}
               </h3>
 
-              <div className="mt-1 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
+              <div className="mt-0.5 sm:mt-1 pt-2 sm:pt-2.5 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-mono text-white/80 truncate">
                   {data.primaryId}
                 </span>
@@ -171,23 +176,23 @@ export function EventCard({ event }: EventCardProps) {
           </div>
         )}
         renderBack={(data) => (
-          <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-slate-950/88 via-slate-950/82 to-slate-950/94 p-4 text-white">
+          <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-slate-950/88 via-slate-950/82 to-slate-950/94 p-3 sm:p-4 text-white">
             <CardTopBar badge={data.badge} />
 
-            <div className="my-auto flex flex-col gap-2.5 rounded-xl bg-white/6 p-4 backdrop-blur-md border border-white/15">
+            <div className="my-auto flex flex-col gap-2 rounded-xl bg-white/6 p-3 sm:p-4 backdrop-blur-md border border-white/15">
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-sky-300 truncate">
                 {data.subtitle}
               </span>
 
-              <h3 className="font-sans text-[17px] font-semibold tracking-tight text-white leading-snug">
+              <h3 className="font-sans text-[15px] sm:text-[17px] font-semibold tracking-tight text-white leading-snug">
                 {data.name}
               </h3>
 
-              <p className="text-xs leading-relaxed text-white/80">
+              <p className="text-[11.5px] sm:text-xs leading-relaxed text-white/80 line-clamp-3">
                 {data.description}
               </p>
 
-              <div className="mt-1 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-white/70">
+              <div className="mt-0.5 sm:mt-1 pt-2 sm:pt-2.5 border-t border-white/10 flex items-center justify-between text-[10.5px] sm:text-[11px] font-mono text-white/70">
                 <span>{data.secondaryInfo}</span>
                 <span className="text-white/95 font-medium">{data.primaryId}</span>
               </div>
@@ -197,7 +202,7 @@ export function EventCard({ event }: EventCardProps) {
               <a
                 href={data.actionHref}
                 onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto inline-flex w-full items-center justify-center rounded-xl bg-white hover:bg-white/90 px-4 py-2.5 text-xs font-semibold tracking-tight text-slate-950 shadow-sm transition-colors cursor-pointer"
+                className="pointer-events-auto inline-flex w-full items-center justify-center rounded-xl bg-white hover:bg-white/90 px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs font-semibold tracking-tight text-slate-950 shadow-sm transition-colors cursor-pointer"
               >
                 {data.actionLabel || 'Akses Layanan'}
               </a>

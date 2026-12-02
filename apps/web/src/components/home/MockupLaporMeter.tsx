@@ -9,7 +9,7 @@ import { CheckCircle2, Camera } from "@/components/ui/hugeicons-compat"
  */
 export function MockupLaporMeter() {
   return (
-    <div className="group relative min-h-[330px] sm:aspect-4/5 w-full overflow-hidden rounded-lg border border-border/80 bg-neutral-950 font-sans text-white select-none shadow-none">
+    <div className="group relative min-h-[300px] sm:min-h-[330px] sm:aspect-4/5 w-full overflow-hidden rounded-xl lg:rounded-lg border border-border/80 bg-neutral-950 font-sans text-white select-none shadow-none">
       {/* 1. Latar Belakang Foto Meteran Asli */}
       <div className="absolute inset-0">
         <Image
@@ -26,7 +26,7 @@ export function MockupLaporMeter() {
       </div>
 
       {/* 2. Konten Tampilan Kamera UI */}
-      <div className="relative z-10 flex h-full min-h-[330px] flex-col justify-between gap-4 p-3 sm:p-5">
+      <div className="relative z-10 flex h-full min-h-[300px] sm:min-h-[330px] flex-col justify-between gap-4 p-3 sm:p-5">
         {/* Top Header UI */}
         <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-neutral-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md">
           <div className="flex items-center gap-2 min-w-0">
@@ -83,30 +83,30 @@ export function MockupLaporMeter() {
             </span>
           </div>
 
-          {/* Roll Meter Digits (Hitam: m3, Merah: liter) — pas di layar kecil */}
-          <div className="flex items-center justify-between gap-1 rounded-xl border border-neutral-700/80 bg-neutral-950 p-1.5 sm:p-2 font-mono">
+          {/* Roll Meter Digits (Hitam: m3, Merah: liter) — fluid pas di layar 320px+ */}
+          <div className="flex items-center justify-between gap-1 rounded-xl border border-neutral-700/80 bg-neutral-950 p-1.5 sm:p-2 font-mono overflow-hidden">
             {/* Angka Hitam (m³) */}
-            <div className="flex gap-1">
+            <div className="flex gap-0.5 min-[380px]:gap-1">
               {["0", "0", "1", "4", "5"].map((d, i) => (
                 <span
                   key={i}
-                  className="flex size-6 sm:size-8 items-center justify-center rounded bg-neutral-800 text-xs sm:text-base font-bold text-white shadow-inner"
+                  className="flex size-5.5 min-[380px]:size-6 sm:size-8 items-center justify-center rounded bg-neutral-800 text-[11px] min-[380px]:text-xs sm:text-base font-bold text-white shadow-inner"
                 >
                   {d}
                 </span>
               ))}
             </div>
 
-            <span className="text-[10px] sm:text-xs font-sans text-neutral-500 font-bold px-0.5">
+            <span className="text-[9.5px] sm:text-xs font-sans text-neutral-500 font-bold px-0.5">
               m³
             </span>
 
             {/* Angka Merah (desimal/liter) */}
-            <div className="flex gap-1 border-l border-neutral-800 pl-1 sm:pl-1.5">
+            <div className="flex gap-0.5 min-[380px]:gap-1 border-l border-neutral-800 pl-1 sm:pl-1.5">
               {["5", "0"].map((d, i) => (
                 <span
                   key={i}
-                  className="flex size-6 sm:size-8 items-center justify-center rounded bg-red-950/80 border border-red-800/50 text-xs sm:text-base font-bold text-red-400 shadow-inner"
+                  className="flex size-5.5 min-[380px]:size-6 sm:size-8 items-center justify-center rounded bg-red-950/80 border border-red-800/50 text-[11px] min-[380px]:text-xs sm:text-base font-bold text-red-400 shadow-inner"
                 >
                   {d}
                 </span>

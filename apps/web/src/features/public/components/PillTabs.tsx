@@ -33,7 +33,7 @@ export function PillTabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "grid w-full grid-flow-col auto-cols-fr gap-1 rounded-2xl bg-muted/90 p-1.5 border border-border select-none shadow-inner",
+        "grid w-full grid-flow-col auto-cols-fr gap-1 rounded-xl sm:rounded-2xl bg-muted/85 p-1 sm:p-1.5 border border-border/85 select-none shadow-inner",
         className
       )}
     >
@@ -55,7 +55,7 @@ export function PillTabsTrigger({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "flex min-h-[44px] items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 py-2 text-xs sm:text-sm font-medium text-muted-foreground transition-all cursor-pointer outline-none",
+        "android-pressable flex min-h-[38px] sm:min-h-[44px] min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl px-2 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-muted-foreground transition-all cursor-pointer outline-none truncate",
         "hover:text-foreground hover:bg-background/50",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
         "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:shadow-xs",
@@ -82,7 +82,7 @@ export function PillTabsContent({
     <TabsPrimitive.Content
       value={value}
       forceMount={forceMount ? true : undefined}
-      className={cn("mt-5 sm:mt-6 outline-none data-[state=inactive]:hidden", className)}
+      className={cn("mt-3.5 sm:mt-6 outline-none data-[state=inactive]:hidden", className)}
     >
       {children}
     </TabsPrimitive.Content>

@@ -79,16 +79,16 @@ export function MobileMenu({
         data-open={open}
         onClick={() => setOpen(!open)}
         className={cn(
-          "flex size-8 items-center justify-center rounded-full transition-all duration-200 outline-none md:hidden",
+          "android-pressable flex size-8.5 items-center justify-center rounded-xl border transition-all duration-200 outline-none md:hidden cursor-pointer",
           open
-            ? "border-2 border-background bg-background text-foreground shadow-md"
-            : "border-2 border-transparent bg-foreground text-background hover:opacity-80"
+            ? "border-primary/40 bg-primary/10 text-primary shadow-2xs"
+            : "border-border/80 bg-muted/65 text-foreground hover:bg-muted"
         )}
       >
         {open ? (
-          <X className="size-4.5" aria-hidden="true" />
+          <X className="size-4" aria-hidden="true" />
         ) : (
-          <Menu className="size-4.5" aria-hidden="true" />
+          <Menu className="size-4" aria-hidden="true" />
         )}
       </button>
 
@@ -97,11 +97,11 @@ export function MobileMenu({
           <div
             aria-hidden="true"
             onClick={close}
-            className="fixed inset-0 -z-10 bg-black/70 md:hidden"
+            className="fixed inset-0 top-[calc(100%+1px)] z-30 h-dvh bg-black/45 backdrop-blur-[2px] md:hidden"
           />
           <div
             id="mobile-menu"
-            className="absolute inset-x-3 top-full rounded-md border border-border bg-card p-3 text-foreground shadow-xl md:hidden"
+            className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 p-3 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
           >
             {isAuthenticated && user ? (
               <div className="mb-2 flex items-center gap-3 border-b border-border pb-3">

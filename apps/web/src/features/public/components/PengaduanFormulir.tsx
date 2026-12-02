@@ -2,6 +2,7 @@
 
 // features/publik/components/pengaduan-form.tsx
 import * as React from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import {
   CheckCircle2,
@@ -40,9 +41,20 @@ import {
 } from "../lib/format"
 import { PemilihFoto } from "./PemilihFoto"
 import { PemilihVideo } from "./PemilihVideo"
-import { PemilihLokasiPeta } from "./PemilihLokasiPeta"
 import { TombolUtama } from "./TombolUtama"
 import type { PetaCakupan } from "@/lib/domain/peta-tipe"
+
+const PemilihLokasiPeta = dynamic(
+  () => import("./PemilihLokasiPeta").then((mod) => mod.PemilihLokasiPeta),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-52 sm:h-72 w-full items-center justify-center rounded-2xl sm:rounded-xl border border-border/85 bg-muted/45 text-xs text-muted-foreground animate-pulse">
+        Memuat peta interaktif…
+      </div>
+    ),
+  }
+)
 
 type Koordinat = { lat: number; lng: number }
 
@@ -206,21 +218,21 @@ export function PengaduanForm({
 
   if (hasil) {
     return (
-      <div className="space-y-6">
-        {/* Radiant Success Badge Header */}
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="relative flex size-16 sm:size-20 items-center justify-center">
+      <div className="space-y-4 sm:space-y-6">
+        {/* Radiant Success Badge Header — Compact di Mobile */}
+        <div className="flex flex-col items-center gap-2 sm:gap-3 text-center">
+          <div className="relative flex size-13 sm:size-20 items-center justify-center">
             <span
               aria-hidden="true"
               className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl animate-pulse"
             />
-            <span className="relative flex size-16 sm:size-20 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-md">
-              <BadgeCheck className="size-8 sm:size-10" />
+            <span className="relative flex size-13 sm:size-20 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-md">
+              <BadgeCheck className="size-6.5 sm:size-10" />
             </span>
           </div>
 
-          <div className="space-y-1">
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+          <div className="space-y-0.5 sm:space-y-1">
+            <h2 className="fluid-section-title font-bold tracking-tight text-foreground">
               Pengaduan Berhasil Terkirim
             </h2>
             <p className="text-xs sm:text-sm text-muted-foreground max-w-md">
@@ -229,35 +241,35 @@ export function PengaduanForm({
           </div>
         </div>
 
-        {/* Digital Ticket Key Section (Tanpa nested card) */}
-        <div className="space-y-3 border-y border-border py-4">
-          <div className="flex items-center justify-between pb-1 text-[10px] sm:text-[11px] text-muted-foreground font-mono uppercase tracking-wider">
+        {/* Digital Ticket Key Section */}
+        <div className="space-y-2.5 sm:space-y-3 border-y border-border py-3.5 sm:py-4">
+          <div className="flex items-center justify-between gap-2 pb-0.5 text-[10px] sm:text-[11px] text-muted-foreground font-mono uppercase tracking-wider">
             <span>Nomor Tiket Pengaduan</span>
-            <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-              Kunci Pelacakan
+            <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0">
+              Kunci Lacak
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/50 p-3.5 rounded-2xl border border-border">
-            <code className="font-mono text-xl sm:text-2xl font-extrabold tracking-wider text-blue-600 dark:text-sky-400">
+          <div className="flex items-center justify-between gap-2 bg-muted/50 p-3 sm:p-3.5 rounded-2xl border border-border">
+            <code className="font-mono text-base min-[380px]:text-lg sm:text-2xl font-extrabold tracking-wider text-blue-600 dark:text-sky-400 truncate">
               {hasil.nomorTiket}
             </code>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="rounded-xl text-xs font-semibold self-start sm:self-auto gap-1.5 min-h-[38px] bg-card"
+              className="android-pressable rounded-xl text-xs font-semibold shrink-0 gap-1.5 min-h-[36px] bg-card"
               onClick={() => salinTiket(hasil.nomorTiket)}
             >
               {disalin ? (
                 <>
                   <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold">Tersalin!</span>
+                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold">Tersalin</span>
                 </>
               ) : (
                 <>
                   <Copy className="size-3.5" />
-                  <span>Salin Tiket</span>
+                  <span>Salin</span>
                 </>
               )}
             </Button>
@@ -336,69 +348,74 @@ export function PengaduanForm({
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <FieldGroup className="gap-4">
-        <Field>
-          <FieldLabel htmlFor="klasifikasi">Klasifikasi pengaduan</FieldLabel>
-          <Select
-            value={klasifikasi}
-            onValueChange={setKlasifikasi}
-            disabled={pending}
-          >
-            <SelectTrigger id="klasifikasi" className="w-full">
-              <SelectValue placeholder="Pilih klasifikasi pengaduan..." />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(LABEL_KLASIFIKASI_PENGADUAN).map(
-                ([nilai, label]) => (
-                  <SelectItem key={nilai} value={nilai}>
+      <FieldGroup className="gap-3.5 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field>
+            <FieldLabel htmlFor="klasifikasi" className="text-xs sm:text-sm">
+              Klasifikasi pengaduan
+            </FieldLabel>
+            <Select
+              value={klasifikasi}
+              onValueChange={setKlasifikasi}
+              disabled={pending}
+            >
+              <SelectTrigger id="klasifikasi" className="w-full h-11 rounded-xl text-xs sm:text-sm">
+                <SelectValue placeholder="Pilih klasifikasi..." />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(LABEL_KLASIFIKASI_PENGADUAN).map(
+                  ([nilai, label]) => (
+                    <SelectItem key={nilai} value={nilai} className="text-xs sm:text-sm">
+                      {label}
+                    </SelectItem>
+                  )
+                )}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor="jenis" className="text-xs sm:text-sm">
+              Jenis pengaduan
+            </FieldLabel>
+            <Select
+              value={jenis}
+              onValueChange={setJenis}
+              disabled={pending}
+            >
+              <SelectTrigger id="jenis" className="w-full h-11 rounded-xl text-xs sm:text-sm">
+                <SelectValue placeholder="Pilih jenis pengaduan..." />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(LABEL_JENIS_PENGADUAN).map(([nilai, label]) => (
+                  <SelectItem key={nilai} value={nilai} className="text-xs sm:text-sm">
                     {label}
                   </SelectItem>
-                )
-              )}
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            Menentukan unit mana yang menindaklanjuti laporan Anda.
-          </FieldDescription>
-        </Field>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </div>
 
         <Field>
-          <FieldLabel htmlFor="jenis">Jenis pengaduan</FieldLabel>
-          <Select
-            value={jenis}
-            onValueChange={setJenis}
-            disabled={pending}
-          >
-            <SelectTrigger id="jenis" className="w-full">
-              <SelectValue placeholder="Pilih jenis pengaduan..." />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(LABEL_JENIS_PENGADUAN).map(([nilai, label]) => (
-                <SelectItem key={nilai} value={nilai}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field>
-          <FieldLabel htmlFor="deskripsi">Keterangan / Detail Laporan</FieldLabel>
+          <FieldLabel htmlFor="deskripsi" className="text-xs sm:text-sm">
+            Keterangan / Detail Laporan
+          </FieldLabel>
           <Textarea
             id="deskripsi"
             name="deskripsi"
-            rows={4}
-            placeholder="Jelaskan detail kendala, sejak kapan terjadi, patokan lokasi terdekat..."
+            rows={3}
+            placeholder="Jelaskan kendala, sejak kapan terjadi, & patokan terdekat..."
             disabled={pending}
             required
+            className="rounded-xl text-base sm:text-sm"
           />
-          <FieldDescription>
-            Tuliskan kronologi singkat atau patokan agar petugas mudah menemukan lokasi.
-          </FieldDescription>
         </Field>
 
         <Field>
-          <FieldLabel htmlFor="alamatKejadian">Alamat kejadian</FieldLabel>
+          <FieldLabel htmlFor="alamatKejadian" className="text-xs sm:text-sm">
+            Alamat kejadian
+          </FieldLabel>
           <Input
             id="alamatKejadian"
             name="alamatKejadian"
@@ -406,26 +423,22 @@ export function PengaduanForm({
             value={alamatKejadian}
             onChange={(e) => setAlamatKejadian(e.target.value)}
             disabled={pending}
+            className="h-11 rounded-xl text-base sm:text-sm"
           />
-          <FieldDescription>
-            Patokan nomor rumah, gang, atau ruko. Otomatis terisi saat Anda menandai peta di bawah.
+          <FieldDescription className="text-[11px] sm:text-xs">
+            Otomatis terisi saat Anda menandai titik peta di bawah.
           </FieldDescription>
         </Field>
 
         <Field data-invalid={butuhLokasi && !koordinat && !!pesanError}>
-          <FieldLabel htmlFor="lokasi">
+          <FieldLabel htmlFor="lokasi" className="text-xs sm:text-sm">
             Titik Lokasi Kejadian{" "}
             {butuhLokasi ? (
-              <span className="text-destructive font-medium">* (Wajib untuk bocor pipa)</span>
+              <span className="text-destructive font-medium">* (Wajib bocor pipa)</span>
             ) : (
               <span className="text-muted-foreground font-normal">(opsional)</span>
             )}
           </FieldLabel>
-          <FieldDescription>
-            {butuhLokasi
-              ? "Wajib untuk laporan bocor pipa dinas — klik pada peta, cari nama jalan, atau gunakan GPS."
-              : "Klik pada peta atau gunakan tombol GPS untuk menandai titik kejadian agar teknisi cepat menuju lokasi."}
-          </FieldDescription>
 
           <PemilihLokasiPeta
             koordinat={koordinat}
@@ -437,76 +450,93 @@ export function PengaduanForm({
           />
         </Field>
 
-        <PemilihFoto
-          previewUrl={fotoPreviewUrl}
-          onPilih={pilihFoto}
-          onHapus={hapusFoto}
-          onError={setPesanError}
-          label="Foto bukti (opsional)"
-          deskripsi="Satu foto kondisi di lapangan sangat membantu petugas menyiapkan alat sebelum berangkat."
-          disabled={pending}
-        />
-
-        <PemilihVideo
-          previewUrl={videoPreviewUrl}
-          onPilih={pilihVideo}
-          onHapus={hapusVideo}
-          onError={setPesanError}
-          label="Video bukti (opsional)"
-          deskripsi="Klip pendek 30–60 detik (maksimal 60) — mis. aliran air bocor. Ditampilkan dalam kualitas teroptimasi."
-          disabled={pending}
-        />
-
-        <Field>
-          <FieldLabel htmlFor="nomorLangganan">
-            Nomor langganan (opsional)
-          </FieldLabel>
-          <Input
-            id="nomorLangganan"
-            name="nomorLangganan"
-            inputMode="numeric"
-            maxLength={11}
-            placeholder="Kosongkan bila Anda bukan pelanggan"
+        {/* Lampiran Bukti Media — Side-by-Side Compact di Mobile saat kosong */}
+        <div
+          className={
+            !fotoPreviewUrl && !videoPreviewUrl
+              ? "grid grid-cols-2 gap-2.5"
+              : "grid grid-cols-1 sm:grid-cols-2 gap-3"
+          }
+        >
+          <PemilihFoto
+            previewUrl={fotoPreviewUrl}
+            onPilih={pilihFoto}
+            onHapus={hapusFoto}
+            onError={setPesanError}
+            label="Foto bukti (opsional)"
             disabled={pending}
+            compact
           />
-          <FieldDescription>
-            Warga yang bukan pelanggan tetap boleh melapor — mis. melihat pipa
-            bocor di jalan.
-          </FieldDescription>
-        </Field>
 
-        <Field>
-          <FieldLabel htmlFor="pelapor">Nama Anda</FieldLabel>
-          <Input
-            id="pelapor"
-            name="pelapor"
-            autoComplete="name"
+          <PemilihVideo
+            previewUrl={videoPreviewUrl}
+            onPilih={pilihVideo}
+            onHapus={hapusVideo}
+            onError={setPesanError}
+            label="Video bukti (opsional)"
             disabled={pending}
-            required
+            compact
           />
-        </Field>
+        </div>
 
-        <Field>
-          <FieldLabel htmlFor="kontakPelapor">
-            Nomor HP yang bisa dihubungi
-          </FieldLabel>
-          <Input
-            id="kontakPelapor"
-            name="kontakPelapor"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="0812…"
-            disabled={pending}
-            required
-          />
-          <FieldDescription>
-            Dipakai petugas untuk menghubungi Anda soal laporan ini.
-          </FieldDescription>
-        </Field>
+        {/* Grup Identitas Pelapor Ringkas ala Android Card */}
+        <div className="rounded-2xl border border-border/75 bg-muted/25 p-3 sm:p-4 space-y-3">
+          <p className="text-[10.5px] sm:text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+            Identitas &amp; Kontak Pelapor
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+            <Field>
+              <FieldLabel htmlFor="pelapor" className="text-xs">
+                Nama Anda
+              </FieldLabel>
+              <Input
+                id="pelapor"
+                name="pelapor"
+                placeholder="Nama lengkap"
+                autoComplete="name"
+                disabled={pending}
+                required
+                className="h-11 rounded-xl bg-background text-base sm:text-sm"
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="kontakPelapor" className="text-xs">
+                Nomor HP / WhatsApp
+              </FieldLabel>
+              <Input
+                id="kontakPelapor"
+                name="kontakPelapor"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="0812xxxxxxxx"
+                disabled={pending}
+                required
+                className="h-11 rounded-xl bg-background font-mono sm:font-sans text-base sm:text-sm"
+              />
+            </Field>
+          </div>
+
+          <Field>
+            <FieldLabel htmlFor="nomorLangganan" className="text-xs">
+              Nomor langganan <span className="text-muted-foreground font-normal">(opsional)</span>
+            </FieldLabel>
+            <Input
+              id="nomorLangganan"
+              name="nomorLangganan"
+              inputMode="numeric"
+              maxLength={11}
+              placeholder="Kosongkan bila melaporkan pipa jalan umum"
+              disabled={pending}
+              className="h-11 rounded-xl bg-background font-mono text-base sm:text-sm"
+            />
+          </Field>
+        </div>
 
         {pesanError && (
-          <Alert variant="destructive">
+          <Alert variant="destructive" className="rounded-xl">
             <TriangleAlert />
             <AlertDescription>{pesanError}</AlertDescription>
           </Alert>
@@ -515,7 +545,7 @@ export function PengaduanForm({
         <TombolUtama
           type="submit"
           size="lg"
-          className="h-12 w-full rounded-xl font-semibold shadow-sm transition-all"
+          className="android-pressable h-11 sm:h-12 w-full rounded-xl font-semibold shadow-sm transition-all"
           disabled={pending}
         >
           {pending ? <Spinner className="size-4" /> : <Send />}

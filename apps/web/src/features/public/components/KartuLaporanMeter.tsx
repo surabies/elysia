@@ -59,52 +59,53 @@ export function KartuLaporanMeter({
         </div>
       )}
 
-      {/* Metrik Stand Meter */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-muted/50 p-3.5">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+      {/* Metrik Stand Meter — 2 Kolom Ringkas di Mobile, 3 Kolom di sm+ */}
+      <div className="grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-3">
+        <div className="rounded-xl border border-border bg-muted/50 p-3 sm:p-3.5 min-w-0">
+          <p className="text-[9.5px] sm:text-[10px] font-semibold tracking-wider text-muted-foreground uppercase truncate">
             Stand Dilaporkan
           </p>
-          <p className="mt-1 font-mono text-xl font-bold text-foreground">
+          <p className="mt-1 font-mono text-lg sm:text-xl font-bold text-foreground truncate">
             {laporan.standDilaporkan.toLocaleString("id-ID")}{" "}
             <span className="text-xs font-normal text-muted-foreground">m³</span>
           </p>
         </div>
 
         {laporan.pemakaianM3 !== null ? (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
-            <p className="text-[10px] font-semibold tracking-wider text-emerald-700 dark:text-emerald-300 uppercase">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 sm:p-3.5 min-w-0">
+            <p className="text-[9.5px] sm:text-[10px] font-semibold tracking-wider text-emerald-700 dark:text-emerald-300 uppercase truncate">
               Pemakaian Resmi
             </p>
-            <p className="mt-1 font-mono text-xl font-bold text-emerald-900 dark:text-emerald-200">
+            <p className="mt-1 font-mono text-lg sm:text-xl font-bold text-emerald-900 dark:text-emerald-200 truncate">
               {laporan.pemakaianM3.toLocaleString("id-ID")}{" "}
               <span className="text-xs font-normal text-emerald-700 dark:text-emerald-300">m³</span>
             </p>
           </div>
         ) : (
-          <div className="rounded-xl border border-border bg-muted/50 p-3.5">
-            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+          <div className="rounded-xl border border-border bg-muted/50 p-3 sm:p-3.5 min-w-0">
+            <p className="text-[9.5px] sm:text-[10px] font-semibold tracking-wider text-muted-foreground uppercase truncate">
               Pemakaian Resmi
             </p>
-            <p className="mt-1 text-xs text-muted-foreground italic">
+            <p className="mt-1 text-xs text-muted-foreground italic truncate">
               Menunggu verifikasi
             </p>
           </div>
         )}
 
-        <div className="rounded-xl border border-border bg-muted/50 p-3.5">
-          <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+        <div className="col-span-2 sm:col-span-1 rounded-xl border border-border bg-muted/50 p-3 sm:p-3.5">
+          <p className="text-[9.5px] sm:text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
             Status Verifikasi
           </p>
           <p className="mt-1 text-xs text-foreground">
             {laporan.verifiedAt ? (
               <span className="flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="size-3.5" />
-                {formatWaktu(laporan.verifiedAt)} WIB
+                <CheckCircle2 className="size-3.5 shrink-0" />
+                <span>{formatWaktu(laporan.verifiedAt)} WIB</span>
               </span>
             ) : (
               <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
-                <Clock className="size-3.5" /> Antrean Petugas
+                <Clock className="size-3.5 shrink-0" />
+                <span>Antrean Petugas</span>
               </span>
             )}
           </p>

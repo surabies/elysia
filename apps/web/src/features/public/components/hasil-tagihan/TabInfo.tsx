@@ -14,7 +14,7 @@ function InfoField({
 }) {
   return (
     <div
-      className={`border-b border-dashed border-border/50 pb-3 ${colSpan ? "col-span-2" : ""}`}
+      className={`rounded-xl border border-border/70 bg-muted/25 p-2.5 sm:p-3 min-w-0 ${colSpan ? "col-span-2" : ""}`}
     >
       <FieldLabel>{label}</FieldLabel>
       {value}
@@ -37,7 +37,7 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
   const aktif = pelanggan.status === "AKTIF"
 
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+    <div className="grid grid-cols-2 gap-2 sm:gap-3">
       <InfoField
         label="Nama pelanggan"
         colSpan

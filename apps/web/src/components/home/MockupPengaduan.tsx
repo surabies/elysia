@@ -14,7 +14,7 @@ import {
  */
 export function MockupPengaduan() {
   return (
-    <div className="group relative min-h-[340px] sm:aspect-4/5 w-full overflow-hidden rounded-lg border border-border/80 bg-neutral-950 font-sans text-white select-none shadow-none">
+    <div className="group relative min-h-[310px] sm:min-h-[340px] sm:aspect-4/5 w-full overflow-hidden rounded-xl lg:rounded-lg border border-border/80 bg-neutral-950 font-sans text-white select-none shadow-none">
       {/* 1. Latar Belakang Peta Spasial Vektor GIS Bandung */}
       <div className="absolute inset-0 overflow-hidden bg-[#0c1017]">
         {/* Grid Garis Jalanan Vektor Kota Bandung */}
@@ -113,7 +113,7 @@ export function MockupPengaduan() {
       </div>
 
       {/* 2. Layer Konten UI HUD */}
-      <div className="relative z-10 flex h-full min-h-[340px] flex-col justify-between gap-4 p-3 sm:p-5">
+      <div className="relative z-10 flex h-full min-h-[310px] sm:min-h-[340px] flex-col justify-between gap-4 p-3 sm:p-5">
         {/* Header HUD */}
         <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-neutral-900/80 px-2.5 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md">
           <div className="flex items-center gap-2 min-w-0">

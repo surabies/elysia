@@ -191,16 +191,16 @@ export function AksiPelapor({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4">
-      <p className="text-sm font-medium">
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/30 p-3.5 sm:p-4">
+      <p className="text-xs sm:text-sm font-semibold text-foreground">
         Apakah masalah Anda sudah benar-benar selesai?
       </p>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-[11px] sm:text-xs text-muted-foreground leading-relaxed">
         Tiket ini baru ditutup setelah Anda yang mengonfirmasi — bukan petugas.
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col min-[420px]:flex-row gap-2 pt-0.5">
         {bisaDinilai && (
-          <Button type="button" size="sm" onClick={() => setMode("nilai")}>
+          <Button type="button" size="sm" className="android-pressable flex-1 rounded-xl min-h-9 text-xs font-semibold" onClick={() => setMode("nilai")}>
             <ThumbsUp />
             Ya, sudah selesai
           </Button>
@@ -210,6 +210,7 @@ export function AksiPelapor({
             type="button"
             size="sm"
             variant="outline"
+            className="android-pressable flex-1 rounded-xl min-h-9 text-xs font-medium"
             onClick={() => setMode("buka")}
           >
             <RotateCcw />

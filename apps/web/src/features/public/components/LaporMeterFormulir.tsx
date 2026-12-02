@@ -308,36 +308,36 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
    * Komponen ini dapat dihapus begitu periode database diperbarui ke periode real-time.
    */
   const pemilihPeriodeUji = periodeUji?.aktif ? (
-    <div className="space-y-2 rounded-xl border border-dashed border-amber-500/60 bg-amber-500/10 p-4 text-xs">
+    <div className="space-y-1.5 rounded-xl border border-dashed border-amber-500/60 bg-amber-500/10 p-3 sm:p-4 text-xs">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="periode-uji" className="font-semibold text-amber-900 dark:text-amber-200">
-            [MODE UJI SEMENTARA] Pilih Periode Target
+          <Label htmlFor="periode-uji" className="text-[11px] sm:text-xs font-semibold text-amber-900 dark:text-amber-200 truncate">
+            Mode Uji · Pilih Periode Target
           </Label>
-          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-            Testing Only
+          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-amber-800 dark:text-amber-200">
+            Testing
           </span>
         </div>
         <Select value={pilihanPeriode} onValueChange={ubahPeriode}>
-          <SelectTrigger id="periode-uji" className="rounded-xl bg-white dark:bg-background border-amber-500/30">
+          <SelectTrigger id="periode-uji" className="h-9.5 sm:h-10 rounded-xl bg-white dark:bg-background border-amber-500/30 text-xs">
             <SelectValue placeholder="Pilih periode uji..." />
           </SelectTrigger>
           <SelectContent>
             {periodeUji.periodes.map((periode) => (
-              <SelectItem key={periode} value={String(periode)}>
+              <SelectItem key={periode} value={String(periode)} className="text-xs">
                 Periode Database: {formatPeriode(periode)} ({periode})
               </SelectItem>
             ))}
             {jendela && !periodeUji.periodes.includes(jendela.periode) && (
-              <SelectItem value={String(jendela.periode)}>
+              <SelectItem value={String(jendela.periode)} className="text-xs">
                 Bulan Berjalan Kalender ({formatPeriode(jendela.periode)})
               </SelectItem>
             )}
           </SelectContent>
         </Select>
       </div>
-      <p className="text-muted-foreground leading-relaxed">
-        Fitur sementara untuk pengujian: Data seed database saat ini berada di periode <strong>Januari 2026 (202601)</strong>. Modul ini dapat dilepas begitu tahap testing selesai.
+      <p className="text-[11px] text-muted-foreground leading-snug">
+        Data seed saat ini di periode <strong>Januari 2026 (202601)</strong>.
       </p>
     </div>
   ) : periodeUjiError ? (
@@ -386,7 +386,23 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
+      {/* Status Jadwal Ringkas & Informatif */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/75 bg-muted/40 px-3 py-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <CalendarClock className="size-3.5 text-[#0070f3] dark:text-sky-400 shrink-0" />
+          <span>
+            Periode{" "}
+            <strong>
+              {formatPeriode(periodeOverride ?? jendela.periode)}
+            </strong>
+          </span>
+        </span>
+        <span className="font-mono text-[10.5px] text-muted-foreground">
+          Jadwal Tgl {jendela.tanggalBuka}–{jendela.tanggalTutup}
+        </span>
+      </div>
+
       {pemilihPeriodeUji}
       {/* Pengingat saat jendela HAMPIR tutup. Sengaja hanya muncul di lima hari
           terakhir: spanduk yang selalu ada akan berhenti dibaca. */}
@@ -397,17 +413,13 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
         </Alert>
       )}
       <div className="space-y-1.5">
-        {/* Ketemu -> kotak nomor & tombol cari disembunyikan otomatis, sama
-            seperti cek-laporan-meter-form.tsx — supaya kedua tab berperilaku
-            identik begitu pelanggan ditemukan, bukan salah satu tetap
-            menampilkan kotak cari dan yang lain tidak. */}
         {pratinjau ? (
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
-              {pratinjau.nama} · {pratinjau.nomorLangganan}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 px-3 py-1.5">
+            <p className="truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase min-w-0">
+              {pratinjau.nama} · <span className="font-mono">{pratinjau.nomorLangganan}</span>
             </p>
-            <Button type="button" variant="ghost" size="sm" onClick={reset}>
-              Ganti nomor
+            <Button type="button" variant="ghost" size="sm" className="h-7 px-2.5 text-xs shrink-0" onClick={reset}>
+              Ganti
             </Button>
           </div>
         ) : (
@@ -421,39 +433,39 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
         )}
 
         {pratinjau && (!pratinjau.sudahLaporBulanIni || perluKirimUlang) && (
-          <div className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
-            <div className="flex items-center justify-between border-b border-emerald-500/15 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="flex size-6 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+          <div className="mt-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 sm:p-4 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/10">
+            <div className="flex items-center justify-between gap-2 border-b border-emerald-500/15 pb-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="size-3.5" />
                 </div>
-                <div>
-                  <p className="font-bold text-foreground">
+                <div className="min-w-0">
+                  <p className="font-bold text-foreground truncate">
                     {pratinjau.nama}
                   </p>
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="font-mono text-[11px] text-muted-foreground truncate">
                     {pratinjau.nomorLangganan}
                   </p>
                 </div>
               </div>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300">
+              <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] sm:text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300">
                 Terverifikasi
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <div>
+            <div className="mt-2.5 grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="min-w-0">
                 <p className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
                   Alamat Sambungan
                 </p>
-                <p className="mt-0.5 leading-snug font-medium text-foreground">
+                <p className="mt-0.5 leading-snug font-medium text-foreground break-words">
                   {pratinjau.alamat}
                 </p>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
                   Golongan Tarif
                 </p>
-                <p className="mt-0.5 font-mono font-medium text-foreground">
+                <p className="mt-0.5 font-mono font-medium text-foreground truncate">
                   {pratinjau.tarifGolongan?.kategori ?? "—"}
                 </p>
               </div>
@@ -607,24 +619,34 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       {pratinjau && (!pratinjau.sudahLaporBulanIni || perluKirimUlang) && (
         <>
           <div className="space-y-1.5">
-            <Label htmlFor="standDilaporkan">Angka stand meter (m³)</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="standDilaporkan" className="text-xs sm:text-sm font-semibold">
+                Angka stand meter (m³)
+              </Label>
+              {/* Petunjuk Mini Visual Odometer Langsung di Input */}
+              <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-neutral-950 px-1.5 py-0.5 font-mono text-[10px]">
+                <span className="rounded-xs bg-neutral-800 px-1 text-white font-bold">0142</span>
+                <span className="text-neutral-500">,</span>
+                <span className="rounded-xs bg-red-950 px-1 text-red-400 line-through">85</span>
+                <span className="ml-0.5 font-sans text-[9.5px] text-emerald-400">Hitam saja</span>
+              </span>
+            </div>
             <div className="relative">
               <Input
                 id="standDilaporkan"
                 value={standInput}
                 onChange={(e) => setStandInput(e.target.value.replace(/\D/g, ""))}
                 inputMode="numeric"
-                placeholder="Masukkan angka stand hitam (contoh: 3955)"
+                placeholder="Ketik angka hitam (cth: 3955)"
                 size="lg"
-                className="rounded-xl font-mono pr-12"
+                className="h-11 rounded-xl font-mono text-base pr-12"
               />
               <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center font-mono text-xs font-bold text-muted-foreground">
                 m³
               </span>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Isi sesuai angka hitam yang tertera di meter air, tanpa titik atau
-              koma.
+            <p className="text-[11px] sm:text-xs text-muted-foreground">
+              Isi angka hitam pada dial meter tanpa titik atau koma.
             </p>
           </div>
 
@@ -638,38 +660,40 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
             disabled={kirimPending}
           />
 
-          <div className="space-y-3">
-            <Label className="text-xs font-semibold text-muted-foreground uppercase">
+          <div className="space-y-2">
+            <Label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
               Data pelapor
             </Label>
-            <div className="space-y-1">
-              <Input
-                placeholder="Nama lengkap pelapor (sesuai KTP)"
-                value={namaPelapor}
-                onChange={(e) => setNamaPelapor(e.target.value)}
-                size="lg"
-                className="rounded-xl"
-              />
-              <p className="text-xs text-muted-foreground">
-                Boleh berbeda dari nama pelanggan, mis. anggota keluarga.
-              </p>
-            </div>
-            <div className="space-y-1">
-              <Input
-                placeholder="08xxxxxxxxxx (Nomor WhatsApp aktif)"
-                value={nomorPelapor}
-                onChange={(e) =>
-                  setNomorPelapor(
-                    e.target.value.replace(/\D/g, "").slice(0, 14)
-                  )
-                }
-                inputMode="tel"
-                size="lg"
-                className="rounded-xl"
-              />
-              <p className="text-xs text-muted-foreground">
-                Nomor HP/WhatsApp aktif untuk dihubungi petugas bila diperlukan.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Input
+                  placeholder="Nama lengkap pelapor"
+                  value={namaPelapor}
+                  onChange={(e) => setNamaPelapor(e.target.value)}
+                  size="lg"
+                  className="h-11 rounded-xl text-base sm:text-sm"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Boleh anggota keluarga penghuni.
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Input
+                  placeholder="08xxxxxxxxxx (WhatsApp aktif)"
+                  value={nomorPelapor}
+                  onChange={(e) =>
+                    setNomorPelapor(
+                      e.target.value.replace(/\D/g, "").slice(0, 14)
+                    )
+                  }
+                  inputMode="tel"
+                  size="lg"
+                  className="h-11 rounded-xl text-base sm:text-sm font-mono sm:font-sans"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Untuk konfirmasi verifikator bila perlu.
+                </p>
+              </div>
             </div>
           </div>
         </>

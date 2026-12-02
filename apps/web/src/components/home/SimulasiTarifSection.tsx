@@ -231,14 +231,14 @@ export function SimulasiTarifSection() {
   return (
     <section
       aria-labelledby="simulasi-tarif-title"
-      className="mx-auto w-full max-w-360 px-4 lg:px-12 py-10 sm:py-14 md:py-18 bg-transparent text-foreground"
+      className="mx-auto w-full max-w-360 px-4 lg:px-12 py-7 sm:py-14 md:py-18 bg-transparent text-foreground"
     >
       <motion.div
-        initial={{ opacity: 0, y: 36 }}
+        initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-60px' }}
-        transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-        className="rounded-lg border border-border/80 bg-card text-foreground p-5 sm:p-7 md:p-9 relative overflow-hidden shadow-none"
+        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        className="rounded-2xl md:rounded-lg border border-border/80 bg-card text-foreground p-4 sm:p-7 md:p-9 relative overflow-hidden shadow-2xs md:shadow-none"
       >
         {/* Ambient Radial Accent Glow */}
         <div
@@ -265,7 +265,7 @@ export function SimulasiTarifSection() {
           className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent via-card/50 to-card backdrop-blur-[2px]"
         />
 
-        {/* Header Seksi (Ringkas, Fungsional & Tanpa Badge) */}
+        {/* Header Seksi (Ringkas & Lega) */}
         <div className="relative z-10 mb-4 sm:mb-6 md:mb-8">
           <h2
             id="simulasi-tarif-title"
@@ -273,16 +273,16 @@ export function SimulasiTarifSection() {
           >
             Kalkulator Tarif Air
           </h2>
-          <p className="hidden md:block mt-1.5 text-xs sm:text-sm md:text-base text-muted-foreground max-w-2xl leading-relaxed">
+          <p className="mt-1.5 text-xs sm:text-sm md:text-base text-muted-foreground max-w-2xl leading-relaxed">
             Hitung perkiraan tagihan rekening air bulanan Anda langsung
             berdasarkan master tarif blok progresif dan biaya tetap resmi
             PERUMDA Tirtawening.
           </p>
         </div>
 
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 lg:gap-10 items-start">
           {/* Kolom Slider & Kontrol Pemakaian: di mobile ORDER 2 (di bawah card total), di desktop ORDER 1 (di kiri) */}
-          <div className="order-2 lg:order-1 lg:col-span-7 space-y-6">
+          <div className="order-2 lg:order-1 lg:col-span-7 space-y-5 sm:space-y-6 min-w-0">
             {/* Pilihan Golongan Tarif dari Database Menggunakan Shadcn UI Select */}
             <div className="space-y-2">
               <label
@@ -294,16 +294,16 @@ export function SimulasiTarifSection() {
               <Select value={golonganKode} onValueChange={setGolonganKode}>
                 <SelectTrigger
                   id="select-golongan"
-                  className="w-full h-11 rounded-md border border-border/80 bg-background px-4 text-sm font-medium text-foreground hover:bg-muted/40 focus:border-ring focus:ring-1 focus:ring-ring transition-all cursor-pointer"
+                  className="w-full min-w-0 h-11 rounded-xl md:rounded-md border border-border/80 bg-background px-3.5 sm:px-4 text-xs sm:text-sm font-medium text-foreground hover:bg-muted/40 focus:border-ring focus:ring-1 focus:ring-ring transition-all cursor-pointer [&>span]:truncate"
                 >
                   <SelectValue placeholder="Pilih golongan tarif pelanggan" />
                 </SelectTrigger>
-                <SelectContent className="border border-border/80 bg-popover text-popover-foreground max-h-72 z-50 rounded-md shadow-md p-1">
+                <SelectContent className="border border-border/80 bg-popover text-popover-foreground max-h-72 z-50 rounded-xl md:rounded-md shadow-md p-1">
                   {daftarGolongan.map((g) => (
                     <SelectItem
                       key={g.kode}
                       value={g.kode}
-                      className="cursor-pointer py-2 px-3 rounded-sm text-sm transition-colors text-foreground focus:bg-muted focus:text-foreground data-[highlighted]:bg-muted"
+                      className="cursor-pointer py-2 px-3 rounded-sm text-xs sm:text-sm transition-colors text-foreground focus:bg-muted focus:text-foreground data-[highlighted]:bg-muted"
                     >
                       <span className="font-mono text-blue-600 dark:text-sky-400 font-semibold mr-2">[{g.kode}]</span>
                       <span>{g.nama}</span>
@@ -314,15 +314,15 @@ export function SimulasiTarifSection() {
             </div>
 
             {/* Slider Volume Pemakaian */}
-            <div className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
+            <div className="space-y-3 pt-1 sm:pt-2">
+              <div className="flex items-center justify-between gap-3">
                 <label
                   htmlFor="slider-volume"
                   className="text-xs font-semibold text-muted-foreground uppercase tracking-wider"
                 >
-                  Estimasi Volume Pemakaian Bulanan:
+                  Volume Pemakaian:
                 </label>
-                <div className="flex items-baseline gap-1 bg-muted/60 border border-border/80 px-3 py-1 rounded-md text-foreground font-mono font-bold text-base">
+                <div className="flex items-baseline gap-1 bg-muted/60 border border-border/80 px-3 py-1 rounded-lg text-foreground font-mono font-bold text-sm sm:text-base shrink-0">
                   <NumberFlow value={volume} />
                   <span className="text-xs text-muted-foreground">m³</span>
                 </div>
@@ -340,14 +340,14 @@ export function SimulasiTarifSection() {
               />
 
               {/* Preset Buttons */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <span className="hidden sm:inline text-xs text-muted-foreground mr-1">Preset Cepat:</span>
                 {[10, 15, 20, 30, 45].map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setVolume(preset)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-mono font-medium transition-colors ${
+                    className={`android-pressable rounded-lg md:rounded-md px-2.5 py-1 text-xs font-mono font-medium transition-colors cursor-pointer ${
                       volume === preset
                         ? 'bg-foreground text-background font-bold'
                         : 'border border-border/80 bg-muted/40 text-muted-foreground hover:text-foreground'
@@ -360,7 +360,7 @@ export function SimulasiTarifSection() {
             </div>
 
             {/* Rincian Blok Progresif Terhitung */}
-            <div className="space-y-2 pt-1 border-t border-border/80">
+            <div className="space-y-2 pt-2 border-t border-border/80">
               <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
                 Perhitungan Blok Progresif:
               </span>
@@ -368,12 +368,12 @@ export function SimulasiTarifSection() {
                 {rincianBlok.map((rb) => (
                   <div
                     key={rb.blok}
-                    className="rounded-md border border-border/80 bg-muted/30 p-2.5 text-center"
+                    className="rounded-xl md:rounded-md border border-border/80 bg-muted/30 p-2.5 text-center min-w-0"
                   >
                     <span className="text-[10px] text-muted-foreground block font-mono">
                       Blok {rb.blok} ({rb.volume} m³)
                     </span>
-                    <span className="text-xs font-bold text-foreground font-mono">
+                    <span className="text-xs font-bold text-foreground font-mono block">
                       {formatRupiah(rb.subtotal)}
                     </span>
                     <span className="text-[10px] text-muted-foreground block">
@@ -385,9 +385,8 @@ export function SimulasiTarifSection() {
             </div>
           </div>
 
-          {/* Kolom Kanan: FinTech Result Card dengan Gradient Blur Solid (di mobile ORDER 1 di atas, di desktop ORDER 2 di kanan) */}
-          <div className="order-1 lg:order-2 lg:col-span-5 relative overflow-hidden rounded-xl border border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 p-5 sm:p-6 shadow-xs">
-            {/* Soft Gradient Blur Orbs di dalam Card Total Estimasi */}
+          {/* Kolom Kanan: FinTech Result Card dengan Gradient Blur Solid */}
+          <div className="order-1 lg:order-2 lg:col-span-5 relative overflow-hidden rounded-2xl lg:rounded-xl border border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 p-4 sm:p-6 shadow-xs">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-sky-400/20 dark:bg-sky-500/20 blur-3xl"
@@ -397,59 +396,59 @@ export function SimulasiTarifSection() {
               className="pointer-events-none absolute -bottom-16 -left-16 size-48 rounded-full bg-emerald-400/18 dark:bg-emerald-500/15 blur-3xl"
             />
 
-            <div className="relative z-10 space-y-5">
-            <div className="pb-4 border-b border-border/80">
-              <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                <span>Total Estimasi Rekening</span>
-                <span className="font-mono text-foreground font-bold">
-                  {golongan.kode}
+            <div className="relative z-10 space-y-4 sm:space-y-5">
+              <div className="pb-3.5 sm:pb-4 border-b border-border/80">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                  <span>Total Estimasi Rekening</span>
+                  <span className="font-mono text-foreground font-bold">
+                    {golongan.kode}
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-bold font-mono text-foreground tracking-tight flex items-baseline gap-1">
+                  <span className="text-xl sm:text-2xl font-semibold text-blue-600 dark:text-sky-400">Rp</span>
+                  <NumberFlow value={totalTagihan} format={{ useGrouping: true }} />
+                </div>
+                <span className="text-xs text-muted-foreground mt-1 block">
+                  1 Bulan Pemakaian ({volume} m³)
                 </span>
               </div>
-              <div className="text-3xl sm:text-4xl font-bold font-mono text-foreground tracking-tight flex items-baseline gap-1">
-                <span className="text-xl sm:text-2xl font-semibold text-blue-600 dark:text-sky-400">Rp</span>
-                <NumberFlow value={totalTagihan} format={{ useGrouping: true }} />
-              </div>
-              <span className="text-xs text-muted-foreground mt-1 block">
-                1 Bulan Pemakaian ({volume} m³)
-              </span>
-            </div>
 
             {/* Rincian Komponen Biaya Resmi Sesuai Tabel DRD */}
-            <div className="space-y-2.5 text-xs sm:text-sm">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Droplets className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
-                  Harga Air Progresif
+            <div className="space-y-2 text-xs sm:text-sm">
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="flex items-center gap-1.5 truncate">
+                  <Droplets className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-sky-400" />
+                  <span className="truncate">Harga Air Progresif</span>
                 </span>
-                <span className="font-mono font-semibold text-foreground flex items-baseline gap-1">
+                <span className="font-mono font-semibold text-foreground flex items-baseline gap-1 shrink-0">
                   <span>Rp</span>
                   <NumberFlow value={totalHargaAir} format={{ useGrouping: true }} />
                 </span>
               </div>
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>Bea Pemeliharaan Meter (Beban)</span>
-                <span className="font-mono text-foreground">
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate">Bea Pemeliharaan Meter</span>
+                <span className="font-mono text-foreground shrink-0">
                   {formatRupiah(beaBeban)}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>Bea Administrasi Rekening</span>
-                <span className="font-mono text-foreground">
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate">Bea Administrasi Rekening</span>
+                <span className="font-mono text-foreground shrink-0">
                   {formatRupiah(beaAdmin)}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>Retribusi Air Limbah (Kotor)</span>
-                <span className="font-mono text-foreground">
+              <div className="flex items-center justify-between gap-2 text-muted-foreground">
+                <span className="truncate">Retribusi Air Limbah</span>
+                <span className="font-mono text-foreground shrink-0">
                   {formatRupiah(airKotor)}
                 </span>
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-1 sm:pt-2">
               <Link
                 href={`/cek-tagihan?tarif=${golongan.kode}`}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-foreground text-background px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-none hover:bg-foreground/90 active:scale-[0.99] transition-all"
+                className="android-pressable w-full inline-flex items-center justify-center gap-2 rounded-xl md:rounded-md bg-foreground text-background px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-none hover:bg-foreground/90 transition-all"
               >
                 <span>Cek Rekening Asli Pelanggan</span>
                 <ArrowRight className="h-4 w-4" />

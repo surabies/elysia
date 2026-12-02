@@ -34,21 +34,21 @@ export function LaporMeterSukses({
   const status = statusLaporanMandiriWarga(hasil.status);
 
   return (
-    <div className="space-y-6">
-      {/* Radiant Success Badge Header */}
-      <div className="flex flex-col items-center gap-3 text-center">
-        <div className="relative flex size-16 sm:size-20 items-center justify-center">
+    <div className="space-y-4 sm:space-y-6">
+      {/* Radiant Success Badge Header — Compact di Mobile */}
+      <div className="flex flex-col items-center gap-2 sm:gap-3 text-center">
+        <div className="relative flex size-13 sm:size-20 items-center justify-center">
           <span
             aria-hidden="true"
             className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl animate-pulse"
           />
-          <span className="relative flex size-16 sm:size-20 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-md">
-            <BadgeCheck className="size-8 sm:size-10" />
+          <span className="relative flex size-13 sm:size-20 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-md">
+            <BadgeCheck className="size-6.5 sm:size-10" />
           </span>
         </div>
 
-        <div className="space-y-1">
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+        <div className="space-y-0.5 sm:space-y-1">
+          <h2 className="fluid-section-title font-bold tracking-tight text-foreground">
             Laporan Berhasil Terkirim
           </h2>
           <p className="text-xs sm:text-sm text-muted-foreground max-w-md">
@@ -58,11 +58,11 @@ export function LaporMeterSukses({
 
         <span
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-semibold shadow-2xs",
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 sm:px-3.5 sm:py-1 text-[11px] sm:text-xs font-semibold shadow-2xs",
             status.badgeClass,
           )}
         >
-          <span className={cn("size-2 rounded-full", status.dotClass)} />
+          <span className={cn("size-1.5 sm:size-2 rounded-full", status.dotClass)} />
           {status.label}
         </span>
       </div>

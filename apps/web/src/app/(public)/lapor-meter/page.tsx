@@ -61,36 +61,36 @@ export default async function LaporMeterPage({
                 </p>
               </div>
 
-              {/* Visual Meter Roll Demo */}
-              <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-3 text-white shadow-inner">
-                <div className="flex items-center justify-between pb-1.5 text-[10px] font-mono text-neutral-400 uppercase">
-                  <span>Angka Hitam (m³) · Dilaporkan</span>
-                  <span className="text-red-400">Merah · Abaikan</span>
+              {/* Visual Meter Roll Demo — Fluid & Pas di Layar Kecil */}
+              <div className="rounded-xl border border-neutral-800 bg-neutral-950 p-2.5 sm:p-3 text-white shadow-inner">
+                <div className="flex items-center justify-between gap-2 pb-1.5 text-[9.5px] sm:text-[10px] font-mono text-neutral-400 uppercase">
+                  <span className="truncate">Hitam (m³) · Lapor</span>
+                  <span className="text-red-400 shrink-0">Merah · Abaikan</span>
                 </div>
-                <div className="flex items-center justify-center gap-1 font-mono text-lg font-bold">
+                <div className="flex items-center justify-center gap-1 font-mono text-sm sm:text-lg font-bold">
                   {/* Angka Hitam */}
-                  <span className="flex size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
                     0
                   </span>
-                  <span className="flex size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
                     1
                   </span>
-                  <span className="flex size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
                     4
                   </span>
-                  <span className="flex size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-neutral-800 text-white shadow-xs">
                     2
                   </span>
                   <span className="text-neutral-500 font-normal">,</span>
                   {/* Angka Merah */}
-                  <span className="flex size-7 items-center justify-center rounded bg-red-950 text-red-400 border border-red-800/50">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-red-950 text-red-400 border border-red-800/50">
                     8
                   </span>
-                  <span className="flex size-7 items-center justify-center rounded bg-red-950 text-red-400 border border-red-800/50">
+                  <span className="flex size-6 sm:size-7 items-center justify-center rounded bg-red-950 text-red-400 border border-red-800/50">
                     5
                   </span>
                 </div>
-                <p className="text-center text-[10px] font-mono text-neutral-400 mt-2">
+                <p className="text-center text-[10px] font-mono text-neutral-400 mt-1.5 sm:mt-2">
                   Contoh stand terbaca:{" "}
                   <strong className="text-white">0142</strong> m³
                 </p>
@@ -146,16 +146,16 @@ export default async function LaporMeterPage({
         </>
       }
     >
-      <div className="rounded-3xl border border-border bg-card text-card-foreground p-4 sm:p-7 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+      <div className="rounded-2xl sm:rounded-3xl border border-border/85 bg-card text-card-foreground p-3.5 sm:p-7 shadow-2xs sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
         <PillTabs defaultValue={tabAwal} key={`${tabAwal}-${nomor ?? ""}`}>
           <PillTabsList>
             <PillTabsTrigger value="lapor">
-              <Upload className="size-4 shrink-0 text-blue-600 dark:text-sky-400" />
-              <span>Lapor Stand Meter</span>
+              <Upload className="size-3.5 sm:size-4 shrink-0 text-blue-600 dark:text-sky-400" />
+              <span className="truncate">Lapor Meter</span>
             </PillTabsTrigger>
             <PillTabsTrigger value="cek">
-              <CalendarClock className="size-4 shrink-0 text-muted-foreground" />
-              <span>Cek Laporan</span>
+              <CalendarClock className="size-3.5 sm:size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">Cek Laporan</span>
             </PillTabsTrigger>
           </PillTabsList>
 

@@ -148,30 +148,30 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
     <section
       id="layanan-mandiri"
       aria-labelledby="ticketing-title"
-      className="section-white relative bg-transparent py-10 sm:py-14 md:py-18 text-foreground"
+      className="section-white relative bg-transparent py-7 sm:py-14 md:py-18 text-foreground"
     >
       <Container className="max-w-360 px-4 lg:px-12">
         <motion.div
-          initial={{ opacity: 0, y: 24 }}
+          initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: '-50px' }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="mb-6 md:mb-10"
+          className="mb-5 md:mb-10"
         >
           <h2
             id="ticketing-title"
-            className="text-heading-24 sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
+            className="text-xl sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
           >
             {content.title}
           </h2>
           {content.subtitle && (
-            <p className="mt-2 text-copy-14 sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed">
+            <p className="mt-1.5 sm:mt-2 text-xs sm:text-copy-15 max-w-2xl text-muted-foreground leading-relaxed">
               {content.subtitle}
             </p>
           )}
         </motion.div>
 
-        {/* Mobile Carousel (1 Konten Penuh Lebar Layar), Grid di Layar Desktop */}
+        {/* Carousel OrganicCard Proporsional di Mobile, Grid 3 Kolom di Desktop */}
         <div
           ref={scrollContainerRef}
           onScroll={handleMobileScroll}
@@ -179,7 +179,7 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
           onMouseLeave={() => setIsMobilePaused(false)}
           onTouchStart={() => setIsMobilePaused(true)}
           onTouchEnd={() => setIsMobilePaused(false)}
-          className="flex md:grid md:grid-cols-3 gap-4 md:gap-6 lg:gap-8 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar pb-3 md:pb-0"
+          className="flex md:grid md:grid-cols-3 gap-4 md:gap-6 lg:gap-8 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar pb-2 md:pb-0"
         >
           {content.items.map((item, idx) => {
             const fallback = DEFAULT_META[idx % DEFAULT_META.length]
@@ -194,15 +194,14 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
             return (
               <div
                 key={`${title}-${idx}`}
-                className="w-full shrink-0 snap-center md:w-auto md:shrink flex flex-col"
+                className="w-full min-w-full shrink-0 snap-center md:w-auto md:min-w-0 md:shrink flex flex-col"
               >
                 <OrganicCard
                   href={href}
                   backgroundColor="var(--organic-card-gradient-end)"
                   className="w-full max-w-none h-full flex flex-col justify-between"
                 >
-                  <OrganicCardBody className="relative overflow-hidden bg-linear-to-b from-sky-50 via-[#f6fbfb] to-[#effaf6] dark:from-slate-900 dark:via-[#0d1926] dark:to-[#0c2238]">
-                    {/* Soft Gradient Blur Orbs (selaras dengan Card Total Estimasi) */}
+                  <OrganicCardBody className="relative overflow-hidden p-4 sm:p-6 bg-linear-to-b from-sky-50 via-[#f6fbfb] to-[#effaf6] dark:from-slate-900 dark:via-[#0d1926] dark:to-[#0c2238]">
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute -top-14 -right-14 size-40 rounded-full bg-sky-400/20 dark:bg-sky-500/20 blur-3xl"
@@ -212,16 +211,15 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
                       className="pointer-events-none absolute -bottom-10 -left-12 size-36 rounded-full bg-emerald-400/18 dark:bg-emerald-500/15 blur-3xl"
                     />
                     <div className="relative z-10">
-                      {/* Visual Image Preview with Floating Step Badge */}
-                      <div className="relative mb-4 overflow-hidden rounded-xl bg-neutral-900/10 dark:bg-neutral-900/40">
+                      <div className="relative mb-3.5 sm:mb-4 overflow-hidden rounded-xl bg-neutral-900/10 dark:bg-neutral-900/40">
                         <OrganicCardImage
                           src={imageSrc}
                           alt={imageAlt}
                           width={670}
                           height={280}
-                          className="mb-0 h-[200px] w-full object-cover transition-transform duration-500 group-hover/calloutCard:scale-105 sm:h-[220px]"
+                          className="mb-0 h-[170px] w-full object-cover transition-transform duration-500 group-hover/calloutCard:scale-105 sm:h-[220px]"
                         />
-                        <div className="absolute top-3 left-3 z-10">
+                        <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-10">
                           <HaloBadge
                             variant="secondary"
                             className="text-[10px] font-mono font-semibold"
@@ -235,11 +233,11 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
                         {eyebrow}
                       </OrganicCardEyebrow>
 
-                      <OrganicCardTitle className={cn("line-clamp-2", fallback.hoverTitle)}>
+                      <OrganicCardTitle className={cn("text-base sm:text-xl line-clamp-2", fallback.hoverTitle)}>
                         {title}
                       </OrganicCardTitle>
 
-                      <OrganicCardDescription className="line-clamp-3">
+                      <OrganicCardDescription className="text-xs sm:text-[15px] line-clamp-3">
                         {item.description}
                       </OrganicCardDescription>
                     </div>
@@ -247,8 +245,8 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
 
                   <OrganicCardBand />
 
-                  <OrganicCardFooter>
-                    <OrganicCardFooterLabel className={fallback.hoverLabel}>
+                  <OrganicCardFooter className="px-4 sm:px-5">
+                    <OrganicCardFooterLabel className={cn("text-xs sm:text-base", fallback.hoverLabel)}>
                       {ctaLabel}
                     </OrganicCardFooterLabel>
                     <OrganicCardFooterIcon className={fallback.hoverIconBg} />
