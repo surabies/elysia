@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import type { ReactNode } from "react";
-import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   useSidebar,
@@ -18,10 +17,6 @@ import { UserMenu } from "../navbar/MenuPengguna";
 import { Navbar } from "../navbar/Navbar";
 import { MAIN_CONTENT_ID } from "./KonstantaDashboardShell";
 import { RbacProvider } from "./RbacContext";
-import {
-  FloatingAppShell,
-  isFloatingShellRoute,
-} from "../reui-shell/AppShell";
 
 export { MAIN_CONTENT_ID } from "./KonstantaDashboardShell";
 
@@ -107,30 +102,11 @@ export function DashboardShell({
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const pathname = usePathname();
-  const useFloatingShell = isFloatingShellRoute(pathname);
-
   const userRoles = React.useMemo(() => {
     if (user?.roles && user.roles.length > 0) return user.roles;
     if (user?.role) return [user.role];
     return [];
-  }, [user]);
-
-  if (useFloatingShell) {
-    return (
-      <RbacProvider roles={userRoles}>
-        <MobileNavProvider user={user} onKeluar={onKeluar}>
-          <FloatingAppShell
-            tanpaSidebar={tanpaSidebar}
-            user={user}
-            onKeluar={onKeluar}
-          >
-            {children}
-          </FloatingAppShell>
-        </MobileNavProvider>
-      </RbacProvider>
-    );
-  }
+  }, [user?.roles, user?.role]);
 
   return (
     <RbacProvider roles={userRoles}>

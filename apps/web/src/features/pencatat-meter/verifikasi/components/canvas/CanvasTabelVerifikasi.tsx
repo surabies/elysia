@@ -608,34 +608,32 @@ export function CanvasTabelVerifikasi({
     return list;
   }, [preferensiKolom, autoContentWidths, manualColumnSizes, modeBelumDibaca]);
 
-  // Tema warna Canvas selaras dengan token REUI (--shell-ink, --shell-line, --shell-tint)
+  // Tema warna Canvas selaras dengan tema sistem (Vercel Geist & Tailwind PDAM)
   const theme = React.useMemo<Partial<Theme>>(() => {
     return {
-      accentColor: isDark ? "#2dd4bf" : "#0d9488",
-      accentLight: isDark ? "rgba(45, 212, 191, 0.16)" : "rgba(13, 148, 136, 0.10)",
-      textDark: isDark ? "#f4f4f5" : "#594c5b",
-      textMedium: isDark ? "#a1a1aa" : "#79697b",
-      textLight: isDark ? "#71717a" : "#a89ea9",
-      textHeader: isDark ? "#f4f4f5" : "#594c5b",
-      textGroupHeader: isDark ? "#a1a1aa" : "#79697b",
+      accentColor: isDark ? "#3b82f6" : "#2563eb",
+      accentLight: isDark ? "rgba(59, 130, 246, 0.2)" : "rgba(37, 99, 235, 0.12)",
+      textDark: isDark ? "#f4f4f5" : "#09090b",
+      textMedium: isDark ? "#a1a1aa" : "#71717a",
+      textLight: isDark ? "#71717a" : "#a1a1aa",
+      textHeader: isDark ? "#f4f4f5" : "#09090b",
+      textGroupHeader: isDark ? "#a1a1aa" : "#71717a",
       bgCell: isDark ? "#18181b" : "#ffffff",
-      bgCellMedium: isDark ? "#1f1f23" : "#fcfbfc",
-      bgHeader: isDark ? "#1e1e24" : "#f6f4f6",
-      bgHeaderHasFocus: isDark ? "#27272a" : "#edeaed",
-      bgHeaderHovered: isDark ? "#27272a" : "#edeaed",
-      borderColor: isDark
-        ? "rgba(255, 255, 255, 0.04)"
-        : "rgba(231, 228, 231, 0.4)",
+      bgCellMedium: isDark ? "#1f1f23" : "#fafafa",
+      bgHeader: isDark ? "#18181b" : "#f4f4f5",
+      bgHeaderHasFocus: isDark ? "#27272a" : "#e4e4e7",
+      bgHeaderHovered: isDark ? "#27272a" : "#e4e4e7",
+      borderColor: isDark ? "#27272a" : "#e4e4e7",
       horizontalBorderColor: isDark
-        ? "rgba(255, 255, 255, 0.08)"
-        : "rgba(231, 228, 231, 0.9)",
-      headerBottomBorderColor: isDark ? "#3f3f46" : "#e7e4e7",
+        ? "rgba(39, 39, 42, 0.85)"
+        : "rgba(228, 228, 231, 0.85)",
+      headerBottomBorderColor: isDark ? "#3f3f46" : "#d4d4d8",
       cellHorizontalPadding: 12,
       cellVerticalPadding: 6,
       fontFamily: FONT_SANS,
-      baseFontStyle: "13.5px",
-      headerFontStyle: "500 12px",
-      editorFontSize: "13.5px",
+      baseFontStyle: "14px",
+      headerFontStyle: "600 13px",
+      editorFontSize: "14px",
       lineHeight: 1.4,
     };
   }, [isDark]);
@@ -2009,7 +2007,7 @@ export function CanvasTabelVerifikasi({
   // 1. Tampilan Skeleton saat data pertama kali dimuat (mencegah layout-shift/berkedip)
   if (rows.length === 0 && memuat) {
     return (
-      <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-(--shell-line) bg-(--shell-sheet)">
+      <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xs">
         {/* Header Skeleton */}
         <div className="flex h-9 w-full shrink-0 items-center border-b border-border bg-muted/30 px-3">
           <div className="flex items-center gap-3 w-full">
@@ -2043,8 +2041,8 @@ export function CanvasTabelVerifikasi({
   // 2. Tampilan Empty State saat data memang kosong setelah selesai memuat
   if (rows.length === 0 && !memuat) {
     return (
-      <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-[18px] border border-(--shell-line) bg-(--shell-sheet) p-8 text-center">
-        <div className="mb-3 flex size-12 items-center justify-center rounded-full border border-(--shell-line) bg-(--shell-tint) text-(--shell-ink-icon)">
+      <div className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-8 text-center shadow-xs">
+        <div className="mb-3 flex size-12 items-center justify-center rounded-full border border-border bg-muted/80 text-muted-foreground">
           {modeBelumDibaca ? (
             <HugeiconsIcon
               icon={Task01Icon}
@@ -2081,7 +2079,7 @@ export function CanvasTabelVerifikasi({
   return (
     <div
       ref={containerRef}
-      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-(--shell-line) bg-(--shell-sheet)"
+      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-xs"
     >
       <DataEditor
         width="100%"

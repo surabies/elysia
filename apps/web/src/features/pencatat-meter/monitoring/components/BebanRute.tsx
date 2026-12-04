@@ -116,23 +116,20 @@ export function BebanRute({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <section
-        data-slot="widget"
-        className="flex h-full w-full flex-col justify-between gap-2 overflow-hidden rounded-[22px] border border-(--shell-line) bg-(--shell-sheet) p-1 text-(--shell-ink)"
-      >
+      <div className="flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
         {/* ========================================================= */}
-        {/* HEADER KARTU (Double-Bezel Tinted Header ala REUI)        */}
+        {/* HEADER KARTU                                              */}
         {/* ========================================================= */}
-        <div className="rounded-[18px] bg-(--shell-tint) p-3.5">
+        <div className="border-b border-border p-4 bg-card">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Layers className="size-4 text-(--shell-ink-icon) shrink-0" />
-                <h2 className="text-sm font-medium tracking-tight text-(--shell-ink) truncate">
+                <Layers className="size-4 text-foreground/80 shrink-0" />
+                <h2 className="text-heading-16 font-semibold tracking-tight text-[var(--ds-gray-1000)] truncate">
                   Kapasitas &amp; Distribusi Rute
                 </h2>
               </div>
-              <p className="text-xs text-(--shell-ink-soft) mt-0.5 truncate">
+              <p className="text-copy-12 text-muted-foreground mt-0.5 truncate">
                 Sebaran beban kerja rute binaan terhadap kapasitas optimal lapangan (280 SL)
               </p>
             </div>
@@ -142,9 +139,9 @@ export function BebanRute({
                 <button
                   type="button"
                   onClick={() => setFilterMode('semua')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono font-medium transition-all cursor-pointer border ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition-all cursor-pointer border ${
                     filterMode === 'semua'
-                      ? 'bg-muted/60 text-foreground border-(--reui-card-border)'
+                      ? 'bg-muted/60 text-foreground border-border'
                       : 'bg-muted/80 text-foreground border-foreground/30 ring-1 ring-border'
                   }`}
                 >
@@ -243,12 +240,12 @@ export function BebanRute({
 
           {/* Quick Search Bar Ringkas */}
           <div className="relative mt-3 pt-1">
-            <Search className="absolute left-3 top-3.5 size-3.5 text-muted-foreground" />
+            <Search className="absolute left-2.5 top-3.5 size-3.5 text-muted-foreground" />
             <Input
               placeholder="Cari rute, seksi, atau petugas…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8 rounded-full pl-8.5 text-[12px] bg-muted/30 border-(--reui-card-border)"
+              className="h-8 pl-8 text-[12px] bg-muted/30 border-border"
             />
           </div>
         </div>
@@ -374,16 +371,16 @@ export function BebanRute({
         </div>
 
         {/* ========================================================= */}
-        {/* FOOTER KARTU (Tinted Footer ala REUI)                     */}
+        {/* FOOTER KARTU (Link Navigasi)                               */}
         {/* ========================================================= */}
         <Link
           href="/master/pemetaan-petugas"
-          className="flex min-h-8 items-center justify-between rounded-[18px] bg-(--shell-tint) px-3.5 py-2 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-pill) hover:text-(--shell-ink) transition-colors"
+          className="flex h-9 items-center justify-between border-t border-border bg-[var(--ds-background-100)] px-4 text-[11px] font-medium text-muted-foreground hover:bg-[var(--ds-background-200)] hover:text-foreground transition-colors"
         >
           <span>Buka Pengaturan Pemetaan Rute &amp; Beban Kerja Petugas</span>
           <ArrowRight className="size-3.5" />
         </Link>
-      </section>
+      </div>
 
       {/* ========================================================= */}
       {/* MODAL DIALOG DETAIL RUTE                                  */}

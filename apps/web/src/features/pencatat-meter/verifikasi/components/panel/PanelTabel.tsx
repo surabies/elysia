@@ -18,19 +18,13 @@ import {
   ViewOffIcon,
 } from "@/components/icons/ikon-lucide";
 import { HugeiconsIcon } from "@/components/icons/IconRenderer";
-import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "sonner";
-import { GlassBar, TabCard } from "@/components/layout/reui-shell";
-import { PILIHAN_UKURAN } from "../toolbar/ToolbarVerifikasi";
+import {
+  TEMA_TAB_AKTIF,
+  TEMA_TAB_TIDAK_AKTIF,
+} from "../../lib/tema-verifikasi";
 import {
   ambilList,
   kirimJson,
@@ -53,6 +47,7 @@ import { usePreferensiKolom } from "../../hooks/use-preferensi-kolom";
 import { AksiMassal, type Ring } from "../AksiMassal";
 import { usePeriodeKerja } from "@/hooks/use-periode-kerja";
 import { formatPeriode } from "@/features/public";
+import { KotakCari } from "@/components/shared/KotakCari";
 import { RingkasanSebaris } from "../RingkasanVerifikasi";
 import type { StatsVerifikasi } from "../../types";
 import type { PenugasanFilter } from "../../lib/penyaringan-relasi";
@@ -92,8 +87,6 @@ export function PanelTabel({
   bolehEdit,
   bolehEditTagihan,
   onDetailBerubah,
-  headerSlot,
-  kpiSlot,
 }: {
   periodes: number[];
   pencatats: { id: string; namaLapangan: string }[];
@@ -124,10 +117,6 @@ export function PanelTabel({
   bolehEditTagihan?: (row: BarisVerifikasi) => boolean;
   /** Menyegarkan panel detail & statistik tanpa me-reload seluruh tabel. */
   onDetailBerubah?: () => void;
-  /** Header kompak yang ditampilkan di dalam bilah kaca atas kartu tab. */
-  headerSlot?: React.ReactNode;
-  /** Baris kartu KPI seragam di atas panel utama (tidak ikut tergulung tabel). */
-  kpiSlot?: React.ReactNode;
 }) {
   const [tab, setTab] = React.useState<"laporan" | "belum">("laporan");
   const searchParams = useSearchParams();
@@ -506,127 +495,107 @@ export function PanelTabel({
     ) : undefined;
 
   return (
-    <TabCard
-      tabs={[
-        {
-          id: "laporan",
-          label: "Laporan masuk",
-          icon: (
-            <HugeiconsIcon
-              icon={Task01Icon}
-              strokeWidth={2}
-              className="size-3.5"
-              aria-hidden
-            />
-          ),
-        },
-        {
-          id: "belum",
-          label: "Belum dibaca",
-          icon: (
-            <HugeiconsIcon
-              icon={ViewOffIcon}
-              strokeWidth={2}
-              className="size-3.5"
-              aria-hidden
-            />
-          ),
-        },
-      ]}
-      activeTab={tab}
-      onTabChange={(nextTab) => {
-        setTab(nextTab);
-        setTerpilih(new Set());
-        onTabBerubah?.(nextTab);
-      }}
-      tabBarRight={
-        tab === "belum" ? (
-          <span className="hidden md:inline truncate text-[11.5px] text-muted-foreground">
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="flex shrink-0 items-center gap-2">
+        {/* 1. Kotak Cari Cepat */}
+        <KotakCari
+          nilai={cari}
+          onUbah={setCari}
+          placeholder="Cari no. langganan / nama..."
+          className="w-48 sm:w-60 h-8 text-xs shrink-0"
+        />
+
+        {/* 2 & 3. Tab Laporan Masuk & Belum Dibaca */}
+        {(
+          [
+            ["laporan", "Laporan masuk", Task01Icon],
+            ["belum", "Belum dibaca", ViewOffIcon],
+          ] as const
+        ).map(([id, label, Ikon]) => {
+          const aktif = tab === id;
+          return (
+            <Button
+              key={id}
+              size="default"
+              variant="ghost"
+              className={cn(
+                "transition-all",
+                aktif ? TEMA_TAB_AKTIF : TEMA_TAB_TIDAK_AKTIF,
+              )}
+              onClick={() => {
+                setTab(id);
+                setTerpilih(new Set());
+                onTabBerubah?.(id);
+              }}
+            >
+              <HugeiconsIcon
+                icon={Ikon}
+                strokeWidth={2}
+                className="size-3.5"
+                aria-hidden
+              />{" "}
+              {label}
+            </Button>
+          );
+        })}
+        {tab === "belum" && (
+          <span className="ml-2 text-label-12 text-muted-foreground">
             Sambungan di daftar catat yang belum ada setorannya — bahan menagih
             pekerjaan ke petugas.
           </span>
-        ) : undefined
-      }
-      bodyClassName="gap-2.5 p-2.5 sm:p-3.5"
-    >
-      {/* BARIS KARTU KPI DI ATAS PANEL UTAMA (Shrink-0, Tidak Tergulung Tabel) */}
-      {kpiSlot}
+        )}
 
-      {/* BINGKAI GANDA PANEL UTAMA (Double-Bezel p-1 ala robot-fleet.reui.io) */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden rounded-[22px] border border-(--shell-line) bg-(--shell-sheet) p-1">
-        {/* BILAH ATAS KOMPAK (Satu Baris Kapsul REUI 30px, Tanpa Header Judul) */}
-        <GlassBar
-          variant="top"
-          className="shrink-0 min-h-10 items-center justify-between gap-1.5 px-2 py-1"
-        >
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
-            {/* Kotak Cari Kapsul REUI Kompak */}
-            <div
-              role="search"
-              className="relative flex h-[30px] w-48 sm:w-56 shrink-0 items-center rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 text-xs text-(--shell-ink) transition-colors focus-within:border-(--shell-ink)/35 focus-within:bg-white dark:focus-within:bg-white/10"
-            >
-              <Search
-                className="mr-1.5 size-3.5 shrink-0 text-(--shell-ink-icon)"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                name="cari-grid"
-                autoComplete="off"
-                aria-label="Cari"
-                value={cari}
-                onChange={(e) => setCari(e.target.value)}
-                placeholder="Cari no. langganan / nama..."
-                className="h-full min-w-0 flex-1 bg-transparent text-xs text-(--shell-ink) placeholder:text-(--shell-ink-soft) outline-none [&::-webkit-search-cancel-button]:hidden"
-              />
-              {cari && (
-                <button
-                  type="button"
-                  aria-label="Bersihkan pencarian"
-                  onClick={() => setCari("")}
-                  className="ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-(--shell-pill) text-(--shell-ink-icon) transition-colors hover:bg-(--shell-pill-muted) hover:text-(--shell-ink)"
-                >
-                  <X className="size-2.5" />
-                </button>
-              )}
-            </div>
+        <div className="ml-auto flex items-center gap-3">
+          {/* Terlipat = angka ringkasan pindah ke sini, tidak hilang. */}
+          {!ringkasanTerbuka && <RingkasanSebaris stats={stats} />}
+          {/* Sisa pekerjaan selalu terlihat. */}
+          {tab === "laporan" && sisaKerja !== null && (
+            <span className="text-label-12 text-muted-foreground tabular-nums">
+              sisa{" "}
+              <strong className="text-foreground">
+                {sisaKerja.toLocaleString("id-ID")}
+              </strong>{" "}
+              belum V3
+            </span>
+          )}
+        </div>
+      </div>
 
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-4 w-px shrink-0 bg-(--shell-line)"
-            />
+      {(() => {
+        const toolbarContent = (
+          <ToolbarVerifikasi
+            filter={filter}
+            onGanti={setFilter}
+            periodes={periodePilihan}
+            pencatats={pencatats}
+            rutes={rutes}
+            penugasanRute={penugasanRute}
+            jumlahTampil={rows.length}
+            jumlahTotal={total}
+            memuat={memuat}
+            modeBelumDibaca={tab === "belum"}
+            anomali={anomali ?? 0}
+            ambang={ambangAnomali}
+            kontrolTampilan={{
+              ringkasanTerbuka,
+              onRingkasan,
+              preferensiKolom: {
+                preferensi: preferensiKolom.preferensiKolom,
+                onVisibilitas: preferensiKolom.ubahVisibilitasKolom,
+                onPindah: preferensiKolom.pindahKolom,
+                onReset: preferensiKolom.resetKolom,
+              },
+            }}
+          />
+        );
 
-            <div className="min-w-0 flex-1">
-              <ToolbarVerifikasi
-                filter={filter}
-                onGanti={setFilter}
-                periodes={periodePilihan}
-                pencatats={pencatats}
-                rutes={rutes}
-                penugasanRute={penugasanRute}
-                jumlahTampil={rows.length}
-                jumlahTotal={total}
-                memuat={memuat}
-                modeBelumDibaca={tab === "belum"}
-                anomali={anomali ?? 0}
-                ambang={ambangAnomali}
-                sembunyikanPaginasi
-                kontrolTampilan={{
-                  ringkasanTerbuka,
-                  onRingkasan,
-                  preferensiKolom: {
-                    preferensi: preferensiKolom.preferensiKolom,
-                    onVisibilitas: preferensiKolom.ubahVisibilitasKolom,
-                    onPindah: preferensiKolom.pindahKolom,
-                    onReset: preferensiKolom.resetKolom,
-                  },
-                }}
-              />
-            </div>
-          </div>
-        </GlassBar>
+        if (targetPortal) {
+          return createPortal(toolbarContent, targetPortal);
+        }
 
-      {/* PANEL UTAMA: Data Grid */}
+        return <div className="shrink-0">{toolbarContent}</div>;
+      })()}
+
       <div className="min-h-0 flex-1">
         <CanvasTabelVerifikasi
           rows={rows}
@@ -740,9 +709,8 @@ export function PanelTabel({
         />
       </div>
 
-      {/* BILAH BAWAH DINAMIS: Menggantikan Pagination dengan Aksi Massal Secara Mulus Saat Ceklis Aktif */}
-      <GlassBar variant="bottom" className="shrink-0 min-h-9 px-2 py-1">
-        {tab === "laporan" && (terpilih.size > 0 || sedangJalan) ? (
+      {tab === "laporan" && (terpilih.size > 0 || sedangJalan) && (
+        <div className="shrink-0">
           <AksiMassal
             jumlah={terpilih.size}
             bolehRing={bolehRing}
@@ -752,104 +720,8 @@ export function PanelTabel({
             sedangJalan={sedangJalan}
             kemajuan={kemajuan}
           />
-        ) : tab === "belum" && terpilih.size > 0 ? (
-          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-(--shell-ink) px-2.5 text-xs font-medium text-white tabular-nums dark:bg-white/15">
-                <span className="font-mono font-semibold">
-                  {terpilih.size.toLocaleString("id-ID")}
-                </span>
-                <span>baris dipilih</span>
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 rounded-full gap-1.5 px-2.5 text-xs font-medium border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 shadow-none transition-colors cursor-pointer"
-                onClick={ekspor}
-              >
-                <span>Ekspor terpilih</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 rounded-full gap-1 px-2.5 text-xs font-medium text-(--shell-ink-soft) hover:bg-(--shell-sheet) hover:text-(--shell-ink) transition-colors cursor-pointer"
-                onClick={() => setTerpilih(new Set())}
-              >
-                <X className="size-3.5" aria-hidden />
-                <span>Batal pilih</span>
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
-              <div
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 font-mono tabular-nums text-(--shell-ink-soft) select-none"
-                title={
-                  memuat
-                    ? "Sedang menyinkronkan data..."
-                    : `Data siap: ${rows.length.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} baris`
-                }
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full shrink-0 transition-colors duration-300",
-                    memuat ? "bg-amber-400 animate-pulse" : "bg-teal-400",
-                  )}
-                />
-                <span className="font-semibold text-(--shell-ink)">
-                  {rows.length.toLocaleString("id-ID")}
-                </span>
-                <span className="text-(--shell-dot)">/</span>
-                <span>{total.toLocaleString("id-ID")}</span>
-              </div>
-
-              {!ringkasanTerbuka && <RingkasanSebaris stats={stats} />}
-
-              {tab === "laporan" && sisaKerja !== null && (
-                <span className="inline-flex h-7 items-center gap-1 rounded-full border border-(--shell-line) bg-(--shell-sheet) px-2.5 text-[11.5px] text-(--shell-ink-soft) tabular-nums">
-                  <span>sisa</span>
-                  <strong className="font-mono font-semibold text-(--shell-ink)">
-                    {sisaKerja.toLocaleString("id-ID")}
-                  </strong>
-                  <span>belum V3</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <Select
-                value={String(filter.pageSize)}
-                onValueChange={(v) =>
-                  setFilter((f) => ({ ...f, pageSize: Number(v) }))
-                }
-              >
-                <SelectTrigger
-                  size="sm"
-                  aria-label="Baris per halaman"
-                  className="w-auto h-7! rounded-full px-2.5 text-xs font-medium shrink-0 cursor-pointer border-(--shell-line) bg-(--shell-sheet) text-(--shell-ink) hover:border-(--shell-dot) hover:bg-white dark:hover:bg-white/10 shadow-none transition-colors"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="end"
-                  className="z-50 rounded-2xl border-(--shell-line)"
-                >
-                  {PILIHAN_UKURAN.map((n) => (
-                    <SelectItem key={n} value={String(n)}>
-                      {n.toLocaleString("id-ID")} baris
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </>
-        )}
-      </GlassBar>
-      </div>
-    </TabCard>
+        </div>
+      )}
+    </div>
   );
 }
