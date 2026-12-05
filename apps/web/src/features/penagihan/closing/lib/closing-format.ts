@@ -58,6 +58,27 @@ export function computeDefaultDueDate(periode: string): string {
   return `${next.slice(0, 4)}-${next.slice(4, 6)}-20`;
 }
 
+/**
+ * Validasi ketat tanggal kalender format YYYY-MM-DD (tahun wajar 2000..2100 dan tanggal nyata)
+ * agar input parsial seperti "0002-12-20" atau tanggal tidak valid tidak lolos ke API.
+ */
+export function isValidIsoCalendarDate(value: string | null | undefined): boolean {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    !Number.isNaN(dt.getTime()) &&
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
 export function formatAngkaId(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—';
   return idNumberFormatter.format(value);
@@ -294,9 +315,7 @@ export function evaluateClosingWizardSteps({
     isLocked || (step1Done && butuhKoreksi === 0 && belumDisahkan === 0);
 
   // --- TAHAP 3: TINJAU DRD & KUNCI BUKU ---
-  const isDueDateValid = Boolean(
-    tanggalJatuhTempo && !Number.isNaN(new Date(tanggalJatuhTempo).getTime()),
-  );
+  const isDueDateValid = isValidIsoCalendarDate(tanggalJatuhTempo);
   const step3Blockers: string[] = [];
   if (!step2Done) {
     step3Blockers.push(
@@ -373,7 +392,7 @@ export function evaluateClosingWizardSteps({
     },
   ];
 
-  let recommendedStep: ClosingWizardStep = 1;
+  let recommendedStep: ClosingWizardStep;
   if (isLocked) {
     recommendedStep = 4;
   } else if (step2Done) {

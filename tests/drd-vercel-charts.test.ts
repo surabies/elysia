@@ -42,3 +42,22 @@ describe('Vercel Chart Styling & DRD Summary Integration', () => {
     expect(truncateChartLabel('Coblong', 8)).toBe('Coblong');
   });
 });
+
+describe('DRD Console Enterprise', () => {
+  it('menyediakan audit closing, blok progresif, komparasi, dan metrik unit', async () => {
+    const d = await drdService.getPageData({ tab: 'ringkasan' });
+    expect(['DRD_RESMI', 'SIMULASI_PRA_CLOSING']).toContain(d.auditClosing.sumberData);
+    expect(d.ringkasan!.dataBlokProgresif.length).toBe(4);
+    expect(typeof d.komparasiLalu.deltaRpPersen).toBe('number');
+    expect(typeof d.unitMetrik.arpuPerSl).toBe('number');
+    expect(Array.isArray(d.daftarPeriodeMeta)).toBe(true);
+  });
+
+  it('tab rute dan ekspor penuh tab mengembalikan baris tanpa paginasi', async () => {
+    const rute = await drdService.getPageData({ tab: 'rute' });
+    expect(rute.tab).toBe('rute');
+    expect(Array.isArray(rute.baris)).toBe(true);
+    const exp = await drdService.getExportData({ thbl: rute.periodeAktif, mode: 'tab', tab: 'tagihan' } as never);
+    expect(exp.mode).toBe('tab');
+  });
+});

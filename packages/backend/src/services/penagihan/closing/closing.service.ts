@@ -5,7 +5,7 @@
  * Mengimplementasikan 12 Tahapan Alur Bisnis Tutup Bulan Sesuai Standar PDAM Tirtawening
  */
 
-import { eq, and, sql, inArray, isNull, desc, asc } from 'drizzle-orm';
+import { eq, and, sql, inArray, notInArray, isNull, desc, asc } from 'drizzle-orm';
 import {
   db,
   periodePenagihan,
@@ -37,6 +37,9 @@ import {
 } from "@cater/backend/domain/cater/guard-bacaan.engine";
 import { hitungKubikasiGantiMeter } from "@cater/backend/domain/gwm/gwm.engine";
 import { normalizePelNolg } from "./normalize-pel-nolg";
+import { ClosingError } from './closing-errors';
+import { acquirePeriodeLockInTx, withPeriodeLock } from './closing-lock';
+import { assertPeriodeValid } from './closing-validation';
 import {
   getAffectedMasterDpmAccounts,
   reconcileMasterDpm,
@@ -45,8 +48,6 @@ import {
 
 const UKURAN_BATCH = 500;
 const MAKS_CONTOH_HAMBATAN = 20;
-const closingInFlightLocks = new Set<string>();
-const masterPelInFlightLocks = new Set<string>();
 
 function statusLayakClosing(periode: string) {
   // The period DPM remains authoritative if current Master status has since changed to DICABUT.
@@ -729,7 +730,7 @@ export class ClosingService {
       const [drdAgg] = await db
         .select({
           totalSl: sql<number>`count(*)::int`,
-          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
+          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
           totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
@@ -804,280 +805,307 @@ export class ClosingService {
    * Eksekusi Penutupan Periode & Penerbitan Batch Rekening DRD
    */
   async eksekusiClosing(input: EksekusiClosingInput): Promise<HasilEksekusiClosing> {
-    const { periode: periodeStr, tanggalJatuhTempo, userId } = input;
-    const lockKey = `closing:${periodeStr}`;
+    assertPeriodeValid(input.periode);
+    return withPeriodeLock(
+      input.periode,
+      `Proses tutup buku untuk periode ${input.periode} sedang berlangsung. Mohon tunggu hingga selesai; data Anda tetap aman.`,
+      () => this.jalankanEksekusiClosing(input),
+    );
+  }
 
-    if (closingInFlightLocks.has(lockKey)) {
+  private async jalankanEksekusiClosing(input: EksekusiClosingInput): Promise<HasilEksekusiClosing> {
+    const { periode: periodeStr, tanggalJatuhTempo, userId } = input;
+
+    const [existingPeriode] = await db
+      .select()
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeStr));
+
+    if (existingPeriode?.status === 'TERKUNCI') {
       throw new Error(
-        `Proses tutup buku untuk periode ${periodeStr} sedang berlangsung. Mohon tunggu hingga selesai; data Anda tetap aman.`
+        `Periode ${periodeStr} sudah ditutup dan terkunci sebelumnya. Tidak ada perubahan data yang dilakukan.`
       );
     }
 
-    closingInFlightLocks.add(lockKey);
+    const masterDpmReconciliation =
+      await this.getMasterDpmReconciliation(periodeStr);
+    if (!masterDpmReconciliation.matches) {
+      throw new Error(this.formatMasterDpmMismatch(masterDpmReconciliation));
+    }
 
-    try {
-      const [existingPeriode] = await db
-        .select()
+    // Guard 1: Pastikan tidak ada mutasi ganti meter yang masih PENDING
+    const periodeNum = Number(periodeStr);
+    const [pendingMutasi] = await db
+      .select({
+        count: sql<number>`count(*)::int`,
+      })
+      .from(waterMeterMutasi)
+      .where(
+        and(
+          eq(waterMeterMutasi.periode, periodeNum),
+          eq(waterMeterMutasi.statusVerifikasi, 'PENDING')
+        )
+      );
+
+    if ((pendingMutasi?.count ?? 0) > 0) {
+      throw new Error(
+        `Tutup buku ditolak karena masih ada ${pendingMutasi.count} pergantian meter air yang belum disetujui. Data tagihan belum diubah. Silakan kembali ke Langkah 1 untuk menyetujui pergantian meter.`
+      );
+    }
+
+    // Guard 2: Pastikan seluruh pembacaan meter pelanggan aktif periode ini sudah disahkan (APPROVED_FINAL / LOCKED_BILLING / CORRECTED_POST_CLOSE) dan lolos Guard SSOT (bebas MB belum lengkap, rollover tidak wajar, maupun kubikasi negatif)
+    const guardRowsClosing = await db
+      .select({
+        nolg: caterBacaMeter.nolg,
+        stml: caterBacaMeter.stml,
+        stma: caterBacaMeter.stma,
+        stmlRevisi: caterBacaMeter.stmlRevisi,
+        stmaRevisi: caterBacaMeter.stmaRevisi,
+        pakaiM3: caterBacaMeter.pakaiM3,
+        pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
+        pakaiTagih: caterBacaMeter.pakaiTagih,
+        tmss: caterBacaMeter.tmss,
+        ketCatat: caterBacaMeter.ketCatat,
+        ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
+        standAngkatRevisi: caterBacaMeter.standAngkatRevisi,
+        standMeterBaruRevisi: caterBacaMeter.standMeterBaruRevisi,
+        mbTanpaStandAngkat: caterBacaMeter.mbTanpaStandAngkat,
+        digitRollover: caterBacaMeter.digitRollover,
+        standAngkatMutasi: waterMeterMutasi.standAngkat,
+        ukuranMeter: sql<string>`coalesce(${waterMeter.ukuran}, ${pelanggan.ukuranMeter})`,
+        jumlahDigitAset: waterMeter.jumlahDigit,
+        statusVerifikasi: caterBacaMeter.statusVerifikasi,
+      })
+      .from(caterBacaMeter)
+      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+      .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
+      .leftJoin(
+        waterMeterMutasi,
+        sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
+      )
+      .where(
+        eq(caterBacaMeter.thbl, periodeStr)
+      );
+
+    if (guardRowsClosing.length === 0) {
+      throw new Error(
+        `Tutup buku ditolak karena belum ada data bacaan meter pada periode ${periodeStr}. Tidak ada data yang diubah.`
+      );
+    }
+
+    let butuhKoreksiClosing = 0;
+    let belumDisahkanClosing = 0;
+    for (const r of guardRowsClosing) {
+      const perluKoreksi = perluKoreksiBacaanMeter({
+        ...r,
+        ukuranMeter: r.ukuranMeter,
+      });
+      if (perluKoreksi) {
+        butuhKoreksiClosing++;
+      } else if (!FINAL_VERIFIKASI_STATUSES.has(r.statusVerifikasi)) {
+        belumDisahkanClosing++;
+      }
+    }
+
+    if (butuhKoreksiClosing > 0) {
+      throw new Error(
+        `Tutup buku ditolak karena masih terdapat ${butuhKoreksiClosing.toLocaleString('id-ID')} hasil baca meter berstatus Anomali / Meter Baru Belum Lengkap / Kubikasi Negatif. Selesaikan terlebih dahulu di menu Verifikasi Baca Petugas.`
+      );
+    }
+
+    if (belumDisahkanClosing > 0) {
+      throw new Error(
+        `Tutup buku ditolak karena masih ada ${belumDisahkanClosing.toLocaleString('id-ID')} hasil baca meter yang belum disahkan. Data tagihan tetap aman. Silakan kembali ke Langkah 2 dan klik "Sahkan Seluruh Bacaan Meter".`
+      );
+    }
+
+    // Guard 3: Pastikan tidak ada pelanggan aktif di DPM (daftar_catat) yang masih BELUM_DICATAT
+    const belumDicatatRows = await db
+      .select({
+        nolg: daftarCatat.nolg,
+        nama: pelanggan.nama,
+        ruteKode: daftarCatat.ruteKode,
+      })
+      .from(daftarCatat)
+      .leftJoin(pelanggan, eq(daftarCatat.nolg, pelanggan.nolg))
+      .where(
+        and(
+          eq(daftarCatat.periode, periodeStr),
+          eq(daftarCatat.status, 'BELUM_DICATAT')
+        )
+      );
+
+    if (belumDicatatRows.length > 0) {
+      const daftarContoh = belumDicatatRows
+        .slice(0, MAKS_CONTOH_HAMBATAN)
+        .map((r) => `${r.nolg} (${r.nama ?? '-'}, Rute ${r.ruteKode ?? '-'})`)
+        .join(', ');
+      throw new Error(
+        `Tutup buku ditolak karena masih ada ${belumDicatatRows.length.toLocaleString('id-ID')} pelanggan aktif pada DPM periode ${periodeStr} yang berstatus BELUM_DICATAT. Daftar pelanggan: [${daftarContoh}]${belumDicatatRows.length > MAKS_CONTOH_HAMBATAN ? ` ...dan ${belumDicatatRows.length - MAKS_CONTOH_HAMBATAN} lainnya` : ''}.`
+      );
+    }
+
+    const konteksTarif = await this.muatKonteksTarif(periodeStr);
+
+    // DPM adalah roster periode; status DICABUT saat ini tidak menghapus tagihan periode yang masih memiliki target dan bacaan.
+    const caterList = await db
+      .select({
+        id: caterBacaMeter.id,
+        nolg: caterBacaMeter.nolg,
+        pakaiM3: caterBacaMeter.pakaiM3,
+        pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
+        pakaiTagih: caterBacaMeter.pakaiTagih,
+        tarifKode: pelanggan.tarifKode,
+        ukuranMeterPelanggan: pelanggan.ukuranMeter,
+        ukuranMeterAset: waterMeter.ukuran,
+      })
+      .from(caterBacaMeter)
+      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+      .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
+      .where(
+        and(
+          eq(caterBacaMeter.thbl, periodeStr),
+          statusLayakClosing(periodeStr),
+        )
+      );
+
+    const existingDrd = await db
+      .select({ nolg: rekeningDrd.nolg })
+      .from(rekeningDrd)
+      .where(eq(rekeningDrd.thbl, periodeStr));
+    const setSudahDitagih = new Set(existingDrd.map((d) => d.nolg));
+
+    const siapDitagih = caterList.filter((c) => !setSudahDitagih.has(c.nolg));
+
+    let diterbitkan = 0;
+    let akumulasiTotalM3 = 0;
+    let akumulasiTotalTagihan = 0;
+    const waktuTutup = new Date();
+    const resolvedUser = await this.resolveValidUser(userId);
+
+    await db.transaction(async (tx) => {
+      // Re-check status di dalam transaksi untuk menjamin atomisitas & mencegah race condition
+      const [lockedCheck] = await tx
+        .select({ status: periodePenagihan.status })
         .from(periodePenagihan)
         .where(eq(periodePenagihan.periode, periodeStr));
 
-      if (existingPeriode?.status === 'TERKUNCI') {
+      if (lockedCheck?.status === 'TERKUNCI') {
         throw new Error(
-          `Periode ${periodeStr} sudah ditutup dan terkunci sebelumnya. Tidak ada perubahan data yang dilakukan.`
+          `Periode ${periodeStr} sudah ditutup oleh proses lain. Transaksi dibatalkan agar data tidak ganda.`
         );
       }
 
-      const masterDpmReconciliation =
-        await this.getMasterDpmReconciliation(periodeStr);
-      if (!masterDpmReconciliation.matches) {
-        throw new Error(this.formatMasterDpmMismatch(masterDpmReconciliation));
-      }
-
-      // Guard 1: Pastikan tidak ada mutasi ganti meter yang masih PENDING
-      const periodeNum = Number(periodeStr);
-      const [pendingMutasi] = await db
-        .select({
-          count: sql<number>`count(*)::int`,
-        })
-        .from(waterMeterMutasi)
-        .where(
-          and(
-            eq(waterMeterMutasi.periode, periodeNum),
-            eq(waterMeterMutasi.statusVerifikasi, 'PENDING')
-          )
-        );
-
-      if ((pendingMutasi?.count ?? 0) > 0) {
-        throw new Error(
-          `Tutup buku ditolak karena masih ada ${pendingMutasi.count} pergantian meter air yang belum disetujui. Data tagihan belum diubah. Silakan kembali ke Langkah 1 untuk menyetujui pergantian meter.`
-        );
-      }
-
-      // Guard 2: Pastikan seluruh pembacaan meter pelanggan aktif periode ini sudah disahkan (APPROVED_FINAL / LOCKED_BILLING / CORRECTED_POST_CLOSE) dan lolos Guard SSOT (bebas MB belum lengkap, rollover tidak wajar, maupun kubikasi negatif)
-      const guardRowsClosing = await db
-        .select({
-          nolg: caterBacaMeter.nolg,
-          stml: caterBacaMeter.stml,
-          stma: caterBacaMeter.stma,
-          stmlRevisi: caterBacaMeter.stmlRevisi,
-          stmaRevisi: caterBacaMeter.stmaRevisi,
-          pakaiM3: caterBacaMeter.pakaiM3,
-          pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
-          pakaiTagih: caterBacaMeter.pakaiTagih,
-          tmss: caterBacaMeter.tmss,
-          ketCatat: caterBacaMeter.ketCatat,
-          ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
-          standAngkatRevisi: caterBacaMeter.standAngkatRevisi,
-          standMeterBaruRevisi: caterBacaMeter.standMeterBaruRevisi,
-          mbTanpaStandAngkat: caterBacaMeter.mbTanpaStandAngkat,
-          digitRollover: caterBacaMeter.digitRollover,
-          standAngkatMutasi: waterMeterMutasi.standAngkat,
-          ukuranMeter: sql<string>`coalesce(${waterMeter.ukuran}, ${pelanggan.ukuranMeter})`,
-          jumlahDigitAset: waterMeter.jumlahDigit,
-          statusVerifikasi: caterBacaMeter.statusVerifikasi,
-        })
+      // Re-validasi di bawah kunci periode: bacaan tidak boleh berubah status setelah guard di atas.
+      const [belumFinal] = await tx
+        .select({ jumlah: sql<number>`count(*)::int` })
         .from(caterBacaMeter)
-        .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
-        .leftJoin(
-          waterMeterMutasi,
-          sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
-        )
-        .where(
-          eq(caterBacaMeter.thbl, periodeStr)
-        );
-
-      if (guardRowsClosing.length === 0) {
-        throw new Error(
-          `Tutup buku ditolak karena belum ada data bacaan meter pada periode ${periodeStr}. Tidak ada data yang diubah.`
-        );
-      }
-
-      let butuhKoreksiClosing = 0;
-      let belumDisahkanClosing = 0;
-      for (const r of guardRowsClosing) {
-        const perluKoreksi = perluKoreksiBacaanMeter({
-          ...r,
-          ukuranMeter: r.ukuranMeter,
-        });
-        if (perluKoreksi) {
-          butuhKoreksiClosing++;
-        } else if (!FINAL_VERIFIKASI_STATUSES.has(r.statusVerifikasi)) {
-          belumDisahkanClosing++;
-        }
-      }
-
-      if (butuhKoreksiClosing > 0) {
-        throw new Error(
-          `Tutup buku ditolak karena masih terdapat ${butuhKoreksiClosing.toLocaleString('id-ID')} hasil baca meter berstatus Anomali / Meter Baru Belum Lengkap / Kubikasi Negatif. Selesaikan terlebih dahulu di menu Verifikasi Baca Petugas.`
-        );
-      }
-
-      if (belumDisahkanClosing > 0) {
-        throw new Error(
-          `Tutup buku ditolak karena masih ada ${belumDisahkanClosing.toLocaleString('id-ID')} hasil baca meter yang belum disahkan. Data tagihan tetap aman. Silakan kembali ke Langkah 2 dan klik "Sahkan Seluruh Bacaan Meter".`
-        );
-      }
-
-      // Guard 3: Pastikan tidak ada pelanggan aktif di DPM (daftar_catat) yang masih BELUM_DICATAT
-      const belumDicatatRows = await db
-        .select({
-          nolg: daftarCatat.nolg,
-          nama: pelanggan.nama,
-          ruteKode: daftarCatat.ruteKode,
-        })
-        .from(daftarCatat)
-        .leftJoin(pelanggan, eq(daftarCatat.nolg, pelanggan.nolg))
-        .where(
-          and(
-            eq(daftarCatat.periode, periodeStr),
-            eq(daftarCatat.status, 'BELUM_DICATAT')
-          )
-        );
-
-      if (belumDicatatRows.length > 0) {
-        const daftarContoh = belumDicatatRows
-          .slice(0, MAKS_CONTOH_HAMBATAN)
-          .map((r) => `${r.nolg} (${r.nama ?? '-'}, Rute ${r.ruteKode ?? '-'})`)
-          .join(', ');
-        throw new Error(
-          `Tutup buku ditolak karena masih ada ${belumDicatatRows.length.toLocaleString('id-ID')} pelanggan aktif pada DPM periode ${periodeStr} yang berstatus BELUM_DICATAT. Daftar pelanggan: [${daftarContoh}]${belumDicatatRows.length > MAKS_CONTOH_HAMBATAN ? ` ...dan ${belumDicatatRows.length - MAKS_CONTOH_HAMBATAN} lainnya` : ''}.`
-        );
-      }
-
-      const konteksTarif = await this.muatKonteksTarif(periodeStr);
-
-      // DPM adalah roster periode; status DICABUT saat ini tidak menghapus tagihan periode yang masih memiliki target dan bacaan.
-      const caterList = await db
-        .select({
-          id: caterBacaMeter.id,
-          nolg: caterBacaMeter.nolg,
-          pakaiM3: caterBacaMeter.pakaiM3,
-          pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
-          pakaiTagih: caterBacaMeter.pakaiTagih,
-          tarifKode: pelanggan.tarifKode,
-          ukuranMeterPelanggan: pelanggan.ukuranMeter,
-          ukuranMeterAset: waterMeter.ukuran,
-        })
-        .from(caterBacaMeter)
-        .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            statusLayakClosing(periodeStr),
-          )
+            notInArray(caterBacaMeter.statusVerifikasi, [...FINAL_VERIFIKASI_STATUSES]),
+          ),
         );
+      if ((belumFinal?.jumlah ?? 0) > 0) {
+        throw new ClosingError(
+          'CONFLICT',
+          `Tutup buku dibatalkan karena ${belumFinal!.jumlah.toLocaleString('id-ID')} bacaan meter berubah status saat proses berjalan. Muat ulang pratinjau lalu ulangi; tidak ada data yang diubah.`,
+        );
+      }
 
-      const existingDrd = await db
-        .select({ nolg: rekeningDrd.nolg })
+      // 1. Batch insert tagihan rekening DRD jika ada yang belum terbit (snapshot biaya tetap)
+      if (siapDitagih.length > 0) {
+        for (let mulai = 0; mulai < siapDitagih.length; mulai += UKURAN_BATCH) {
+          const batch = siapDitagih.slice(mulai, mulai + UKURAN_BATCH);
+          const drdRows = batch.map((item) => {
+            const volumeM3 = Number(item.pakaiTagih ?? item.pakaiM3Revisi ?? item.pakaiM3);
+            const ukuranEfektif = item.ukuranMeterAset ?? item.ukuranMeterPelanggan;
+            const rincian = this.hitungKomponenTagihanPelanggan(
+              item.nolg,
+              item.tarifKode,
+              ukuranEfektif,
+              volumeM3,
+              konteksTarif
+            );
+
+            akumulasiTotalM3 += volumeM3;
+            akumulasiTotalTagihan += rincian.totalTagihan;
+
+            return {
+              id: `drd-${periodeStr}-${item.nolg}`,
+              thbl: periodeStr,
+              nolg: item.nolg,
+              pakaiM3: String(volumeM3),
+              blokM3: tentukanBlok(volumeM3),
+              rincianBlok: rincian.rincianBlok,
+              jmlHargaAir: String(rincian.jmlHargaAir),
+              beaBeban: String(rincian.beaBeban),
+              beaAdmin: String(rincian.beaAdmin),
+              airKotor: String(rincian.airKotor),
+              lainLain: String(rincian.lainLain),
+              totalTagihan: String(rincian.totalTagihan),
+              statusLunas: false,
+            };
+          });
+
+          await tx
+            .insert(rekeningDrd)
+            .values(drdRows)
+            .onConflictDoUpdate({
+              target: [rekeningDrd.thbl, rekeningDrd.nolg],
+              set: {
+                pakaiM3: sql`EXCLUDED.pakai_m3`,
+                blokM3: sql`EXCLUDED.blok_m3`,
+                rincianBlok: sql`EXCLUDED.rincian_blok`,
+                jmlHargaAir: sql`EXCLUDED.jml_harga_air`,
+                beaBeban: sql`EXCLUDED.bea_beban`,
+                beaAdmin: sql`EXCLUDED.bea_admin`,
+                airKotor: sql`EXCLUDED.air_kotor`,
+                lainLain: sql`EXCLUDED.lain_lain`,
+                totalTagihan: sql`EXCLUDED.total_tagihan`,
+                updatedAt: waktuTutup,
+              },
+            });
+          diterbitkan += batch.length;
+        }
+      }
+
+      // 2. Kunci seluruh pembacaan meter periode ini menjadi LOCKED_BILLING
+      await tx
+        .update(caterBacaMeter)
+        .set({ statusVerifikasi: 'LOCKED_BILLING', updatedAt: waktuTutup })
+        .where(eq(caterBacaMeter.thbl, periodeStr));
+
+      // 3. Ambil total resmi DRD dari database
+      const [drdAgg] = await tx
+        .select({
+          totalSl: sql<number>`count(*)::int`,
+          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
+          totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
+        })
         .from(rekeningDrd)
         .where(eq(rekeningDrd.thbl, periodeStr));
-      const setSudahDitagih = new Set(existingDrd.map((d) => d.nolg));
 
-      const siapDitagih = caterList.filter((c) => !setSudahDitagih.has(c.nolg));
+      const finalTotalSl = drdAgg?.totalSl ?? (diterbitkan + setSudahDitagih.size);
+      const finalTotalM3 = drdAgg?.totalM3 ?? akumulasiTotalM3;
+      const finalTotalTagihan = drdAgg?.totalTagihan ? Number(drdAgg.totalTagihan) : akumulasiTotalTagihan;
 
-      let diterbitkan = 0;
-      let akumulasiTotalM3 = 0;
-      let akumulasiTotalTagihan = 0;
-      const waktuTutup = new Date();
-      const resolvedUser = await this.resolveValidUser(userId);
-
-      await db.transaction(async (tx) => {
-        // Re-check status di dalam transaksi untuk menjamin atomisitas & mencegah race condition
-        const [lockedCheck] = await tx
-          .select({ status: periodePenagihan.status })
-          .from(periodePenagihan)
-          .where(eq(periodePenagihan.periode, periodeStr));
-
-        if (lockedCheck?.status === 'TERKUNCI') {
-          throw new Error(
-            `Periode ${periodeStr} sudah ditutup oleh proses lain. Transaksi dibatalkan agar data tidak ganda.`
-          );
-        }
-
-        // 1. Batch insert tagihan rekening DRD jika ada yang belum terbit (snapshot biaya tetap)
-        if (siapDitagih.length > 0) {
-          for (let mulai = 0; mulai < siapDitagih.length; mulai += UKURAN_BATCH) {
-            const batch = siapDitagih.slice(mulai, mulai + UKURAN_BATCH);
-            const drdRows = batch.map((item) => {
-              const volumeM3 = Number(item.pakaiTagih ?? item.pakaiM3Revisi ?? item.pakaiM3);
-              const ukuranEfektif = item.ukuranMeterAset ?? item.ukuranMeterPelanggan;
-              const rincian = this.hitungKomponenTagihanPelanggan(
-                item.nolg,
-                item.tarifKode,
-                ukuranEfektif,
-                volumeM3,
-                konteksTarif
-              );
-
-              akumulasiTotalM3 += volumeM3;
-              akumulasiTotalTagihan += rincian.totalTagihan;
-
-              return {
-                id: `drd-${periodeStr}-${item.nolg}`,
-                thbl: periodeStr,
-                nolg: item.nolg,
-                pakaiM3: String(volumeM3),
-                blokM3: tentukanBlok(volumeM3),
-                rincianBlok: rincian.rincianBlok,
-                jmlHargaAir: String(rincian.jmlHargaAir),
-                beaBeban: String(rincian.beaBeban),
-                beaAdmin: String(rincian.beaAdmin),
-                airKotor: String(rincian.airKotor),
-                lainLain: String(rincian.lainLain),
-                totalTagihan: String(rincian.totalTagihan),
-                statusLunas: false,
-              };
-            });
-
-            await tx
-              .insert(rekeningDrd)
-              .values(drdRows)
-              .onConflictDoUpdate({
-                target: [rekeningDrd.thbl, rekeningDrd.nolg],
-                set: {
-                  pakaiM3: sql`EXCLUDED.pakai_m3`,
-                  blokM3: sql`EXCLUDED.blok_m3`,
-                  rincianBlok: sql`EXCLUDED.rincian_blok`,
-                  jmlHargaAir: sql`EXCLUDED.jml_harga_air`,
-                  beaBeban: sql`EXCLUDED.bea_beban`,
-                  beaAdmin: sql`EXCLUDED.bea_admin`,
-                  airKotor: sql`EXCLUDED.air_kotor`,
-                  lainLain: sql`EXCLUDED.lain_lain`,
-                  totalTagihan: sql`EXCLUDED.total_tagihan`,
-                  updatedAt: waktuTutup,
-                },
-              });
-            diterbitkan += batch.length;
-          }
-        }
-
-        // 2. Kunci seluruh pembacaan meter periode ini menjadi LOCKED_BILLING
-        await tx
-          .update(caterBacaMeter)
-          .set({ statusVerifikasi: 'LOCKED_BILLING', updatedAt: waktuTutup })
-          .where(eq(caterBacaMeter.thbl, periodeStr));
-
-        // 3. Ambil total resmi DRD dari database
-        const [drdAgg] = await tx
-          .select({
-            totalSl: sql<number>`count(*)::int`,
-            totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
-            totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
-          })
-          .from(rekeningDrd)
-          .where(eq(rekeningDrd.thbl, periodeStr));
-
-        const finalTotalSl = drdAgg?.totalSl ?? (diterbitkan + setSudahDitagih.size);
-        const finalTotalM3 = drdAgg?.totalM3 ?? akumulasiTotalM3;
-        const finalTotalTagihan = drdAgg?.totalTagihan ? Number(drdAgg.totalTagihan) : akumulasiTotalTagihan;
-
-        // 4. Kunci Periode Penagihan & Simpan Snapshot Audit (gunakan valid user.id agar FK aman)
-        await tx
-          .insert(periodePenagihan)
-          .values({
-            periode: periodeStr,
+      // 4. Kunci Periode Penagihan & Simpan Snapshot Audit (gunakan valid user.id agar FK aman)
+      await tx
+        .insert(periodePenagihan)
+        .values({
+          periode: periodeStr,
+          status: 'TERKUNCI',
+          tanggalJatuhTempo,
+          ditutupAt: waktuTutup,
+          ditutupById: resolvedUser.id,
+          jumlahSl: finalTotalSl,
+          totalM3: String(finalTotalM3),
+          totalTagihan: String(finalTotalTagihan),
+        })
+        .onConflictDoUpdate({
+          target: periodePenagihan.periode,
+          set: {
             status: 'TERKUNCI',
             tanggalJatuhTempo,
             ditutupAt: waktuTutup,
@@ -1085,48 +1113,34 @@ export class ClosingService {
             jumlahSl: finalTotalSl,
             totalM3: String(finalTotalM3),
             totalTagihan: String(finalTotalTagihan),
-          })
-          .onConflictDoUpdate({
-            target: periodePenagihan.periode,
-            set: {
-              status: 'TERKUNCI',
-              tanggalJatuhTempo,
-              ditutupAt: waktuTutup,
-              ditutupById: resolvedUser.id,
-              jumlahSl: finalTotalSl,
-              totalM3: String(finalTotalM3),
-              totalTagihan: String(finalTotalTagihan),
-              updatedAt: waktuTutup,
-            },
-          });
-      });
+            updatedAt: waktuTutup,
+          },
+        });
+    });
 
-      const [finalDrdAgg] = await db
-        .select({
-          totalSl: sql<number>`count(*)::int`,
-          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
-          totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
-        })
-        .from(rekeningDrd)
-        .where(eq(rekeningDrd.thbl, periodeStr));
+    const [finalDrdAgg] = await db
+      .select({
+        totalSl: sql<number>`count(*)::int`,
+        totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
+        totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
+      })
+      .from(rekeningDrd)
+      .where(eq(rekeningDrd.thbl, periodeStr));
 
-      return {
-        periode: periodeStr,
-        tagihanDiterbitkan: diterbitkan,
-        tagihanSudahAda: setSudahDitagih.size,
-        jumlahSl: finalDrdAgg?.totalSl ?? (diterbitkan + setSudahDitagih.size),
-        totalM3: finalDrdAgg?.totalM3 ?? akumulasiTotalM3,
-        totalTagihan: Number(finalDrdAgg?.totalTagihan ?? akumulasiTotalTagihan),
-        audit: {
-          ditutupAt: waktuTutup.toISOString(),
-          ditutupById: resolvedUser.id,
-          ditutupOlehNama: resolvedUser.name,
-          tanggalJatuhTempo: tanggalJatuhTempo.toISOString(),
-        },
-      };
-    } finally {
-      closingInFlightLocks.delete(lockKey);
-    }
+    return {
+      periode: periodeStr,
+      tagihanDiterbitkan: diterbitkan,
+      tagihanSudahAda: setSudahDitagih.size,
+      jumlahSl: finalDrdAgg?.totalSl ?? (diterbitkan + setSudahDitagih.size),
+      totalM3: finalDrdAgg?.totalM3 ?? akumulasiTotalM3,
+      totalTagihan: Number(finalDrdAgg?.totalTagihan ?? akumulasiTotalTagihan),
+      audit: {
+        ditutupAt: waktuTutup.toISOString(),
+        ditutupById: resolvedUser.id,
+        ditutupOlehNama: resolvedUser.name,
+        tanggalJatuhTempo: tanggalJatuhTempo.toISOString(),
+      },
+    };
   }
 
   /**
@@ -1135,124 +1149,129 @@ export class ClosingService {
    * menjadi APPROVED_FINAL, serta menolak meloloskan data ANOMALY / NEED_RESURVEY / kubikasi negatif.
    */
   async postingDatameterMassal(periodeStr: string, _userId?: string | null): Promise<{ diposting: number; message: string }> {
-    const lockKey = `posting:${periodeStr}`;
-    if (closingInFlightLocks.has(lockKey)) {
+    assertPeriodeValid(periodeStr);
+    return withPeriodeLock(
+      periodeStr,
+      `Proses pengesahan bacaan meter periode ${periodeStr} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`,
+      () => this.jalankanPostingDatameter(periodeStr),
+    );
+  }
+
+  private async jalankanPostingDatameter(periodeStr: string): Promise<{ diposting: number; message: string }> {
+    const [periodeRow] = await db
+      .select({ status: periodePenagihan.status })
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeStr));
+
+    if (periodeRow?.status === 'TERKUNCI') {
       throw new Error(
-        `Proses pengesahan bacaan meter periode ${periodeStr} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`
+        `Periode ${periodeStr} sudah terkunci. Pengesahan bacaan meter tidak dapat dijalankan ulang pada periode yang telah ditutup.`
       );
     }
 
-    closingInFlightLocks.add(lockKey);
-    try {
-      const [periodeRow] = await db
-        .select({ status: periodePenagihan.status })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, periodeStr));
+    const allRowsPosting = await db
+      .select({
+        nolg: caterBacaMeter.nolg,
+        stml: caterBacaMeter.stml,
+        stma: caterBacaMeter.stma,
+        stmlRevisi: caterBacaMeter.stmlRevisi,
+        stmaRevisi: caterBacaMeter.stmaRevisi,
+        pakaiM3: caterBacaMeter.pakaiM3,
+        pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
+        pakaiTagih: caterBacaMeter.pakaiTagih,
+        tmss: caterBacaMeter.tmss,
+        ketCatat: caterBacaMeter.ketCatat,
+        ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
+        standAngkatRevisi: caterBacaMeter.standAngkatRevisi,
+        standMeterBaruRevisi: caterBacaMeter.standMeterBaruRevisi,
+        mbTanpaStandAngkat: caterBacaMeter.mbTanpaStandAngkat,
+        digitRollover: caterBacaMeter.digitRollover,
+        standAngkatMutasi: waterMeterMutasi.standAngkat,
+        // Ukuran efektif harus identik dengan guard closing (aset meter lebih utama dari master pelanggan).
+        ukuranMeter: sql<string>`coalesce(${waterMeter.ukuran}, ${pelanggan.ukuranMeter})`,
+        jumlahDigitAset: waterMeter.jumlahDigit,
+        statusVerifikasi: caterBacaMeter.statusVerifikasi,
+      })
+      .from(caterBacaMeter)
+      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+      .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
+      .leftJoin(
+        waterMeterMutasi,
+        sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
+      )
+      .where(
+        eq(caterBacaMeter.thbl, periodeStr)
+      );
 
-      if (periodeRow?.status === 'TERKUNCI') {
-        throw new Error(
-          `Periode ${periodeStr} sudah terkunci. Pengesahan bacaan meter tidak dapat dijalankan ulang pada periode yang telah ditutup.`
-        );
-      }
+    const blockingRows = allRowsPosting
+      .map((r) => ({
+        nolg: r.nolg,
+        guard: evaluasiGuardBacaanMeter(r),
+        statusVerifikasi: r.statusVerifikasi,
+      }))
+      .filter((x) => !x.guard.lolos);
 
-      const allRowsPosting = await db
-        .select({
-          nolg: caterBacaMeter.nolg,
-          stml: caterBacaMeter.stml,
-          stma: caterBacaMeter.stma,
-          stmlRevisi: caterBacaMeter.stmlRevisi,
-          stmaRevisi: caterBacaMeter.stmaRevisi,
-          pakaiM3: caterBacaMeter.pakaiM3,
-          pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
-          pakaiTagih: caterBacaMeter.pakaiTagih,
-          tmss: caterBacaMeter.tmss,
-          ketCatat: caterBacaMeter.ketCatat,
-          ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
-          standAngkatRevisi: caterBacaMeter.standAngkatRevisi,
-          standMeterBaruRevisi: caterBacaMeter.standMeterBaruRevisi,
-          mbTanpaStandAngkat: caterBacaMeter.mbTanpaStandAngkat,
-          digitRollover: caterBacaMeter.digitRollover,
-          standAngkatMutasi: waterMeterMutasi.standAngkat,
-          ukuranMeter: pelanggan.ukuranMeter,
-          jumlahDigitAset: waterMeter.jumlahDigit,
-          statusVerifikasi: caterBacaMeter.statusVerifikasi,
-        })
-        .from(caterBacaMeter)
-        .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
-        .leftJoin(
-          waterMeterMutasi,
-          sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
-        )
-        .where(
-          eq(caterBacaMeter.thbl, periodeStr)
-        );
-
-      const blockingRows = allRowsPosting
-        .map((r) => ({
-          nolg: r.nolg,
-          guard: evaluasiGuardBacaanMeter(r),
-          statusVerifikasi: r.statusVerifikasi,
-        }))
-        .filter((x) => !x.guard.lolos);
-
-      if (blockingRows.length > 0) {
-        const contoh = blockingRows
-          .slice(0, 10)
-          .map((r) => `${r.nolg} (${r.guard.kodeBlokir ?? r.statusVerifikasi})`)
-          .join(', ');
-        throw new Error(
-          `Pengesahan massal ditahan karena masih ada ${blockingRows.length.toLocaleString('id-ID')} bacaan berstatus Anomali / Meter Baru Belum Lengkap / Kubikasi Negatif: [${contoh}]${blockingRows.length > 10 ? ` ...dan ${blockingRows.length - 10} lainnya` : ''}. Selesaikan terlebih dahulu di menu Verifikasi Baca Petugas.`
-        );
-      }
-
-      const [caterCounts] = await db
-        .select({
-          total: sql<number>`count(*)::int`,
-          belumApprove: sql<number>`count(case when ${caterBacaMeter.statusVerifikasi} not in ('APPROVED_FINAL', 'LOCKED_BILLING', 'CORRECTED_POST_CLOSE') then 1 end)::int`,
-        })
-        .from(caterBacaMeter)
-        .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .where(eq(caterBacaMeter.thbl, periodeStr));
-
-      if (!caterCounts || caterCounts.total === 0) {
-        throw new Error(
-          `Belum ada data hasil baca meter pada periode ${periodeStr} untuk disahkan.`
-        );
-      }
-
-      if (caterCounts.belumApprove === 0) {
-        return {
-          diposting: 0,
-          message: 'Seluruh data hasil baca meter periode ini sudah berstatus disahkan (APPROVED_FINAL). Anda siap melanjutkan ke langkah berikutnya.',
-        };
-      }
-
-      await db
-        .update(caterBacaMeter)
-        .set({
-          statusVerifikasi: 'APPROVED_FINAL',
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(caterBacaMeter.thbl, periodeStr),
-            inArray(caterBacaMeter.statusVerifikasi, [
-              'SUBMITTED',
-              'VERIFIED',
-              'VERIFIED_L1',
-              'VERIFIED_L2',
-            ])
-          )
-        );
-
-      return {
-        diposting: caterCounts.belumApprove,
-        message: `Berhasil mengesahkan ${caterCounts.belumApprove.toLocaleString('id-ID')} data hasil baca meter. Seluruh bacaan kini siap dihitung menjadi tagihan.`,
-      };
-    } finally {
-      closingInFlightLocks.delete(lockKey);
+    if (blockingRows.length > 0) {
+      const contoh = blockingRows
+        .slice(0, 10)
+        .map((r) => `${r.nolg} (${r.guard.kodeBlokir ?? r.statusVerifikasi})`)
+        .join(', ');
+      throw new Error(
+        `Pengesahan massal ditahan karena masih ada ${blockingRows.length.toLocaleString('id-ID')} bacaan berstatus Anomali / Meter Baru Belum Lengkap / Kubikasi Negatif: [${contoh}]${blockingRows.length > 10 ? ` ...dan ${blockingRows.length - 10} lainnya` : ''}. Selesaikan terlebih dahulu di menu Verifikasi Baca Petugas.`
+      );
     }
+
+    const [caterCounts] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        belumApprove: sql<number>`count(case when ${caterBacaMeter.statusVerifikasi} not in ('APPROVED_FINAL', 'LOCKED_BILLING', 'CORRECTED_POST_CLOSE') then 1 end)::int`,
+      })
+      .from(caterBacaMeter)
+      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+      .where(eq(caterBacaMeter.thbl, periodeStr));
+
+    if (!caterCounts || caterCounts.total === 0) {
+      throw new Error(
+        `Belum ada data hasil baca meter pada periode ${periodeStr} untuk disahkan.`
+      );
+    }
+
+    if (caterCounts.belumApprove === 0) {
+      return {
+        diposting: 0,
+        message: 'Seluruh data hasil baca meter periode ini sudah berstatus disahkan (APPROVED_FINAL). Anda siap melanjutkan ke langkah berikutnya.',
+      };
+    }
+
+    const disahkan = await db
+      .update(caterBacaMeter)
+      .set({
+        statusVerifikasi: 'APPROVED_FINAL',
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(caterBacaMeter.thbl, periodeStr),
+          inArray(caterBacaMeter.statusVerifikasi, [
+            'SUBMITTED',
+            'VERIFIED',
+            'VERIFIED_L1',
+            'VERIFIED_L2',
+          ])
+        )
+      )
+      .returning({ id: caterBacaMeter.id });
+
+    // Laporkan jumlah baris yang benar-benar diubah, bukan perkiraan dari hitungan awal.
+    const jumlahDisahkan = disahkan.length;
+    const masihTertunda = caterCounts.belumApprove - jumlahDisahkan;
+    return {
+      diposting: jumlahDisahkan,
+      message:
+        masihTertunda > 0
+          ? `Berhasil mengesahkan ${jumlahDisahkan.toLocaleString('id-ID')} data hasil baca meter. Masih ada ${masihTertunda.toLocaleString('id-ID')} bacaan berstatus lain yang perlu diselesaikan di Verifikasi Baca Petugas.`
+          : `Berhasil mengesahkan ${jumlahDisahkan.toLocaleString('id-ID')} data hasil baca meter. Seluruh bacaan kini siap dihitung menjadi tagihan.`,
+    };
   }
 
   /**
@@ -1305,7 +1324,7 @@ export class ClosingService {
       db
         .select({
           totalSl: sql<number>`count(*)::int`,
-          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
+          totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
           totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
@@ -1913,7 +1932,7 @@ export class ClosingService {
         .select({
           tarifKode: pelanggan.tarifKode,
           sl: sql<number>`count(*)::int`,
-          m3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
+          m3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
           rp: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
@@ -1924,7 +1943,7 @@ export class ClosingService {
         .select({
           tarifKode: pelanggan.tarifKode,
           sl: sql<number>`count(*)::int`,
-          m3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::int`,
+          m3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
           rp: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
@@ -2126,6 +2145,7 @@ export class ClosingService {
         nolg: waterMeterMutasi.nolg,
         periode: waterMeterMutasi.periode,
         noMeterBaru: waterMeterMutasi.noMeterBaru,
+        noMeterLama: waterMeterMutasi.noMeterLama,
         standAngkat: waterMeterMutasi.standAngkat,
       })
       .from(waterMeterMutasi)
@@ -2133,7 +2153,7 @@ export class ClosingService {
       .limit(1);
 
     if (!existingMutasi) {
-      throw new Error(`Data pergantian meter dengan ID '${id}' tidak ditemukan.`);
+      throw new ClosingError('NOT_FOUND', `Data pergantian meter dengan ID '${id}' tidak ditemukan.`);
     }
 
     const [periodeRow] = await db
@@ -2159,6 +2179,19 @@ export class ClosingService {
     const resolvedUser = await this.resolveValidUser(verifikatorId);
 
     await db.transaction(async (tx) => {
+      // Serialisasi dengan closing/pengesahan pada periode yang sama, lalu cek ulang status kunci.
+      await acquirePeriodeLockInTx(tx, String(existingMutasi.periode));
+      const [periodeTerkunci] = await tx
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, String(existingMutasi.periode)));
+      if (periodeTerkunci?.status === 'TERKUNCI') {
+        throw new ClosingError(
+          'CONFLICT',
+          `Periode ${existingMutasi.periode} sudah terkunci. Status pergantian meter tidak dapat diubah kembali.`,
+        );
+      }
+
       await tx
         .update(waterMeterMutasi)
         .set({
@@ -2174,11 +2207,19 @@ export class ClosingService {
         const periodeStrMutasi = String(existingMutasi.periode);
         if (existingMutasi.noMeterBaru && existingMutasi.noMeterBaru.trim() !== '-') {
           const cleanBaru = existingMutasi.noMeterBaru.trim();
+          // Meter pengganti mewarisi ukuran meter lama; ukuran menentukan biaya tetap tagihan.
+          const [meterLama] = existingMutasi.noMeterLama
+            ? await tx
+                .select({ ukuran: waterMeter.ukuran })
+                .from(waterMeter)
+                .where(eq(waterMeter.noMeter, existingMutasi.noMeterLama))
+                .limit(1)
+            : [];
           await tx
             .insert(waterMeter)
             .values({
               noMeter: cleanBaru,
-              ukuran: '1/2',
+              ukuran: meterLama?.ukuran ?? '1/2',
               tglPasang: new Date(),
               kondisi: 'Normal',
             })
@@ -2304,11 +2345,20 @@ export class ClosingService {
    * serta menyelaraskan ruteKode pada tabel daftarCatat (DPM) periode berjalan.
    */
   async sinkronZonasiRute(periodeStr: string) {
+    assertPeriodeValid(periodeStr);
+
     const [defaultRute] = await db
       .select({ kode: ruteCater.kode })
       .from(ruteCater)
       .orderBy(asc(ruteCater.kode))
       .limit(1);
+
+    if (!defaultRute) {
+      throw new ClosingError(
+        'BUSINESS_RULE',
+        'Master rute pembacaan masih kosong. Tambahkan minimal satu rute sebelum menyelaraskan zonasi; tidak ada data yang diubah.',
+      );
+    }
 
     const [defaultKelurahan] = await db
       .select({ kode: kelurahan.kode })
@@ -2316,74 +2366,60 @@ export class ClosingService {
       .orderBy(asc(kelurahan.kode))
       .limit(1);
 
-    const fallbackRuteKode = defaultRute?.kode ?? 'CD101';
-    const fallbackKelKode = defaultKelurahan?.kode ?? null;
+    const fallbackRuteKode = defaultRute.kode;
 
-    const [unmappedCounts] = await db
-      .select({
-        tanpaRute: sql<number>`count(case when ${pelanggan.ruteKode} is null then 1 end)::int`,
-        tanpaKelurahan: sql<number>`count(case when ${pelanggan.kelurahanKode} is null then 1 end)::int`,
-      })
-      .from(pelanggan);
+    // Hitung dari baris yang benar-benar diubah (RETURNING) di dalam satu transaksi,
+    // sehingga laporan akurat dan tidak ada celah antara hitung dan ubah.
+    const { dipetakanRute, dipetakanKelurahan } = await db.transaction(async (tx) => {
+      const ruteDiubah = await tx
+        .update(pelanggan)
+        .set({ ruteKode: fallbackRuteKode, updatedAt: new Date() })
+        .where(isNull(pelanggan.ruteKode))
+        .returning({ nolg: pelanggan.nolg });
 
-    const jmlTanpaRute = unmappedCounts?.tanpaRute ?? 0;
-    const jmlTanpaKelurahan = unmappedCounts?.tanpaKelurahan ?? 0;
+      const kelurahanDiubah = defaultKelurahan
+        ? await tx
+            .update(pelanggan)
+            .set({ kelurahanKode: defaultKelurahan.kode, updatedAt: new Date() })
+            .where(isNull(pelanggan.kelurahanKode))
+            .returning({ nolg: pelanggan.nolg })
+        : [];
 
-    await db.transaction(async (tx) => {
-      if (jmlTanpaRute > 0 && defaultRute) {
-        await tx
-          .update(pelanggan)
-          .set({
-            ruteKode: fallbackRuteKode,
-            updatedAt: new Date(),
-          })
-          .where(isNull(pelanggan.ruteKode));
-      }
-
-      if (jmlTanpaKelurahan > 0 && fallbackKelKode) {
-        await tx
-          .update(pelanggan)
-          .set({
-            kelurahanKode: fallbackKelKode,
-            updatedAt: new Date(),
-          })
-          .where(isNull(pelanggan.kelurahanKode));
-      }
-
-      // Sinkronkan juga daftarCatat yang ruteKode-nya masih kosong (hanya jika periode belum terkunci)
+      // Sinkronkan juga DPM yang ruteKode-nya kosong (hanya jika periode belum terkunci)
       const [periodeCheck] = await tx
         .select({ status: periodePenagihan.status })
         .from(periodePenagihan)
         .where(eq(periodePenagihan.periode, periodeStr));
 
-      if (defaultRute && periodeCheck?.status !== 'TERKUNCI') {
+      if (periodeCheck?.status !== 'TERKUNCI') {
         await tx
           .update(daftarCatat)
-          .set({
-            ruteKode: fallbackRuteKode,
-            updatedAt: new Date(),
-          })
+          .set({ ruteKode: fallbackRuteKode, updatedAt: new Date() })
           .where(
             and(
               eq(daftarCatat.periode, periodeStr),
-              isNull(daftarCatat.ruteKode)
-            )
+              isNull(daftarCatat.ruteKode),
+            ),
           );
       }
+
+      return {
+        dipetakanRute: ruteDiubah.length,
+        dipetakanKelurahan: kelurahanDiubah.length,
+      };
     });
 
     return {
       periode: periodeStr,
-      dipetakanRute: jmlTanpaRute,
-      dipetakanKelurahan: jmlTanpaKelurahan,
+      dipetakanRute,
+      dipetakanKelurahan,
       ruteDefault: fallbackRuteKode,
       message:
-        jmlTanpaRute === 0 && jmlTanpaKelurahan === 0
+        dipetakanRute === 0 && dipetakanKelurahan === 0
           ? `Seluruh pelanggan pada periode ${periodeStr} sudah memiliki zonasi kelurahan & kode rute yang valid (100% terpetakan).`
-          : `Berhasil menyelaraskan zonasi: ${jmlTanpaRute} pelanggan dipetakan ke rute ${fallbackRuteKode} dan ${jmlTanpaKelurahan} pelanggan disinkronkan kelurahannya.`,
+          : `Berhasil menyelaraskan zonasi: ${dipetakanRute} pelanggan dipetakan ke rute ${fallbackRuteKode} dan ${dipetakanKelurahan} pelanggan disinkronkan kelurahannya.`,
     };
   }
-
   /**
    * Tahap 8: Upload & Validasi Master Pelanggan
    * Memvalidasi integritas data induk pelanggan (golongan tarif, aset water meter, dan status sambungan).
@@ -2397,23 +2433,12 @@ export class ClosingService {
       return this.processUploadMasterPelanggan(periodeStr, csvText, konfirmasi);
     }
 
-    const lockKey = `master-pel:${periodeStr}`;
-    if (masterPelInFlightLocks.has(lockKey)) {
-      throw new Error(
-        `Penerapan master PEL periode ${periodeStr} sedang berjalan. Tunggu proses tersebut selesai sebelum mencoba lagi.`
-      );
-    }
-
-    masterPelInFlightLocks.add(lockKey);
-    try {
-      return await this.processUploadMasterPelanggan(
-        periodeStr,
-        csvText,
-        konfirmasi
-      );
-    } finally {
-      masterPelInFlightLocks.delete(lockKey);
-    }
+    assertPeriodeValid(periodeStr);
+    return withPeriodeLock(
+      periodeStr,
+      `Penerapan master PEL periode ${periodeStr} sedang berjalan. Tunggu proses tersebut selesai sebelum mencoba lagi.`,
+      () => this.processUploadMasterPelanggan(periodeStr, csvText, konfirmasi),
+    );
   }
 
   private async processUploadMasterPelanggan(

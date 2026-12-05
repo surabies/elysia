@@ -12,7 +12,14 @@ import {
   getStageCategoryLabel,
   getStageStatusBadgeVariant,
   getStageStatusLabel,
+  isValidIsoCalendarDate,
 } from './closing-format';
+import {
+  detectCsvTextMetadata,
+  exportCsvEnterprise,
+  formatBytesId,
+  formatElapsedDuration,
+} from './closing-transfer';
 import {
   hitungRincianHargaAir,
   hitungTotalTagihan,
@@ -224,6 +231,69 @@ describe('Closing Periode & Billing Engine Verification', () => {
       );
       expect(merged).toContain('text-primary-foreground');
       expect(merged).toContain('text-button-14');
+    });
+  });
+
+  describe('Strict Calendar Date Validation & Enterprise Transfer Engine', () => {
+    it('rejects partial/impossible calendar dates and accepts real YYYY-MM-DD dates', () => {
+      expect(isValidIsoCalendarDate('2026-12-20')).toBe(true);
+      expect(isValidIsoCalendarDate('2024-02-29')).toBe(true);
+      expect(isValidIsoCalendarDate('2026-02-29')).toBe(false);
+      expect(isValidIsoCalendarDate('0002-12-20')).toBe(false);
+      expect(isValidIsoCalendarDate('2026-13-01')).toBe(false);
+      expect(isValidIsoCalendarDate('')).toBe(false);
+    });
+
+    it('formats file sizes and elapsed durations cleanly in Indonesian locale', () => {
+      expect(formatBytesId(512)).toBe('512 B');
+      expect(formatBytesId(2048)).toBe('2,0 KB');
+      expect(formatBytesId(1572864)).toBe('1,50 MB');
+      expect(formatElapsedDuration(450)).toBe('0.5 dtk');
+      expect(formatElapsedDuration(65000)).toBe('01:05 mnt');
+    });
+
+    it('detects CSV row count, UTF-8 BOM, and delimiter accurately', () => {
+      const csvWithBom =
+        '\uFEFFthbl;thblcatat;nolg;nama\r\n202611;202612;00901000440;SYARIPUDIN\r\n202611;202612;00302600011;MARYATI\r\n';
+      const meta = detectCsvTextMetadata(csvWithBom, {
+        name: 'PEL_202611.csv',
+        size: 142,
+      });
+      expect(meta.hasBom).toBe(true);
+      expect(meta.delimiter).toBe(';');
+      expect(meta.rowCount).toBe(2);
+      expect(meta.extension).toBe('CSV');
+    });
+
+    it('builds chunked CSV exports with progress callbacks and cancellation safety', async () => {
+      const steps: number[] = [];
+      const res = await exportCsvEnterprise({
+        filename: 'audit-test.csv',
+        headers: ['NOLG', 'Nama'],
+        rows: [
+          ['001', 'Budi "Utama"'],
+          ['002', 'Siti'],
+          ['003', 'Andi'],
+        ],
+        chunkSize: 2,
+        onProgress: (_processed, _total, pct) => {
+          steps.push(pct);
+        },
+      });
+      expect(res.rowCount).toBe(3);
+      expect(res.byteSize).toBeGreaterThan(20);
+      expect(steps[steps.length - 1]).toBe(100);
+
+      const abortController = new AbortController();
+      abortController.abort();
+      await expect(
+        exportCsvEnterprise({
+          filename: 'cancelled.csv',
+          headers: ['NOLG'],
+          rows: [['001']],
+          signal: abortController.signal,
+        }),
+      ).rejects.toThrow();
     });
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CalendarDays, RefreshCw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { fetchPeriodeKerjaInfo } from '../../lib/closing-api';
-import { formatPeriodeLabelId } from '../../lib/closing-format';
+import { formatAngkaId, formatPeriodeLabelId } from '../../lib/closing-format';
 import type { PeriodeDaftarItem } from '../../types';
 
 export interface PeriodFilterBarProps {
@@ -22,6 +22,7 @@ export interface PeriodFilterBarProps {
   loading?: boolean;
   label?: string;
   options?: PeriodeDaftarItem[];
+  extraActions?: React.ReactNode;
 }
 
 export function PeriodFilterBar({
@@ -31,6 +32,7 @@ export function PeriodFilterBar({
   loading = false,
   label = 'Periode',
   options,
+  extraActions,
 }: PeriodFilterBarProps) {
   const [fetchedOptions, setFetchedOptions] = React.useState<PeriodeDaftarItem[]>(
     [],
@@ -69,35 +71,97 @@ export function PeriodFilterBar({
     );
   }, [options, fetchedOptions, periode]);
 
+  const index = mergedOptions.findIndex((item) => item.periode === periode);
+  const current = index >= 0 ? mergedOptions[index] : undefined;
+  // Daftar terurut menurun: indeks lebih besar = periode lebih lama.
+  const older = index >= 0 ? mergedOptions[index + 1] : undefined;
+  const newer = index > 0 ? mergedOptions[index - 1] : undefined;
+
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
-      <Select value={periode} onValueChange={onPeriodeChange}>
-        <SelectTrigger
+      {extraActions}
+
+      <div
+        role="group"
+        aria-label={label}
+        className="inline-flex items-center rounded-md border border-border bg-card"
+      >
+        <Button
+          type="button"
+          variant="ghost"
           size="sm"
-          aria-label={label}
-          className="min-w-56 font-sans"
+          aria-label="Periode sebelumnya"
+          title={older ? formatPeriodeLabelId(older.periode) : 'Tidak ada periode lebih lama'}
+          disabled={!older}
+          onClick={() => older && onPeriodeChange(older.periode)}
+          className="h-8 rounded-r-none px-1.5"
         >
-          <div className="flex items-center gap-1.5">
-            <CalendarDays className="size-3.5 text-muted-foreground" />
-            <SelectValue placeholder="Pilih Periode" />
-          </div>
-        </SelectTrigger>
-        <SelectContent position="popper" align="end">
-          {mergedOptions.map((item) => (
-            <SelectItem key={item.periode} value={item.periode}>
-              <span className="font-medium text-foreground">
-                {formatPeriodeLabelId(item.periode)}
-              </span>{' '}
-              <span className="font-mono text-muted-foreground">
-                ({item.periode})
-              </span>{' '}
-              <span className="text-muted-foreground">
-                · {item.status === 'TERKUNCI' ? 'Terkunci' : 'Berjalan'}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <ChevronLeft className="size-3.5" />
+        </Button>
+
+        <Select value={periode} onValueChange={onPeriodeChange}>
+          <SelectTrigger
+            size="sm"
+            aria-label={label}
+            className="min-w-36 rounded-none border-0 border-x border-border bg-transparent px-2.5 font-sans shadow-none"
+          >
+            <span className="flex items-center gap-1.5">
+              {current?.status === 'TERKUNCI' ? (
+                <Lock className="size-3 text-(--ds-gray-700)" />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-(--ds-green-700)"
+                />
+              )}
+              <SelectValue placeholder="Pilih Periode">
+                <span className="font-medium">
+                  {periode ? formatPeriodeLabelId(periode) : 'Pilih Periode'}
+                </span>
+              </SelectValue>
+            </span>
+          </SelectTrigger>
+          <SelectContent position="popper" align="end">
+            {mergedOptions.map((item) => {
+              const locked = item.status === 'TERKUNCI';
+              return (
+                <SelectItem key={item.periode} value={item.periode}>
+                  <span className="inline-flex items-center gap-1.5">
+                    {locked ? (
+                      <Lock className="size-3 text-(--ds-gray-700)" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 rounded-full bg-(--ds-green-700)"
+                      />
+                    )}
+                    <span className="font-medium text-foreground">
+                      {formatPeriodeLabelId(item.periode)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {locked ? 'Terkunci' : 'Berjalan'}
+                      {item.jumlahSl ? ` · ${formatAngkaId(item.jumlahSl)} SL` : ''}
+                    </span>
+                  </span>
+                </SelectItem>
+              );
+            })}
+          </SelectContent>
+        </Select>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="Periode berikutnya"
+          title={newer ? formatPeriodeLabelId(newer.periode) : 'Sudah periode terbaru'}
+          disabled={!newer}
+          onClick={() => newer && onPeriodeChange(newer.periode)}
+          className="h-8 rounded-l-none px-1.5"
+        >
+          <ChevronRight className="size-3.5" />
+        </Button>
+      </div>
 
       <Button
         type="button"
@@ -105,9 +169,11 @@ export function PeriodFilterBar({
         variant="outline"
         onClick={onRefresh}
         disabled={loading}
+        aria-label="Muat ulang data"
+        title="Muat ulang data"
+        className="bg-card px-2"
       >
         <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
-        <span>Muat Ulang</span>
       </Button>
     </div>
   );

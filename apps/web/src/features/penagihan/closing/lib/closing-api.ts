@@ -15,6 +15,7 @@ import {
   setCachedPeriodeInfo,
   setSharedClosingPeriode,
 } from './closing-cache';
+import { isValidIsoCalendarDate } from './closing-format';
 import type {
   CekSelisihData,
   CreatePasangBaruPayload,
@@ -36,6 +37,52 @@ export interface ClosingBundleResponse {
   perbandingan: PerbandinganPeriodeData | null;
 }
 
+interface StandardApiEnvelope<T = unknown> {
+  success?: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+  tersimpan?: number;
+}
+
+export function extractClosingApiErrorMessage(
+  error: unknown,
+): string | undefined {
+  if (typeof error === 'string' && error.trim()) return error;
+  if (!error || typeof error !== 'object') return undefined;
+
+  const record = error as Record<string, unknown>;
+  if (typeof record.message === 'string' && record.message.trim()) {
+    return record.message;
+  }
+  return extractClosingApiErrorMessage(record.error);
+}
+
+async function safeFetchJson<T = unknown>(
+  url: string,
+  init?: RequestInit,
+  fallbackError = 'Terjadi gangguan komunikasi dengan server.',
+): Promise<StandardApiEnvelope<T>> {
+  const res = await fetch(url, init);
+  let json: StandardApiEnvelope<T>;
+  try {
+    const parsed = (await res.json()) as StandardApiEnvelope<T> & {
+      error?: unknown;
+    };
+    json = {
+      ...parsed,
+      error: extractClosingApiErrorMessage(parsed.error),
+    };
+  } catch {
+    throw new Error(
+      res.status === 401 || res.status === 403
+        ? 'AKSES_DITOLAK: Sesi Anda berakhir atau tidak memiliki izin akses.'
+        : `${fallbackError} (HTTP ${res.status})`,
+    );
+  }
+  return json;
+}
+
 let inFlightPeriodeInfo: Promise<PeriodeKerjaInfo | null> | null = null;
 const inFlightBundle = new Map<string, Promise<ClosingBundleResponse>>();
 const inFlightPbpk = new Map<string, Promise<PbpkData>>();
@@ -53,10 +100,11 @@ export async function fetchPeriodeKerjaInfo(options?: {
 
   inFlightPeriodeInfo = (async () => {
     try {
-      const res = await fetch('/api/closing/periode-kerja');
-      const json = await res.json();
+      const json = await safeFetchJson<PeriodeKerjaInfo>(
+        '/api/closing/periode-kerja',
+      );
       if (json.success && json.data) {
-        const info = json.data as PeriodeKerjaInfo;
+        const info = json.data;
         setCachedPeriodeInfo(info);
         if (info.periodeAktif && /^\d{6}$/.test(info.periodeAktif)) {
           setSharedClosingPeriode(info.periodeAktif, {
@@ -92,19 +140,37 @@ export async function fetchClosingBundle(
     try {
       const [resStages, resPratinjau, resStandAngkat, resPerbandingan] =
         await Promise.all([
-          fetch(`/api/closing/workflow-status/${periode}`).then((r) =>
-            r.json(),
+          safeFetchJson<{ stages: WorkflowStageItem[] }>(
+            `/api/closing/workflow-status/${periode}`,
           ),
-          fetch(`/api/closing/pratinjau/${periode}`).then((r) => r.json()),
-          fetch(`/api/closing/stand-angkat/${periode}`).then((r) => r.json()),
-          fetch(`/api/closing/perbandingan/${periode}`).then((r) => r.json()),
+          safeFetchJson<PratinjauData>(`/api/closing/pratinjau/${periode}`),
+          safeFetchJson<StandAngkatMutasiItem[]>(
+            `/api/closing/stand-angkat/${periode}`,
+          ),
+          safeFetchJson<PerbandinganPeriodeData>(
+            `/api/closing/perbandingan/${periode}`,
+          ),
         ]);
 
+      if (!resPratinjau.success || !resPratinjau.data) {
+        throw new Error(
+          resPratinjau.error ||
+            `Gagal memuat pratinjau kesiapan tutup bulan periode ${periode}.`,
+        );
+      }
+
       const bundle: ClosingBundleResponse = {
-        stages: resStages.success ? resStages.data.stages : [],
-        pratinjau: resPratinjau.success ? resPratinjau.data : null,
-        standAngkatList: resStandAngkat.success ? resStandAngkat.data : [],
-        perbandingan: resPerbandingan.success ? resPerbandingan.data : null,
+        stages:
+          resStages.success && resStages.data ? resStages.data.stages : [],
+        pratinjau: resPratinjau.data,
+        standAngkatList:
+          resStandAngkat.success && Array.isArray(resStandAngkat.data)
+            ? resStandAngkat.data
+            : [],
+        perbandingan:
+          resPerbandingan.success && resPerbandingan.data
+            ? resPerbandingan.data
+            : null,
       };
       setCachedClosingBundle(periode, bundle);
       return bundle;
@@ -131,12 +197,11 @@ export async function fetchPbpkData(
 
   const promise = (async () => {
     try {
-      const res = await fetch(`/api/closing/pbpk/${periode}`);
-      const json = await res.json();
+      const json = await safeFetchJson<PbpkData>(`/api/closing/pbpk/${periode}`);
       if (!json.success || !json.data) {
         throw new Error(json.error || 'Gagal memuat data PBPK.');
       }
-      const data = json.data as PbpkData;
+      const data = json.data;
       setCachedPbpkData(periode, data);
       return data;
     } finally {
@@ -162,14 +227,15 @@ export async function fetchCekSelisihData(
 
   const promise = (async () => {
     try {
-      const res = await fetch(`/api/closing/cek-selisih/${periode}`);
-      const json = await res.json();
+      const json = await safeFetchJson<CekSelisihData>(
+        `/api/closing/cek-selisih/${periode}`,
+      );
       if (!json.success || !json.data) {
         throw new Error(
           json.error || 'Gagal memuat data rekonsiliasi pelanggan.',
         );
       }
-      const data = json.data as CekSelisihData;
+      const data = json.data;
       setCachedCekSelisihData(periode, data);
       return data;
     } finally {
@@ -189,24 +255,27 @@ export function prefetchClosingRouteData(href: string, periode?: string) {
   if (!/^\d{6}$/.test(targetPeriode)) return;
 
   if (href.includes('/pbpk')) {
-    void fetchPbpkData(targetPeriode);
+    void fetchPbpkData(targetPeriode).catch(() => undefined);
   } else if (href.includes('/cek-selisih')) {
-    void fetchCekSelisihData(targetPeriode);
+    void fetchCekSelisihData(targetPeriode).catch(() => undefined);
   } else {
-    void fetchClosingBundle(targetPeriode);
+    void fetchClosingBundle(targetPeriode).catch(() => undefined);
   }
 }
 
 export async function postDatameterMassal(
   periode: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/posting-datameter', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periode }),
-  });
-  const json = await res.json();
-  if (!json.success) {
+  const json = await safeFetchJson<{ message: string }>(
+    '/api/closing/posting-datameter',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode }),
+    },
+    'Gagal memposting datameter.',
+  );
+  if (!json.success || !json.data) {
     throw new Error(json.error || 'Gagal memposting datameter.');
   }
   invalidateClosingCaches(periode);
@@ -217,16 +286,29 @@ export async function executeClosingPeriode(
   periode: string,
   tanggalJatuhTempo: string,
 ): Promise<{ jumlahSl: number; totalM3?: number; totalTagihan?: number }> {
-  const res = await fetch('/api/closing/eksekusi', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      periode,
-      tanggalJatuhTempo: new Date(tanggalJatuhTempo).toISOString(),
-    }),
-  });
-  const json = await res.json();
-  if (!json.success) {
+  if (!isValidIsoCalendarDate(tanggalJatuhTempo)) {
+    throw new Error(
+      'Format tanggal jatuh tempo tidak valid. Gunakan tanggal kalender yang sah (YYYY-MM-DD).',
+    );
+  }
+
+  const json = await safeFetchJson<{
+    jumlahSl: number;
+    totalM3?: number;
+    totalTagihan?: number;
+  }>(
+    '/api/closing/eksekusi',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        periode,
+        tanggalJatuhTempo: new Date(`${tanggalJatuhTempo}T00:00:00.000Z`).toISOString(),
+      }),
+    },
+    'Eksekusi closing gagal.',
+  );
+  if (!json.success || !json.data) {
     throw new Error(json.error || 'Eksekusi closing gagal.');
   }
   invalidateClosingCaches();
@@ -237,30 +319,36 @@ export async function initializeBulanBaru(
   periodeLalu: string,
   periodeBaru: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/bulan-baru', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periodeLalu, periodeBaru }),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson(
+    '/api/closing/bulan-baru',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periodeLalu, periodeBaru }),
+    },
+    'Gagal membuka bulan baru.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal membuka bulan baru.');
   }
   invalidateClosingCaches();
-  return { message: json.message };
+  return { message: json.message ?? `Jadwal ${periodeBaru} berhasil dibuka.` };
 }
 
 export async function verifyStandAngkatMutasi(
   id: string,
   status: StandAngkatDecisionStatus,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/stand-angkat/verifikasi', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, status }),
-  });
-  const json = await res.json();
-  if (!json.success) {
+  const json = await safeFetchJson<{ message: string }>(
+    '/api/closing/stand-angkat/verifikasi',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status }),
+    },
+    'Gagal memverifikasi mutasi stand angkat.',
+  );
+  if (!json.success || !json.data) {
     throw new Error(json.error || 'Gagal memverifikasi mutasi stand angkat.');
   }
   invalidateClosingCaches();
@@ -270,33 +358,39 @@ export async function verifyStandAngkatMutasi(
 export async function submitPasangBaru(
   payload: CreatePasangBaruPayload,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/pbpk/pasang-baru', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson(
+    '/api/closing/pbpk/pasang-baru',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Gagal menyimpan sambungan pasang baru.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal menyimpan sambungan pasang baru.');
   }
   invalidateClosingCaches(payload.periode);
-  return { message: json.message };
+  return { message: json.message ?? 'Sambungan pasang baru berhasil disimpan.' };
 }
 
 export async function submitPerubahanKategori(
   payload: CreatePerubahanKategoriPayload,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/pbpk/perubahan-kategori', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson(
+    '/api/closing/pbpk/perubahan-kategori',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Gagal mengubah kategori tarif.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal mengubah kategori tarif.');
   }
   invalidateClosingCaches(payload.periode);
-  return { message: json.message };
+  return { message: json.message ?? 'Pemasangan kembali berhasil disimpan.' };
 }
 
 export interface PelangganPkPreview {
@@ -314,30 +408,38 @@ export async function fetchPelangganUntukPk(
   nolg: string,
 ): Promise<PelangganPkPreview> {
   const cleanNolg = nolg.trim();
-  const res = await fetch(`/api/closing/pbpk/pelanggan/${encodeURIComponent(cleanNolg)}`);
-  const json = await res.json();
+  const json = await safeFetchJson<PelangganPkPreview>(
+    `/api/closing/pbpk/pelanggan/${encodeURIComponent(cleanNolg)}`,
+    undefined,
+    `Pelanggan dengan nomor ${cleanNolg} tidak ditemukan.`,
+  );
   if (!json.success || !json.data) {
-    throw new Error(json.error || `Pelanggan dengan nomor ${cleanNolg} tidak ditemukan.`);
+    throw new Error(
+      json.error || `Pelanggan dengan nomor ${cleanNolg} tidak ditemukan.`,
+    );
   }
-  return json.data as PelangganPkPreview;
+  return json.data;
 }
 
 export async function submitBacaanPbpk(payload: {
   periode: string;
   items: SimpanBacaanPbpkItem[];
 }): Promise<{ message: string; tersimpan: number }> {
-  const res = await fetch('/api/closing/pbpk/baca-meter', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson(
+    '/api/closing/pbpk/baca-meter',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    'Gagal menyimpan angka stand meter PBPK.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal menyimpan angka stand meter PBPK.');
   }
   invalidateClosingCaches(payload.periode);
   return {
-    message: json.message,
+    message: json.message ?? 'Stand PBPK berhasil disimpan.',
     tersimpan: json.tersimpan ?? payload.items.length,
   };
 }
@@ -345,63 +447,91 @@ export async function submitBacaanPbpk(payload: {
 export async function executeUpdateZonasi(
   periode: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/update-zonasi', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periode }),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson<{ message?: string }>(
+    '/api/closing/update-zonasi',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode }),
+    },
+    'Gagal menyelaraskan zonasi & rute.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal menyelaraskan zonasi & rute.');
   }
   invalidateClosingCaches(periode);
-  return { message: json.message ?? json.data?.message };
+  return {
+    message:
+      json.message ?? json.data?.message ?? 'Zonasi & rute berhasil diselaraskan.',
+  };
 }
 
 export async function executeUploadMasterPelanggan(
   periode: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/upload-master-pelanggan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periode }),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson<{ message?: string }>(
+    '/api/closing/upload-master-pelanggan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode }),
+    },
+    'Gagal memvalidasi master pelanggan.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal memvalidasi master pelanggan.');
   }
   invalidateClosingCaches(periode);
-  return { message: json.message ?? json.data?.message };
+  return {
+    message:
+      json.message ?? json.data?.message ?? 'Master pelanggan berhasil divalidasi.',
+  };
 }
 
 export async function executeSyncPelangganBaru(
   periode: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/sync-pelanggan-baru', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periode }),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson<{ message?: string }>(
+    '/api/closing/sync-pelanggan-baru',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode }),
+    },
+    'Gagal menyinkronkan pelanggan baru ke DPM.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal menyinkronkan pelanggan baru ke DPM.');
   }
   invalidateClosingCaches(periode);
-  return { message: json.message ?? json.data?.message };
+  return {
+    message:
+      json.message ??
+      json.data?.message ??
+      'Pelanggan baru berhasil disinkronkan ke DPM.',
+  };
 }
 
 export async function executeUpdateDataPelanggan(
   periode: string,
 ): Promise<{ message: string }> {
-  const res = await fetch('/api/closing/update-data-pelanggan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ periode }),
-  });
-  const json = await res.json();
+  const json = await safeFetchJson<{ message?: string }>(
+    '/api/closing/update-data-pelanggan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode }),
+    },
+    'Gagal menormalisasi urutan pelanggan.',
+  );
   if (!json.success) {
     throw new Error(json.error || 'Gagal menormalisasi urutan pelanggan.');
   }
   invalidateClosingCaches(periode);
-  return { message: json.message ?? json.data?.message };
+  return {
+    message:
+      json.message ??
+      json.data?.message ??
+      'Urutan pelanggan pada rute berhasil dirapikan.',
+  };
 }

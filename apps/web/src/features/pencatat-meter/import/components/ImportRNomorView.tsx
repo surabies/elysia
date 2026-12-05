@@ -2,18 +2,31 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  ArrowLeft,
+  Download,
   FileText,
-  RotateCcw,
   ShieldAlert,
-  Upload,
   UserMinus,
 } from "lucide-react";
 import { Badge, Button } from "@cater/ui";
-import { readFileAsText } from "../lib/file-reader";
-import { getErrorMessage, postImport } from "../lib/import-api";
+import {
+  EnterpriseFileDropzone,
+  EnterpriseTransferProgress,
+} from "@/features/penagihan/closing/components/shared";
+import { invalidateClosingCaches } from "@/features/penagihan/closing/lib/closing-cache";
+import {
+  detectCsvTextMetadata,
+  exportCsvEnterprise,
+  postJsonWithProgress,
+  readTextFileWithProgress,
+  type EnterpriseTransferState,
+  type InspectedFileMetadata,
+} from "@/features/penagihan/closing/lib/closing-transfer";
+import { getErrorMessage } from "../lib/import-api";
 import { IMPORT_API } from "../lib/import-config";
 import { parseRNomorCsv } from "../lib/import-parsers";
 import { formatAngka } from "../lib/import-ui";
@@ -23,8 +36,6 @@ import type {
   RNomorRow,
 } from "../types/import.types";
 import { ImportDataTable, type ImportColumn } from "./shared/ImportDataTable";
-import { ImportEmptyState } from "./shared/ImportEmptyState";
-import { ImportFileButton } from "./shared/ImportFileButton";
 import {
   ImportControlPanel,
   ImportTablePanel,
@@ -66,8 +77,9 @@ const COLUMNS: ImportColumn<RNomorRow>[] = [
   {
     id: "standCabut",
     header: "Stand Cabut",
-    cell: (row) => row.standCabut === undefined ? "—" : `${row.standCabut} m³`,
-    cellClassName: "text-label-13-mono text-destructive font-semibold",
+    cell: (row) =>
+      row.standCabut === undefined ? "—" : `${row.standCabut} m³`,
+    cellClassName: "text-label-13-mono text-(--ds-red-900) font-semibold",
   },
   {
     id: "alasan",
@@ -83,30 +95,115 @@ const COLUMNS: ImportColumn<RNomorRow>[] = [
 
 export function ImportRNomorView() {
   const [items, setItems] = React.useState<RNomorRow[]>([]);
+  const [fileMeta, setFileMeta] = React.useState<InspectedFileMetadata | null>(
+    null,
+  );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [resultStats, setResultStats] = React.useState<ImportBatchStats | null>(
     null,
   );
+  const [transfer, setTransfer] =
+    React.useState<EnterpriseTransferState | null>(null);
 
-  const handleFileUpload = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const parsed = parseRNomorCsv(await readFileAsText(file));
-    setItems(parsed);
+  const handleFileSelected = async (file: File) => {
+    const startedAtMs = Date.now();
     setResultStats(null);
-    if (parsed.length > 0) {
+    setTransfer({
+      isActive: true,
+      mode: "inline",
+      kind: "upload",
+      phase: "validating",
+      title: "Membaca & Memvalidasi Berkas R-Nomor",
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      percent: 10,
+      startedAtMs,
+    });
+
+    try {
+      const text = await readTextFileWithProgress(file, (_loaded, _total, pct) => {
+        setTransfer((prev) =>
+          prev ? { ...prev, percent: Math.max(10, pct) } : null,
+        );
+      });
+      const parsed = parseRNomorCsv(text);
+      if (parsed.length === 0) {
+        throw new Error(
+          "Format CSV tidak dikenali atau tidak ada baris R-Nomor valid.",
+        );
+      }
+
+      const meta = detectCsvTextMetadata(text, file);
+      meta.rowCount = parsed.length;
+      setItems(parsed);
+      setFileMeta(meta);
+      setTransfer({
+        isActive: true,
+        mode: "inline",
+        kind: "upload",
+        phase: "completed",
+        title: "Berkas R-Nomor Siap Dieksekusi",
+        fileName: meta.name,
+        fileSizeBytes: meta.sizeBytes,
+        totalRows: parsed.length,
+        processedRows: parsed.length,
+        successRows: parsed.length,
+        percent: 100,
+        statusDetail: `${parsed.length.toLocaleString("id-ID")} rekening pemutusan siap diverifikasi sebelum eksekusi.`,
+        startedAtMs,
+        completedAtMs: Date.now(),
+      });
       toast.success(
-        `Berhasil membaca ${parsed.length} baris data dari berkas ${file.name}!`,
+        `Berhasil membaca ${parsed.length.toLocaleString("id-ID")} baris dari ${file.name}.`,
       );
-    } else {
-      toast.warning(
-        "Format CSV tidak dikenali atau tidak ada baris data valid.",
-      );
+    } catch (err) {
+      const msg = getErrorMessage(err, "Gagal membaca berkas R-Nomor.");
+      setItems([]);
+      setFileMeta(null);
+      setTransfer({
+        isActive: true,
+        mode: "inline",
+        kind: "upload",
+        phase: "failed",
+        title: "Validasi Berkas R-Nomor Gagal",
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        percent: 0,
+        statusDetail: msg,
+        startedAtMs,
+        completedAtMs: Date.now(),
+      });
+      toast.error(msg);
     }
+  };
+
+  const handleDownloadTemplate = async () => {
+    await exportCsvEnterprise({
+      filename: "template-r-nomor.csv",
+      delimiter: ",",
+      headers: [
+        "nolg",
+        "nama",
+        "alamat",
+        "tgl_putus",
+        "nomor_ba",
+        "stand_cabut",
+        "alasan",
+      ],
+      rows: [
+        [
+          "00703600750",
+          "CONTOH PELANGGAN PUTUS",
+          "JL. ASIA AFRIKA NO. 12",
+          "2026-11-20",
+          "BA-RN/11/2026/001",
+          452,
+          "Tunggakan > 3 bulan",
+        ],
+      ],
+    });
+    toast.success("Template CSV R-Nomor berhasil diunduh.");
   };
 
   const handleImport = async () => {
@@ -115,9 +212,27 @@ export function ImportRNomorView() {
       return;
     }
 
+    const startedAtMs = Date.now();
     setIsSubmitting(true);
+    setTransfer({
+      isActive: true,
+      mode: "modal",
+      kind: "import",
+      phase: "uploading",
+      title: `Mengeksekusi Pemutusan R-Nomor (${items.length} SL)`,
+      description:
+        "Memperbarui status master menjadi NON AKTIF (R) dan menjadwalkan bacaan akhir.",
+      fileName: fileMeta?.name,
+      fileSizeBytes: fileMeta?.sizeBytes,
+      totalRows: items.length,
+      processedRows: 0,
+      percent: 15,
+      statusDetail: "Mengirimkan daftar pemutusan R-Nomor ke server...",
+      startedAtMs,
+    });
+
     try {
-      const { data } = await postImport<BatchImportResponse>(
+      const response = await postJsonWithProgress<BatchImportResponse>(
         IMPORT_API.rNomor,
         {
           items: items.map(
@@ -130,25 +245,84 @@ export function ImportRNomorView() {
             }),
           ),
         },
-        { fallbackError: "Gagal memproses pemutusan R-Nomor." },
+        {
+          fallbackError: "Gagal memproses pemutusan R-Nomor.",
+          onUploadProgress: (_loaded, _total, pct) => {
+            setTransfer((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    phase: "uploading",
+                    percent: Math.min(55, Math.max(15, Math.round(pct * 0.55))),
+                  }
+                : null,
+            );
+          },
+          onServerProcessing: () => {
+            setTransfer((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    phase: "processing",
+                    percent: 78,
+                    statusDetail: `Memperbarui status ${items.length.toLocaleString("id-ID")} rekening pada transaksi database...`,
+                  }
+                : null,
+            );
+          },
+        },
       );
 
+      const data = response.data;
       const stats: ImportBatchStats = {
         total: data?.total ?? items.length,
         sukses: data?.sukses ?? items.length,
         gagal: data?.gagal ?? 0,
       };
       setResultStats(stats);
+      invalidateClosingCaches();
+
+      setTransfer({
+        isActive: true,
+        mode: "modal",
+        kind: "import",
+        phase: stats.gagal > 0 && stats.sukses === 0 ? "failed" : "completed",
+        title: "Pemutusan R-Nomor Selesai Diproses",
+        fileName: fileMeta?.name,
+        fileSizeBytes: fileMeta?.sizeBytes,
+        totalRows: stats.total,
+        processedRows: stats.total,
+        successRows: stats.sukses,
+        failedRows: stats.gagal,
+        percent: 100,
+        statusDetail: `${stats.sukses} rekening diubah menjadi NON AKTIF (R), ${stats.gagal} gagal.`,
+        startedAtMs,
+        completedAtMs: Date.now(),
+      });
       toast.success(
         `Berhasil memproses pemutusan untuk ${stats.sukses} rekening R-Nomor!`,
       );
     } catch (error) {
-      toast.error(
-        getErrorMessage(
-          error,
-          "Terjadi kesalahan saat memproses pemutusan R-Nomor.",
-        ),
+      const msg = getErrorMessage(
+        error,
+        "Terjadi kesalahan saat memproses pemutusan R-Nomor.",
       );
+      setTransfer({
+        isActive: true,
+        mode: "modal",
+        kind: "import",
+        phase: "failed",
+        title: "Pemutusan R-Nomor Gagal",
+        fileName: fileMeta?.name,
+        totalRows: items.length,
+        processedRows: 0,
+        failedRows: items.length,
+        percent: 0,
+        statusDetail: msg,
+        startedAtMs,
+        completedAtMs: Date.now(),
+      });
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -156,15 +330,17 @@ export function ImportRNomorView() {
 
   const handleClear = () => {
     setItems([]);
+    setFileMeta(null);
     setSearchQuery("");
     setResultStats(null);
+    setTransfer(null);
     toast.info("Daftar rekening pemutusan R-Nomor telah dikosongkan.");
   };
 
   const tanggalTerdekat = React.useMemo(() => {
     if (items.length === 0) return "-";
     const dates = items.map((item) => item.tglPutus).filter(Boolean);
-    return dates.length > 0 ? dates.sort()[0] : "-";
+    return dates.length > 0 ? [...dates].sort()[0] : "-";
   }, [items]);
 
   const totalStandCabut = React.useMemo(
@@ -184,12 +360,39 @@ export function ImportRNomorView() {
 
   return (
     <div className="space-y-4">
+      {/* Navigasi Kembali ke Konsol Tutup Bulan */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-(--ds-gray-100)/70 px-3.5 py-2">
+        <div className="flex items-center gap-2 text-xs">
+          <Button asChild variant="outline" size="xs" className="bg-card">
+            <Link href="/tools-tutup/monitoring-tutup-bulan">
+              <ArrowLeft className="size-3" />
+              <span>Kembali ke Konsol 5. Tutup Bulan</span>
+            </Link>
+          </Button>
+          <span className="hidden text-muted-foreground sm:inline">
+            Rekonsiliasi pemutusan sambungan (R-Nomor) untuk integritas roster
+            Master &amp; DPM.
+          </span>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => void handleDownloadTemplate()}
+          className="bg-card"
+        >
+          <Download className="size-3" />
+          <span>Template CSV</span>
+        </Button>
+      </div>
+
       <ImportStatGrid columns={4}>
         <ImportStatCard
           label="Total Rekening"
           value={formatAngka(items.length)}
           unit="Rekening"
-          caption="Rekening siap diproses"
+          caption={fileMeta ? fileMeta.name : "Rekening siap diproses"}
           icon={FileText}
         />
         <ImportStatCard
@@ -219,76 +422,57 @@ export function ImportRNomorView() {
 
       <ImportControlPanel
         title="Import R-Nomor (Pemutusan Pelanggan)"
-        badge={<Badge variant="secondary" className="font-mono text-label-11">Format: CSV / TXT</Badge>}
-        description="R-Nomor mengubah status master dan membuat target bacaan akhir pada bulan berikutnya. Tanggal putus dan stand cabut harus valid."
+        badge={
+          <Badge variant="gray-subtle" size="sm" className="font-mono">
+            CSV / TXT
+          </Badge>
+        }
+        description="R-Nomor mengubah status master dan menyiapkan target bacaan akhir pada bulan berikutnya. Tanggal putus dan stand cabut harus valid."
         hasData={items.length > 0}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Cari No. Langganan / Nama / Alamat..."
         actions={
-          <>
-            {items.length > 0 && (
-              <Button
-                variant="outline"
-                onClick={handleClear}
-                disabled={isSubmitting}
-                title="Kosongkan daftar data"
-              >
-                <RotateCcw />
-                Kosongkan
-              </Button>
-            )}
-
-            <ImportFileButton
-              accept=".csv,.txt"
-              onChange={handleFileUpload}
-              icon={Upload}
-              disabled={isSubmitting}
-            >
-              Unggah CSV R-Nomor
-            </ImportFileButton>
-
-            <Button
-              variant="destructive"
-              onClick={handleImport}
-              disabled={isSubmitting || items.length === 0}
-            >
-              <ShieldAlert />
-              {isSubmitting
-                ? "Memproses..."
-                : `Eksekusi Pemutusan (R) (${items.length})`}
-            </Button>
-          </>
+          <Button
+            variant="destructive"
+            onClick={() => void handleImport()}
+            disabled={isSubmitting || items.length === 0}
+          >
+            <ShieldAlert className="size-3.5" />
+            {isSubmitting
+              ? "Memproses..."
+              : `Eksekusi Pemutusan (R) (${items.length})`}
+          </Button>
         }
       />
+
+      <EnterpriseFileDropzone
+        accept=".csv,.txt,text/csv"
+        label="Unggah Berkas CSV R-Nomor"
+        hint="Tarik & lepas daftar rekening pemutusan pelanggan (.csv / .txt) atau klik Pilih Berkas"
+        disabled={isSubmitting}
+        fileMeta={fileMeta}
+        onFileSelected={handleFileSelected}
+        onClear={handleClear}
+      />
+
+      {transfer?.mode === "inline" && (
+        <EnterpriseTransferProgress
+          transfer={transfer}
+          onDismiss={() => setTransfer(null)}
+        />
+      )}
 
       {resultStats && (
         <ImportResultBanner
           tone="red"
           title="Pemutusan R-Nomor Selesai Diproses"
           description={`Total ${resultStats.total} pelanggan: ${resultStats.sukses} status diubah menjadi NON AKTIF (R), ${resultStats.gagal} gagal.`}
-          actions={<Badge variant="destructive">Status: Diputus</Badge>}
+          actions={<Badge variant="red-subtle">Status: Diputus</Badge>}
         />
       )}
 
-      {items.length === 0 ? (
-        <ImportEmptyState
-          icon={ShieldAlert}
-          title="Belum Ada Berkas R-Nomor Dipilih"
-          description="Unggah berkas CSV daftar rekening pemutusan pelanggan untuk mengubah status sambungan menjadi Non Aktif (R)."
-          badges={
-            <>
-              <Badge variant="secondary" className="font-mono text-label-11">
-                nolg,nama,alamat,tgl_putus,nomor_ba,stand_cabut,alasan
-              </Badge>
-            </>
-          }
-          onFileSelect={handleFileUpload}
-          accept=".csv,.txt"
-          buttonLabel="Pilih Berkas CSV R-Nomor"
-          infoNote="Tanggal putus menentukan periode bacaan akhir bulan berikutnya. Data bacaan DI CABUT saja tidak mengubah status master."
-        />
-      ) : (
+      {items.length > 0 && (
         <ImportTablePanel
           summary={[
             `${items.length} Rekening Siap Cabut`,
@@ -296,7 +480,7 @@ export function ImportRNomorView() {
           ]}
           aside={
             <AlertTriangle
-              className="geist-icon text-destructive"
+              className="size-4 text-(--ds-red-700)"
               aria-label="Peringatan pemutusan"
             />
           }
@@ -312,6 +496,13 @@ export function ImportRNomorView() {
             }}
           />
         </ImportTablePanel>
+      )}
+
+      {transfer?.mode === "modal" && (
+        <EnterpriseTransferProgress
+          transfer={transfer}
+          onDismiss={() => setTransfer(null)}
+        />
       )}
     </div>
   );

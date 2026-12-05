@@ -41,6 +41,7 @@ export function useCekSelisih() {
   const [searchRute, setSearchRute] = React.useState('');
   const [filterStatus, setFilterStatus] =
     React.useState<FilterRekonsiliasiStatus>('SEMUA');
+  const latestFetchSeqRef = React.useRef(0);
 
   React.useEffect(() => {
     return subscribeSharedClosingPeriode((next) => {
@@ -73,6 +74,7 @@ export function useCekSelisih() {
 
   const fetchAndApply = React.useCallback(
     async (targetPeriode: string, options?: { force?: boolean }) => {
+      const seq = ++latestFetchSeqRef.current;
       const cached = getCachedCekSelisihData(targetPeriode);
       if (cached) {
         setData(cached);
@@ -92,8 +94,10 @@ export function useCekSelisih() {
 
       try {
         const res = await fetchCekSelisihData(targetPeriode, options);
+        if (seq !== latestFetchSeqRef.current) return;
         setData(res);
       } catch (err) {
+        if (seq !== latestFetchSeqRef.current) return;
         setFeedback({
           type: 'error',
           message:
@@ -102,8 +106,10 @@ export function useCekSelisih() {
               : 'Gagal memuat data rekonsiliasi pelanggan.',
         });
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === latestFetchSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [],

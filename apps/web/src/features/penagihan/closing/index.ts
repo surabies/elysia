@@ -12,6 +12,7 @@ export { UploadMasterPelangganView } from './components/UploadMasterPelangganVie
 export * from './types';
 export * from './lib/closing-format';
 export * from './lib/closing-api';
+export * from './lib/closing-transfer';
 export * from './hooks/use-closing-workflow';
 export * from './hooks/use-pbpk-manager';
 export * from './hooks/use-cek-selisih';

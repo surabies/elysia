@@ -31,6 +31,7 @@ import {
   formatAngkaId,
   formatPeriodeLabelId,
   formatRupiahId,
+  isValidIsoCalendarDate,
 } from '../lib/closing-format';
 import type {
   ClosingConsoleTab,
@@ -119,10 +120,14 @@ export function useClosingWorkflow(
   );
 
   const hasRestoredSessionRef = React.useRef(Boolean(initialStep));
+  const latestFetchSeqRef = React.useRef(0);
   const reviewConfirmedRef = React.useRef(reviewConfirmed);
   const tanggalJatuhTempoRef = React.useRef(tanggalJatuhTempo);
-  reviewConfirmedRef.current = reviewConfirmed;
-  tanggalJatuhTempoRef.current = tanggalJatuhTempo;
+
+  React.useEffect(() => {
+    reviewConfirmedRef.current = reviewConfirmed;
+    tanggalJatuhTempoRef.current = tanggalJatuhTempo;
+  }, [reviewConfirmed, tanggalJatuhTempo]);
 
   // Sinkronkan bila tab lain mengubah periode aktif di memori bersama
   React.useEffect(() => {
@@ -165,7 +170,10 @@ export function useClosingWorkflow(
         if (typeof parsed.reviewConfirmed === 'boolean') {
           setReviewConfirmed(parsed.reviewConfirmed);
         }
-        if (parsed.tanggalJatuhTempo) {
+        if (
+          parsed.tanggalJatuhTempo &&
+          isValidIsoCalendarDate(parsed.tanggalJatuhTempo)
+        ) {
           setTanggalJatuhTempo(parsed.tanggalJatuhTempo);
         } else if (syncedPeriode) {
           setTanggalJatuhTempo(computeDefaultDueDate(syncedPeriode));
@@ -213,9 +221,10 @@ export function useClosingWorkflow(
     }
   }, [periode, activeWizardStep, reviewConfirmed, tanggalJatuhTempo]);
 
-  // 3. Fungsi pemuat data dengan Stale-While-Revalidate (TIDAK bergantung pada reviewConfirmed / tanggalJatuhTempo!)
+  // 3. Fungsi pemuat data dengan Stale-While-Revalidate + Proteksi Race-Condition Lintas Periode
   const fetchAndApplyBundle = React.useCallback(
     async (targetPeriode: string, options?: { force?: boolean }) => {
+      const seq = ++latestFetchSeqRef.current;
       const cached = getCachedClosingBundle(targetPeriode);
       if (cached) {
         setStages(cached.stages);
@@ -229,7 +238,6 @@ export function useClosingWorkflow(
         }
         setRefreshing(true);
       } else {
-        // Hanya set loading penuh jika belum ada pratinjau sama sekali di layar
         setPratinjau((prev) => {
           if (!prev) setLoading(true);
           else setRefreshing(true);
@@ -239,6 +247,8 @@ export function useClosingWorkflow(
 
       try {
         const bundle = await fetchClosingBundle(targetPeriode, options);
+        if (seq !== latestFetchSeqRef.current) return;
+
         setStages(bundle.stages);
         setPratinjau(bundle.pratinjau);
         setStandAngkatList(bundle.standAngkatList);
@@ -246,7 +256,7 @@ export function useClosingWorkflow(
 
         if (bundle.pratinjau?.audit?.tanggalJatuhTempo) {
           const savedIso = bundle.pratinjau.audit.tanggalJatuhTempo.slice(0, 10);
-          if (/^\d{4}-\d{2}-\d{2}$/.test(savedIso)) {
+          if (isValidIsoCalendarDate(savedIso)) {
             setTanggalJatuhTempo(savedIso);
           }
         }
@@ -266,6 +276,7 @@ export function useClosingWorkflow(
           hasRestoredSessionRef.current = true;
         }
       } catch (err) {
+        if (seq !== latestFetchSeqRef.current) return;
         setFeedback(
           buildOperatorErrorFeedback(
             err,
@@ -273,8 +284,10 @@ export function useClosingWorkflow(
           ),
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === latestFetchSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [],
@@ -481,7 +494,7 @@ export function useClosingWorkflow(
       actionLoading,
       periode,
       targetBulanBaru,
-      pratinjau?.status,
+      pratinjau,
       fetchAndApplyBundle,
     ],
   );

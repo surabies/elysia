@@ -10,6 +10,7 @@ import {
   TaaServiceRatioChart,
   BillingComponentsChart,
 } from "./charts";
+import { DrdBlockChart } from "./DrdBlockChart";
 
 // Re-export shared primitives and core chart components for backwards compatibility
 export * from "./charts";
@@ -27,6 +28,14 @@ export {
 export function DrdCharts({ data }: { data: DrdSummary }) {
   return (
     <div className="space-y-4">
+      {/* Baris 0: Struktur Tarif Progresif Blok 1-4 */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <DrdBlockChart data={data.dataBlokProgresif} />
+        </div>
+        <TaaServiceRatioChart data={data.dataTaaStatus} />
+      </div>
+
       {/* Baris 1: Sisi Spasial & Volume Layanan */}
       <div className="grid gap-4 xl:grid-cols-2">
         <KelurahanBillingChart data={data.dataKelurahan} />
@@ -43,9 +52,8 @@ export function DrdCharts({ data }: { data: DrdSummary }) {
       </div>
 
       {/* Baris 3: Distribusi Proporsi Finansial & Risiko */}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <TariffDistributionChart data={data.dataTarif} />
-        <TaaServiceRatioChart data={data.dataTaaStatus} />
         <BillingComponentsChart data={data.dataTagihanKomposisi} />
       </div>
     </div>

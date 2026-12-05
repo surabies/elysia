@@ -8,6 +8,7 @@ import type {
 } from "ag-grid-community";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
+import { invalidateDrdCache } from "../lib/drd-api";
 import { Button } from "@/components/ui/button";
 import { useRbac } from "@/components/layout/shell/RbacContext";
 import {
@@ -28,6 +29,7 @@ interface DrdTableProps {
   footer?: DrdRow;
   period: string;
   tab: Exclude<DrdTab, "ringkasan">;
+  onRowClick?: (row: DrdRow) => void;
 }
 
 const numberFormatter = new Intl.NumberFormat("id-ID", {
@@ -57,6 +59,18 @@ const COLUMN_WIDTHS: Record<string, number> = {
   totalTagihan: 150,
   airKotor: 120,
   kondisi: 150,
+  ruteKode: 95,
+  blokM3: 70,
+  standLalu: 105,
+  standAkhir: 105,
+  rataM3: 115,
+  tarifEfektif: 110,
+  pangsaPersen: 100,
+  deltaRpPersen: 115,
+  biayaTetap: 135,
+  seksiNama: 170,
+  petugasNama: 140,
+  jumlahTaa: 100,
 };
 
 function columnWidth(key: string) {
@@ -113,6 +127,10 @@ const TAB_METADATA: Record<
   Exclude<DrdTab, "ringkasan">,
   { title: string; subtitle: string }
 > = {
+  rute: {
+    title: "Rekapitulasi per Rute Baca (Cater)",
+    subtitle: "Distribusi pelanggan, kubikasi, TAA, dan tagihan per rute pembacaan",
+  },
   kelurahan: {
     title: "Rekapitulasi Tagihan per Kelurahan",
     subtitle: "Rincian lembar rekening, kubikasi pemakaian, dan total tagihan per wilayah",
@@ -153,6 +171,7 @@ export function DrdTable({
   footer,
   period,
   tab,
+  onRowClick,
 }: DrdTableProps) {
   const { isSuperAdmin } = useRbac();
   const canEditPopulation = isSuperAdmin && tab === "cakupan";
@@ -310,6 +329,7 @@ export function DrdTable({
           rowNodes: [event.node],
           columns: ["persentaseCakupan"],
         });
+        invalidateDrdCache();
         toast.success("Jumlah penduduk berhasil disimpan.");
       } catch (error) {
         event.node.setDataValue("jumlahPenduduk", event.oldValue);
@@ -343,7 +363,7 @@ export function DrdTable({
   );
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col p-3 sm:p-5 lg:p-6 overflow-hidden">
+    <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
       <DataGrid
         judul={tabMeta.title}
         rowData={gridRows}
@@ -352,7 +372,10 @@ export function DrdTable({
         pinnedBottomRowData={footer ? [footer] : undefined}
         rowHeight={rowHeight}
         onCellValueChanged={onCellValueChanged}
-        checkbox={true}
+        checkbox={false}
+        onRowClicked={
+          onRowClick ? (data) => onRowClick(data as DrdRow) : undefined
+        }
         showToolbar={false}
         theme={temaVercelGrid}
         headerTabel={headerTabel}

@@ -13,11 +13,13 @@ import {
   carryForwardPeriode,
   db,
   daftarCatat,
+  nextPeriode,
   periodePenagihan,
   user,
 } from '@cater/db';
-
-const bulanBaruInFlightLocks = new Set<string>();
+import { ClosingError } from './closing-errors';
+import { withPeriodeLocks } from './closing-lock';
+import { assertPeriodeValid } from './closing-validation';
 
 export interface BukaBulanBaruInput {
   periodeLalu: string;
@@ -37,93 +39,100 @@ export class BulanBaruService {
    * Menginisialisasi siklus penagihan bulan baru (N+1) secara menyeluruh dalam satu langkah.
    */
   async bukaBulanBaru(input: BukaBulanBaruInput): Promise<HasilBukaBulanBaru> {
-    const { periodeLalu, periodeBaru, userId } = input;
-    const lockKey = `bulan-baru:${periodeBaru}`;
-
-    if (bulanBaruInFlightLocks.has(lockKey)) {
-      throw new Error(
-        `Proses pembukaan jadwal bulan baru ${periodeBaru} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`
+    const { periodeLalu, periodeBaru } = input;
+    assertPeriodeValid(periodeLalu, 'Periode sebelumnya');
+    assertPeriodeValid(periodeBaru, 'Periode baru');
+    if (periodeBaru !== nextPeriode(periodeLalu)) {
+      throw new ClosingError(
+        'VALIDATION',
+        `Periode baru harus tepat satu bulan setelah ${periodeLalu} (yaitu ${nextPeriode(periodeLalu)}), bukan ${periodeBaru}.`,
       );
     }
 
-    bulanBaruInFlightLocks.add(lockKey);
+    return withPeriodeLocks(
+      [periodeLalu, periodeBaru],
+      `Proses pembukaan jadwal bulan baru ${periodeBaru} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`,
+      () => this.jalankanBukaBulanBaru(input),
+    );
+  }
 
-    try {
-      const [periodeSumber] = await db
-        .select({
-          status: periodePenagihan.status,
-          masterPelConfirmedAt: periodePenagihan.masterPelConfirmedAt,
-          masterPelTarget: periodePenagihan.masterPelTarget,
-        })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, periodeLalu))
-        .limit(1);
-      if (periodeSumber?.status !== 'TERKUNCI') {
-        throw new Error(
-          `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci.`
-        );
-      }
-      if (
-        !periodeSumber.masterPelConfirmedAt ||
-        periodeSumber.masterPelTarget !== periodeBaru
-      ) {
-        throw new Error(
-          `PEL periode ${periodeLalu} belum dikonfirmasi untuk target ${periodeBaru}. Pratinjau dan konfirmasi PEL terlebih dahulu agar daftar DPM mengikuti roster resmi.`
-        );
-      }
+  private async jalankanBukaBulanBaru(
+    input: BukaBulanBaruInput,
+  ): Promise<HasilBukaBulanBaru> {
+    const { periodeLalu, periodeBaru, userId } = input;
 
-      const targetRows = await db
-        .select({ nolg: daftarCatat.nolg })
-        .from(daftarCatat)
-        .where(eq(daftarCatat.periode, periodeBaru));
-      const targetNolgs = new Set(targetRows.map((row) => row.nolg));
-      if (targetNolgs.size === 0) {
-        throw new Error(
-          `PEL ${periodeLalu} sudah ditandai dikonfirmasi, tetapi roster DPM ${periodeBaru} kosong. Tidak ada data yang diubah.`
-        );
-      }
-
-      let validUserId: string | null = null;
-      if (userId) {
-        const [existingUser] = await db
-          .select({ id: user.id })
-          .from(user)
-          .where(eq(user.id, userId))
-          .limit(1);
-        validUserId = existingUser?.id ?? null;
-      }
-
-      // 1. Pastikan nomor urut kunjungan rute pelanggan yang masih kosong/0 sudah rapi sebelum carry-forward
-      await db.execute(sql`
-        WITH ranked AS (
-          SELECT nolg, ROW_NUMBER() OVER (PARTITION BY coalesce(rute_kode, 'DEFAULT') ORDER BY nolg ASC)::int AS seq_num
-          FROM pelanggan
-        )
-        UPDATE pelanggan AS p
-        SET no_urut_rute = ranked.seq_num,
-            updated_at = NOW()
-        FROM ranked
-        WHERE p.nolg = ranked.nolg
-          AND (p.no_urut_rute IS NULL OR p.no_urut_rute <= 0)
-      `);
-
-      // 2. Carry forward only the PEL-confirmed roster; master status is not the target authority.
-      const hasil = await carryForwardPeriode({
-        periodeLalu,
-        periodeBaru,
-        userId: validUserId,
-        includeOnlyNolgs: targetNolgs,
-      });
-
-      return {
-        periodeBaru: hasil.periodeBaru,
-        totalDpmDiterbitkan: hasil.totalDpmDiterbitkan,
-        dilewatiDicabut: hasil.dilewatiDicabut,
-        message: `Jadwal bulan baru ${periodeBaru} berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
-      };
-    } finally {
-      bulanBaruInFlightLocks.delete(lockKey);
+    const [periodeSumber] = await db
+      .select({
+        status: periodePenagihan.status,
+        masterPelConfirmedAt: periodePenagihan.masterPelConfirmedAt,
+        masterPelTarget: periodePenagihan.masterPelTarget,
+      })
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeLalu))
+      .limit(1);
+    if (periodeSumber?.status !== 'TERKUNCI') {
+      throw new Error(
+        `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci.`
+      );
     }
+    if (
+      !periodeSumber.masterPelConfirmedAt ||
+      periodeSumber.masterPelTarget !== periodeBaru
+    ) {
+      throw new Error(
+        `PEL periode ${periodeLalu} belum dikonfirmasi untuk target ${periodeBaru}. Pratinjau dan konfirmasi PEL terlebih dahulu agar daftar DPM mengikuti roster resmi.`
+      );
+    }
+
+    const targetRows = await db
+      .select({ nolg: daftarCatat.nolg })
+      .from(daftarCatat)
+      .where(eq(daftarCatat.periode, periodeBaru));
+    const targetNolgs = new Set(targetRows.map((row) => row.nolg));
+    if (targetNolgs.size === 0) {
+      throw new Error(
+        `PEL ${periodeLalu} sudah ditandai dikonfirmasi, tetapi roster DPM ${periodeBaru} kosong. Tidak ada data yang diubah.`
+      );
+    }
+
+    let validUserId: string | null = null;
+    if (userId) {
+      const [existingUser] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1);
+      validUserId = existingUser?.id ?? null;
+    }
+
+    // 1. Pastikan nomor urut kunjungan rute pelanggan yang masih kosong/0 sudah rapi sebelum carry-forward
+    await db.execute(sql`
+      WITH ranked AS (
+        SELECT nolg, ROW_NUMBER() OVER (PARTITION BY coalesce(rute_kode, 'DEFAULT') ORDER BY nolg ASC)::int AS seq_num
+        FROM pelanggan
+      )
+      UPDATE pelanggan AS p
+      SET no_urut_rute = ranked.seq_num,
+          updated_at = NOW()
+      FROM ranked
+      WHERE p.nolg = ranked.nolg
+        AND (p.no_urut_rute IS NULL OR p.no_urut_rute <= 0)
+    `);
+
+    // 2. Carry forward only the PEL-confirmed roster; master status is not the target authority.
+    const hasil = await carryForwardPeriode({
+      periodeLalu,
+      periodeBaru,
+      userId: validUserId,
+      includeOnlyNolgs: targetNolgs,
+    });
+
+    return {
+      periodeBaru: hasil.periodeBaru,
+      totalDpmDiterbitkan: hasil.totalDpmDiterbitkan,
+      dilewatiDicabut: hasil.dilewatiDicabut,
+      message: `Jadwal bulan baru ${periodeBaru} berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
+    };
   }
 }
 

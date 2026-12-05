@@ -35,6 +35,7 @@ import {
   formatPeriodeLabelId,
   formatRupiahId,
   formatTanggalWaktuId,
+  isValidIsoCalendarDate,
 } from '../lib/closing-format';
 import type {
   ClosingConsoleTab,
@@ -67,20 +68,21 @@ interface ClosingWizardStepperProps {
   onOpenDialog: (dialog: ActiveClosingDialog) => void;
   onSelectTab: (tab: ClosingConsoleTab) => void;
   onExecuteStageAction: (stageId: string) => void;
+  pelReconciliationSlot?: React.ReactNode;
 }
 
 function DeltaPill({ value }: { value: number | undefined }) {
   if (value === undefined || Number.isNaN(value)) return null;
   if (value > 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-emerald-600 dark:text-emerald-400">
+      <span className="inline-flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-(--ds-green-900)">
         <ArrowUpRight className="size-3" />+{value}%
       </span>
     );
   }
   if (value < 0) {
     return (
-      <span className="inline-flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-400">
+      <span className="inline-flex items-center gap-0.5 font-mono text-[11px] tabular-nums text-(--ds-amber-900)">
         <ArrowDownRight className="size-3" />
         {value}%
       </span>
@@ -116,6 +118,7 @@ export function ClosingWizardStepper({
   onTanggalJatuhTempoChange,
   onOpenDialog,
   onExecuteStageAction,
+  pelReconciliationSlot,
 }: ClosingWizardStepperProps) {
   const isTerkunci = pratinjau?.status === 'TERKUNCI';
 
@@ -181,9 +184,7 @@ export function ClosingWizardStepper({
   ].filter(Boolean).length;
   const remainingGatesCount = 5 - gatesDoneCount;
 
-  const isDueDateValid = Boolean(
-    tanggalJatuhTempo && !Number.isNaN(new Date(tanggalJatuhTempo).getTime()),
-  );
+  const isDueDateValid = isValidIsoCalendarDate(tanggalJatuhTempo);
   const isClosingReady = Boolean(
     !loading &&
       !actionLoading &&
@@ -321,7 +322,7 @@ export function ClosingWizardStepper({
               <DeltaPill value={perbandingan.ringkasan.deltaRpPersen} />
             )}
           </div>
-          <div className="font-mono text-base font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+          <div className="font-mono text-base font-semibold tabular-nums text-(--ds-green-900)">
             {loading ? '—' : formatRupiahId(pratinjau?.perkiraan.totalTagihan)}
           </div>
           <p className="text-[11px] text-muted-foreground">
@@ -731,10 +732,10 @@ export function ClosingWizardStepper({
 
           {/* Catatan Informasi Non-Blocking (mis. MB data meter belum lengkap) */}
           {peringatanList.length > 0 && (
-            <div className="border-t border-border bg-blue-50/35 px-4 py-2.5 text-[11px] dark:bg-blue-950/20">
+            <div className="border-t border-border bg-(--ds-blue-100) px-4 py-2.5 text-[11px]">
               <div className="flex items-start gap-2">
-                <Info className="mt-0.5 size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                <div className="space-y-0.5 text-muted-foreground">
+                <Info className="mt-0.5 size-3.5 shrink-0 text-(--ds-blue-700)" />
+                <div className="space-y-0.5 text-(--ds-blue-900)">
                   {peringatanList.map((p) => (
                     <p key={p.kode}>{p.pesan}</p>
                   ))}
@@ -751,7 +752,7 @@ export function ClosingWizardStepper({
           className={cn(
             'flex h-full flex-col overflow-hidden border p-0 lg:col-span-5',
             isTerkunci
-              ? 'border-emerald-500/40'
+              ? 'border-(--ds-green-400)'
               : pratinjau?.bisaDitutup
                 ? 'border-foreground/50'
                 : 'border-border',
@@ -916,8 +917,8 @@ export function ClosingWizardStepper({
                   className={cn(
                     'flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 transition-colors duration-150 select-none',
                     reviewConfirmed
-                      ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
-                      : 'border-border bg-muted/15 hover:bg-muted/30',
+                      ? 'border-(--ds-green-400) bg-(--ds-green-100)'
+                      : 'border-border bg-(--ds-gray-100)/50 hover:bg-(--ds-gray-100)',
                   )}
                 >
                   <Checkbox
@@ -976,12 +977,14 @@ export function ClosingWizardStepper({
       </div>
 
       {/* ================================================================== */}
-      {/* BARIS 3: INISIALISASI PERIODE BARU (CARRY-FORWARD N+1)             */}
+      {/* BARIS 3: REKONSILIASI MASTER PEL & INISIALISASI PERIODE BARU (N+1)  */}
       {/* ================================================================== */}
+      {pelReconciliationSlot}
+
       <Card
         className={cn(
           'overflow-hidden border p-4',
-          isTerkunci ? 'border-border bg-card' : 'border-border bg-muted/20',
+          isTerkunci ? 'border-border bg-card' : 'border-border bg-(--ds-gray-100)/45',
           (highlightStage === 'create-bulan-baru' ||
             highlightStage === 'sync-pelanggan-baru' ||
             highlightStage === 'update-data-pelanggan') &&

@@ -1,3 +1,10 @@
 export { DrdCharts } from './components/DrdCharts';
 export { DrdNavbarControls } from './components/DrdNavbarControls';
 export { DrdCsvExportButton, DrdTable } from './components/DrdTable';
+export { DrdConsoleView } from './components/DrdConsoleView';
+export { DrdSubNavBar } from './components/DrdSubNavBar';
+export { DrdClosingBanner } from './components/DrdClosingBanner';
+export { DrdTelemetryStrip } from './components/DrdTelemetryStrip';
+export { DrdBlockChart } from './components/DrdBlockChart';
+export { DrdBillInspector } from './components/DrdBillInspector';
+export { DrdExportMenu } from './components/DrdExportMenu';

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   BookOpen,
@@ -69,6 +70,38 @@ interface ClosingDialogsProps {
   onOpenFullGuide?: (tab: ClosingConsoleTab) => void;
 }
 
+function DialogTransactionBar({
+  active,
+  label,
+}: {
+  active: boolean;
+  label: string;
+}) {
+  if (!active) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-1.5 rounded-md border border-(--ds-blue-400) bg-(--ds-blue-100) px-3 py-2 text-xs text-(--ds-blue-900)"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <Spinner className="size-3.5" />
+          <span>{label}</span>
+        </span>
+        <span className="font-mono text-[10px]">Transaksi Atomik</span>
+      </div>
+      <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-(--ds-blue-200)">
+        <motion.div
+          animate={{ x: ['-100%', '220%'] }}
+          transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+          className="h-full w-2/5 rounded-full bg-(--ds-blue-700)"
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ClosingDialogs({
   periode,
   pratinjau,
@@ -77,7 +110,6 @@ export function ClosingDialogs({
   onDialogChange,
   actionLoading,
   tanggalJatuhTempo,
-  onTanggalJatuhTempoChange,
   targetBulanBaru,
   onTargetBulanBaruChange,
   confirmPhraseInput,
@@ -108,7 +140,7 @@ export function ClosingDialogs({
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <Sparkles className="size-4 text-blue-600 dark:text-blue-400" />
+              <Sparkles className="size-4 text-(--ds-blue-700)" />
               <span>Cara Menjalankan Tutup Bulan dengan Aman</span>
             </DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
@@ -118,10 +150,10 @@ export function ClosingDialogs({
           </DialogHeader>
 
           <div className="grid grid-cols-1 gap-3 py-2 sm:grid-cols-2">
-            <div className="space-y-1 rounded-lg border border-border bg-muted/35 p-3.5">
+            <div className="space-y-1 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span>1. Ikuti Tahap 1 s/d 4</span>
+                <CheckCircle2 className="size-4 text-(--ds-green-700)" />
+                <span>1. Ikuti Tahap 1 s/d 5</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Kerjakan berurutan dari kiri ke kanan. Tombol lanjut otomatis
@@ -129,9 +161,9 @@ export function ClosingDialogs({
               </p>
             </div>
 
-            <div className="space-y-1 rounded-lg border border-border bg-muted/35 p-3.5">
+            <div className="space-y-1 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <ShieldCheck className="size-4 text-blue-600 dark:text-blue-400" />
+                <ShieldCheck className="size-4 text-(--ds-blue-700)" />
                 <span>2. Proteksi Anomali Otomatis</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
@@ -140,24 +172,24 @@ export function ClosingDialogs({
               </p>
             </div>
 
-            <div className="space-y-1 rounded-lg border border-border bg-muted/35 p-3.5">
+            <div className="space-y-1 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <Lock className="size-4 text-red-600 dark:text-red-400" />
+                <Lock className="size-4 text-(--ds-red-700)" />
                 <span>3. Konfirmasi Bertingkat</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Penguncian buku DRD pada Tahap 3 dilindungi verifikasi kata
-                kunci eksplisit dan transaksi database atomik.
+                Penguncian buku DRD dilindungi verifikasi kata kunci eksplisit
+                dan transaksi database atomik.
               </p>
             </div>
 
-            <div className="space-y-1 rounded-lg border border-border bg-muted/35 p-3.5">
+            <div className="space-y-1 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                 <RefreshCw className="size-4 text-foreground" />
-                <span>4. Carry-Forward Bulan Baru</span>
+                <span>4. Rekonsiliasi PEL &amp; N+1</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Setelah buku dikunci, Tahap 4 otomatis menyiapkan DPM bulan
+                Setelah buku dikunci, terapkan berkas PEL lalu buka DPM bulan
                 berikutnya dengan stand akhir bulan ini sebagai stand awal.
               </p>
             </div>
@@ -186,15 +218,19 @@ export function ClosingDialogs({
         </DialogContent>
       </Dialog>
 
-      {/* DIALOG 1: PENGESAHAN BACAAN METER MASSAL (LANGKAH 2) */}
+      {/* DIALOG 1: PENGESAHAN BACAAN METER MASSAL (APPROVED_FINAL) */}
       <Dialog
         open={activeDialog === 'posting'}
-        onOpenChange={(open) => !open && onDialogChange(null)}
+        onOpenChange={(open) => !open && !actionLoading && onDialogChange(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          onPointerDownOutside={(e) => actionLoading && e.preventDefault()}
+          onEscapeKeyDown={(e) => actionLoading && e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <ShieldCheck className="size-4 text-blue-600 dark:text-blue-400" />
+              <ShieldCheck className="size-4 text-(--ds-blue-700)" />
               <span>
                 Sahkan Bacaan Meter {formatPeriodeLabelId(periode)}
               </span>
@@ -207,7 +243,7 @@ export function ClosingDialogs({
           </DialogHeader>
 
           <div className="space-y-3 py-2">
-            <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3.5 text-xs">
+            <div className="space-y-2 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Periode Penagihan</span>
                 <span className="font-mono font-semibold text-foreground">
@@ -226,15 +262,23 @@ export function ClosingDialogs({
                 <span className="text-muted-foreground">
                   Jumlah yang Akan Disahkan
                 </span>
-                <span className="font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                <span className="font-mono font-semibold tabular-nums text-(--ds-amber-900)">
                   {formatAngkaId(siapDisahkanCount)} SL
                 </span>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Setelah disahkan, Anda masih dapat meninjau estimasi nilai rupiah
-              tagihan pada Tahap 3 sebelum mengunci buku secara permanen.
-            </p>
+
+            <DialogTransactionBar
+              active={actionLoading}
+              label={`Mengesahkan ${formatAngkaId(siapDisahkanCount)} bacaan meter...`}
+            />
+
+            {!actionLoading && (
+              <p className="text-xs text-muted-foreground">
+                Setelah disahkan, Anda masih dapat meninjau estimasi nilai rupiah
+                tagihan sebelum mengunci buku secara permanen.
+              </p>
+            )}
           </div>
 
           <DialogFooter className="gap-2">
@@ -270,10 +314,14 @@ export function ClosingDialogs({
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent
+          className="sm:max-w-lg"
+          onPointerDownOutside={(e) => actionLoading && e.preventDefault()}
+          onEscapeKeyDown={(e) => actionLoading && e.preventDefault()}
+        >
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-100 text-red-700 dark:border-red-900/60 dark:bg-red-950 dark:text-red-400">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-(--ds-red-400) bg-(--ds-red-100) text-(--ds-red-900)">
                 <Lock className="size-4" />
               </div>
               <div>
@@ -290,7 +338,7 @@ export function ClosingDialogs({
 
           <div className="space-y-3.5 py-1">
             {/* Ringkasan Dampak */}
-            <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3.5 text-xs">
+            <div className="space-y-2 rounded-lg border border-border bg-(--ds-gray-100)/60 p-3.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
                   Periode yang Dikunci
@@ -319,7 +367,7 @@ export function ClosingDialogs({
                 <span className="text-muted-foreground">
                   Total Nilai Tagihan Resmi
                 </span>
-                <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                <span className="font-mono font-bold tabular-nums text-(--ds-green-900)">
                   {formatRupiahId(pratinjau?.perkiraan.totalTagihan)}
                 </span>
               </div>
@@ -334,37 +382,34 @@ export function ClosingDialogs({
             </div>
 
             {/* Kontrak Vercel Geist: Operasi Kritis & Konfirmasi Bertingkat */}
-            <div className="space-y-3 rounded-lg border border-red-200 bg-red-50/30 p-4 dark:border-red-950/60 dark:bg-red-950/20">
+            <div className="space-y-3 rounded-lg border border-(--ds-red-400) bg-(--ds-red-100) p-4">
               <div className="flex items-start gap-3">
-                <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400">
+                <div className="flex size-7 shrink-0 items-center justify-center rounded-md border border-(--ds-red-400) bg-card text-(--ds-red-700)">
                   <AlertTriangle className="size-4" />
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-semibold text-red-700 dark:text-red-400">
+                    <h4 className="text-xs font-semibold text-(--ds-red-900)">
                       Operasi Kritis &amp; Konfirmasi Bertingkat
                     </h4>
-                    <Badge
-                      variant="destructive"
-                      className="px-1.5 py-0 font-mono text-[9px]"
-                    >
+                    <Badge variant="red" size="sm" className="font-mono">
                       Irreversible
                     </Badge>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="text-[11px] leading-relaxed text-(--ds-red-900)/85">
                     Setelah dikunci, seluruh catatan bacaan meter periode{' '}
                     {periode} tidak dapat diubah kembali oleh petugas.
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-red-200/50 pt-2 dark:border-red-900/30">
+              <div className="space-y-2 border-t border-(--ds-red-400)/50 pt-2.5">
                 <label
                   htmlFor="closing-confirm-phrase"
-                  className="block text-xs text-muted-foreground"
+                  className="block text-xs text-(--ds-red-900)"
                 >
                   Ketik kata verifikasi{' '}
-                  <span className="rounded bg-red-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-red-700 dark:bg-red-950/80 dark:text-red-400">
+                  <span className="rounded border border-(--ds-red-400) bg-card px-1.5 py-0.5 font-mono text-[11px] font-bold text-(--ds-red-900)">
                     {expectedPhrase}
                   </span>{' '}
                   untuk mengaktifkan tombol eksekusi:
@@ -376,10 +421,16 @@ export function ClosingDialogs({
                   placeholder={`Ketik ${expectedPhrase}...`}
                   autoComplete="off"
                   autoFocus
-                  className="h-8 border-red-200 bg-card font-mono text-xs uppercase focus-visible:border-red-500 focus-visible:ring-red-500/20 dark:border-red-900/60"
+                  disabled={actionLoading}
+                  className="h-8 border-(--ds-red-400) bg-card font-mono text-xs uppercase"
                 />
               </div>
             </div>
+
+            <DialogTransactionBar
+              active={actionLoading}
+              label={`Menerbitkan ${formatAngkaId(pratinjau?.perkiraan.jumlahSl)} rekening DRD & mengunci buku...`}
+            />
           </div>
 
           <DialogFooter className="gap-2">
@@ -409,12 +460,16 @@ export function ClosingDialogs({
         </DialogContent>
       </Dialog>
 
-      {/* DIALOG 3: PERSIAPAN JADWAL BULAN BARU (TAHAP 4) */}
+      {/* DIALOG 3: PERSIAPAN JADWAL BULAN BARU (N+1) */}
       <Dialog
         open={activeDialog === 'bulan-baru'}
-        onOpenChange={(open) => !open && onDialogChange(null)}
+        onOpenChange={(open) => !open && !actionLoading && onDialogChange(null)}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          onPointerDownOutside={(e) => actionLoading && e.preventDefault()}
+          onEscapeKeyDown={(e) => actionLoading && e.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
               <Calendar className="size-4 text-foreground" />
@@ -448,14 +503,23 @@ export function ClosingDialogs({
                 onChange={(e) => onTargetBulanBaruChange(e.target.value)}
                 className="max-w-xs font-mono"
                 placeholder="202612"
+                maxLength={6}
+                disabled={actionLoading}
               />
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Sambungan hanya dilewati setelah bacaan akhir R-Nomor atau keputusan
-              rekonsiliasi manusia dinyatakan final. Data master bulan baru (N+1)
-              tidak boleh dicabut otomatis hanya karena status pembacaan atau proses
-              sistem. Proses ini idempoten (aman dijalankan ulang tanpa membuat data ganda).
-            </p>
+
+            <DialogTransactionBar
+              active={actionLoading}
+              label={`Menyalin stand akhir ${periode} ke target DPM ${targetBulanBaru}...`}
+            />
+
+            {!actionLoading && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Sambungan hanya dilewati setelah bacaan akhir R-Nomor atau
+                keputusan rekonsiliasi PEL dinyatakan final. Proses ini idempoten
+                (aman dijalankan ulang tanpa membuat data ganda).
+              </p>
+            )}
           </div>
 
           <DialogFooter className="gap-2">
@@ -481,10 +545,10 @@ export function ClosingDialogs({
         </DialogContent>
       </Dialog>
 
-      {/* DIALOG 4: PERSETUJUAN PERGANTIAN METER / STAND ANGKAT (LANGKAH 1) */}
+      {/* DIALOG 4: PERSETUJUAN PERGANTIAN METER / STAND ANGKAT */}
       <Dialog
         open={activeDialog === 'mutasi'}
-        onOpenChange={(open) => !open && onDialogChange(null)}
+        onOpenChange={(open) => !open && !actionLoading && onDialogChange(null)}
       >
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
@@ -503,7 +567,7 @@ export function ClosingDialogs({
           <div className="max-h-96 overflow-y-auto rounded-lg border border-border">
             <Table>
               <TableHeader>
-                <TableRow>
+                <TableRow className="bg-(--ds-gray-100)">
                   <TableHead>No. SL</TableHead>
                   <TableHead>Meter Lama</TableHead>
                   <TableHead className="text-right">Stand Angkat</TableHead>
@@ -540,7 +604,7 @@ export function ClosingDialogs({
                         <TableCell className="font-mono text-xs text-muted-foreground">
                           {m.noMeterLama}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs tabular-nums text-amber-600 dark:text-amber-400">
+                        <TableCell className="text-right font-mono text-xs tabular-nums text-(--ds-amber-900)">
                           {m.standAngkat !== null
                             ? formatAngkaId(m.standAngkat)
                             : 'Belum diisi'}
@@ -548,7 +612,7 @@ export function ClosingDialogs({
                         <TableCell className="font-mono text-xs text-muted-foreground">
                           {m.noMeterBaru ?? 'Belum diisi'}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <TableCell className="text-right font-mono text-xs tabular-nums text-(--ds-green-900)">
                           {formatAngkaId(m.standPasang)}
                         </TableCell>
                         <TableCell className="text-center">
@@ -591,9 +655,8 @@ export function ClosingDialogs({
                                     ? 'No. Meter Baru dan Stand Angkat wajib lengkap sebelum disetujui'
                                     : undefined
                                 }
-                                className="text-emerald-700 dark:text-emerald-400"
                               >
-                                <Check className="size-3" />
+                                <Check className="size-3 text-(--ds-green-700)" />
                                 <span>Setujui</span>
                               </Button>
                               <Button
@@ -604,9 +667,8 @@ export function ClosingDialogs({
                                   onVerifyStandAngkat(m.id, 'REJECTED')
                                 }
                                 disabled={actionLoading}
-                                className="text-destructive"
                               >
-                                <X className="size-3" />
+                                <X className="size-3 text-(--ds-red-700)" />
                                 <span>Tolak</span>
                               </Button>
                             </div>
@@ -631,6 +693,7 @@ export function ClosingDialogs({
               type="button"
               variant="outline"
               size="sm"
+              disabled={actionLoading}
               onClick={() => onDialogChange(null)}
             >
               Tutup

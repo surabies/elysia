@@ -104,7 +104,7 @@ export function HeroSection({ content }: HeroSectionProps) {
             </div>
           </motion.div>
 
-          {/* Kolom Video: Compact 16:10 di Mobile agar 1 layar muat dengan Command Hub, Penuh 4:5 di Desktop */}
+          {/* Kolom Video: Rasio penuh 4:5, tetap responsif untuk layar mobile */}
           <motion.div
             style={{ y: videoY, scale: videoScale }}
             className="relative w-full flex justify-center md:justify-end max-md:order-1"
@@ -113,7 +113,7 @@ export function HeroSection({ content }: HeroSectionProps) {
               aria-hidden="true"
               className="pointer-events-none absolute -inset-4 rounded-4xl bg-linear-to-tr from-[#0070f3]/12 via-emerald-500/8 to-transparent blur-2xl"
             />
-            <div className="relative w-full aspect-16/10 max-h-[220px] sm:max-h-[280px] md:max-h-220 md:aspect-4/5 rounded-2xl md:rounded-3xl overflow-hidden bg-neutral-950 shadow-xl md:shadow-2xl shadow-neutral-950/15 ring-1 ring-neutral-900/10 md:h-[calc(100vh-140px)] md:w-auto">
+            <div className="relative w-full aspect-4/5 md:max-h-220 rounded-2xl md:rounded-3xl overflow-hidden bg-neutral-950 shadow-xl md:shadow-2xl shadow-neutral-950/15 ring-1 ring-neutral-900/10">
               <HlsVideo
                 src={content.videoSrc}
                 className="w-full h-full object-cover"

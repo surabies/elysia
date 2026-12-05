@@ -275,6 +275,62 @@ export function isIncludedInCarryForward({
   return !NONAKTIF_MASTER_STATUSES.has(status.trim().toUpperCase());
 }
 
+export interface RouteReadingOrderCandidate {
+  nolg: string;
+  ruteKode: string | null;
+  urutanSaatIni: number | null;
+  tglCatatSebelumnya: Date | null;
+  ruteCatatSebelumnya: string | null;
+}
+
+export function rankRouteReadingOrder(
+  candidates: RouteReadingOrderCandidate[],
+): Map<string, number> {
+  const grouped = new Map<string | null, RouteReadingOrderCandidate[]>();
+  for (const candidate of candidates) {
+    const routeCandidates = grouped.get(candidate.ruteKode) ?? [];
+    routeCandidates.push(candidate);
+    grouped.set(candidate.ruteKode, routeCandidates);
+  }
+
+  const ranks = new Map<string, number>();
+  for (const routeCandidates of grouped.values()) {
+    const hasHistory = (candidate: RouteReadingOrderCandidate) =>
+      candidate.ruteKode !== null &&
+      candidate.ruteCatatSebelumnya === candidate.ruteKode &&
+      candidate.tglCatatSebelumnya instanceof Date &&
+      Number.isFinite(candidate.tglCatatSebelumnya.getTime());
+
+    routeCandidates.sort((a, b) => {
+      const aHasHistory = hasHistory(a);
+      const bHasHistory = hasHistory(b);
+      if (aHasHistory !== bHasHistory) return aHasHistory ? -1 : 1;
+      if (aHasHistory && bHasHistory) {
+        const timeDifference =
+          a.tglCatatSebelumnya!.getTime() - b.tglCatatSebelumnya!.getTime();
+        if (timeDifference !== 0) return timeDifference;
+      }
+
+      const aOrder =
+        a.urutanSaatIni !== null && a.urutanSaatIni > 0
+          ? a.urutanSaatIni
+          : Number.MAX_SAFE_INTEGER;
+      const bOrder =
+        b.urutanSaatIni !== null && b.urutanSaatIni > 0
+          ? b.urutanSaatIni
+          : Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return a.nolg < b.nolg ? -1 : a.nolg > b.nolg ? 1 : 0;
+    });
+
+    routeCandidates.forEach((candidate, index) => {
+      ranks.set(candidate.nolg, index + 1);
+    });
+  }
+
+  return ranks;
+}
+
 export interface CarryForwardPeriodeResult {
   periodeLalu: string;
   periodeBaru: string;
@@ -296,7 +352,8 @@ export interface CarryForwardPeriodeResult {
  *      (fallback ke daftar_catat(N).stand_awal jika bulan N terlewat/belum terbaca, fallback ke stand terakhir historis).
  *    - pakai_lalu(N+1) = COALESCE(pakai_tagih, pakai_m3_revisi, pakai_m3) dari bacaan periode N
  *      (fallback ke daftar_catat(N).pakai_lalu).
- *    - urutan(N+1) = diwarisi dari master pelanggan.no_urut_rute (atau daftar_catat(N).urutan).
+ *    - urutan(N+1) = urutan waktu baca tgl_catat periode N per rute; tanpa riwayat yang cocok,
+ *      urutan master pelanggan.no_urut_rute / daftar_catat(N).urutan menjadi fallback.
  *    - petugas_id(N+1) = daftar_catat(N).petugas_id ?? rute_cater.pencatat_default.
  * 5. Idempoten: Aman dijalankan berulang tanpa membuat duplikat.
  */
@@ -367,6 +424,8 @@ export async function carryForwardPeriode(
     database
       .select({
         nolg: caterBacaMeter.nolg,
+        ruteKode: caterBacaMeter.ruteKode,
+        tglCatat: caterBacaMeter.tglCatat,
         stml: caterBacaMeter.stml,
         stma: caterBacaMeter.stma,
         stmaRevisi: caterBacaMeter.stmaRevisi,
@@ -426,6 +485,24 @@ export async function carryForwardPeriode(
   const caterLaluMap = new Map(caterLaluRows.map((c) => [c.nolg, c]));
   const dpmRNomorMap = new Map(dpmRNomorRows.map((d) => [d.nolg, d]));
   const finalRNomorSet = new Set(finalRNomorRows.map((r) => r.nolg));
+  const routeOrderCandidates = masterRows
+    .filter((m) => m.status.trim().toUpperCase() !== 'DICABUT')
+    .map((m) => {
+      const dpmLalu = dpmLaluMap.get(m.nolg);
+      const caterLalu = caterLaluMap.get(m.nolg);
+      return {
+        nolg: m.nolg,
+        ruteKode: m.ruteKode ?? dpmLalu?.ruteKode ?? null,
+        urutanSaatIni:
+          m.noUrutRute && m.noUrutRute > 0
+            ? m.noUrutRute
+            : dpmLalu?.urutan ?? null,
+        tglCatatSebelumnya: caterLalu?.tglCatat ?? null,
+        ruteCatatSebelumnya:
+          caterLalu?.ruteKode ?? dpmLalu?.ruteKode ?? null,
+      };
+    });
+  const routeOrderRanks = rankRouteReadingOrder(routeOrderCandidates);
 
   // Jika ada pelanggan yang tidak punya bacaan di periodeLalu dan tidak punya standAwal di dpmLalu,
   // ambil bacaan historis terakhir sebelum periodeBaru.
@@ -601,6 +678,12 @@ export async function carryForwardPeriode(
     });
   }
 
+  for (const row of targetDpmRows) {
+    if (row.sumber === 'R_NOMOR') continue;
+    const urutan = routeOrderRanks.get(row.nolg);
+    if (urutan !== undefined) row.urutan = urutan;
+  }
+
   const persistTargetDpm = async (tx: DbTransaction) => {
     // 1. Upsert periodePenagihan(periodeBaru) dengan status BERJALAN
     await tx
@@ -636,7 +719,7 @@ export async function carryForwardPeriode(
           set: {
             ruteKode: sql`EXCLUDED.rute_kode`,
             petugasId: sql`EXCLUDED.petugas_id`,
-            urutan: sql`CASE WHEN ${daftarCatat.urutan} > 0 THEN ${daftarCatat.urutan} ELSE EXCLUDED.urutan END`,
+            urutan: sql`EXCLUDED.urutan`,
             standAwal: sql`CASE WHEN ${daftarCatat.sumber} = 'PBPK' AND EXCLUDED.stand_awal = 0 THEN ${daftarCatat.standAwal} ELSE EXCLUDED.stand_awal END`,
             pakaiLalu: sql`EXCLUDED.pakai_lalu`,
             akumulasiTaksasiM3: sql`EXCLUDED.akumulasi_taksasi_m3`,
@@ -645,6 +728,25 @@ export async function carryForwardPeriode(
             updatedAt: new Date(),
           },
         });
+    }
+
+    const masterOrderRows = [...routeOrderRanks.entries()].map(
+      ([nolg, urutan]) => ({ nolg, urutan }),
+    );
+    for (let i = 0; i < masterOrderRows.length; i += UKURAN_BATCH) {
+      const batch = masterOrderRows.slice(i, i + UKURAN_BATCH);
+      const values = sql.join(
+        batch.map((row) => sql`(${row.nolg}, ${row.urutan})`),
+        sql`,`,
+      );
+      await tx.execute(sql`
+        UPDATE pelanggan AS p
+        SET no_urut_rute = ranked.no_urut_rute::integer,
+            updated_at = NOW()
+        FROM (VALUES ${values}) AS ranked(nolg, no_urut_rute)
+        WHERE p.nolg = ranked.nolg::varchar(20)
+          AND p.no_urut_rute IS DISTINCT FROM ranked.no_urut_rute::integer
+      `);
     }
   };
 

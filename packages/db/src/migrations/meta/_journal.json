@@ -183,6 +183,13 @@
       "when": 1795877119223,
       "tag": "0025_r_nomor_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796472482092,
+      "tag": "0026_master_pel_confirmation",
+      "breakpoints": true
     }
   ]
 }

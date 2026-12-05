@@ -1,23 +1,24 @@
 ﻿'use client';
 
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Lock,
-  Unlock,
-  X,
-} from 'lucide-react';
+import * as React from 'react';
+import { Download, Lock, Unlock } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageContainer } from '@/components/layout/page/PageContainer';
 import {
   ClosingSmoothPanel,
+  EnterpriseTransferProgress,
   PageSectionHeader,
   PeriodFilterBar,
+  StatusFeedbackBanner,
 } from '@/features/penagihan/closing/components/shared';
-import { cn } from '@/lib/utils';
 import { useClosingWorkflow } from '../hooks/use-closing-workflow';
 import { formatPeriodeLabelId } from '../lib/closing-format';
+import {
+  exportCsvEnterprise,
+  type EnterpriseTransferState,
+} from '../lib/closing-transfer';
 import type { MonitoringTutupBulanProps } from '../types';
 import { ClosingDialogs } from './ClosingDialogs';
 import { ClosingSubNavBar } from './ClosingSubNavBar';
@@ -66,13 +67,90 @@ export function MonitoringTutupBulan({
     handleExecuteStageAction,
   } = useClosingWorkflow(initialTab, initialStep);
 
+  const [exportTransfer, setExportTransfer] =
+    React.useState<EnterpriseTransferState | null>(null);
+
+  const stagePel = stages.find((s) => s.id === 'upload-master-pelanggan');
+  const pelConfirmedForNext = Boolean(stagePel?.detail?.confirmedForTarget);
+
+  const handleExportRingkasan = async () => {
+    if (!pratinjau) return;
+    const filename = `ringkasan-tutup-bulan-${periode}.csv`;
+    const startedAtMs = Date.now();
+    setExportTransfer({
+      isActive: true,
+      mode: 'inline',
+      kind: 'download',
+      phase: 'processing',
+      title: `Mengekspor Ringkasan Audit Tutup Bulan (${periode})`,
+      fileName: filename,
+      percent: 25,
+      startedAtMs,
+    });
+
+    try {
+      const rows: Array<Array<string | number>> = [
+        ['Periode Kerja', `${formatPeriodeLabelId(periode)} (${periode})`],
+        ['Status Buku', pratinjau.status],
+        ['Target DPM (SL)', pratinjau.daftarCatat.total],
+        ['Realisasi Terbaca (SL)', pratinjau.daftarCatat.selesai],
+        ['Belum Terbaca (SL)', pratinjau.daftarCatat.belumSelesai],
+        ['Read Rate (%)', pratinjau.daftarCatat.readRatePersen],
+        ['Total Bacaan (SL)', pratinjau.pembacaan.total],
+        ['Disahkan V3 / Final (SL)', pratinjau.verifikasi.selesaiV3],
+        ['Butuh Koreksi / Anomali (SL)', pratinjau.verifikasi.butuhKoreksi ?? 0],
+        ['Proyeksi / Terbit Rekening DRD (SL)', pratinjau.perkiraan.jumlahSl],
+        ['Total Kubikasi Air (m3)', pratinjau.perkiraan.totalM3],
+        ['Total Nilai Tagihan DRD (Rp)', pratinjau.perkiraan.totalTagihan],
+        ['Tanggal Jatuh Tempo', tanggalJatuhTempo],
+        ['Ditutup Pada', pratinjau.audit?.ditutupAt ?? '-'],
+        [
+          'Ditutup Oleh',
+          pratinjau.audit?.ditutupOlehNama ?? pratinjau.audit?.ditutupById ?? '-',
+        ],
+        ...stages.map((s) => [
+          `Tahap ${s.stageNumber}: ${s.nama}`,
+          `${s.status} (${s.metrikUtama})`,
+        ]),
+      ];
+
+      const { byteSize } = await exportCsvEnterprise({
+        filename,
+        headers: ['Komponen Audit', 'Nilai / Status'],
+        rows,
+      });
+
+      setExportTransfer({
+        isActive: true,
+        mode: 'inline',
+        kind: 'download',
+        phase: 'completed',
+        title: 'Ringkasan Audit Tutup Bulan Diunduh',
+        fileName: filename,
+        fileSizeBytes: byteSize,
+        totalRows: rows.length,
+        processedRows: rows.length,
+        successRows: rows.length,
+        percent: 100,
+        startedAtMs,
+        completedAtMs: Date.now(),
+      });
+      toast.success(`Berhasil mengunduh ${filename}`);
+    } catch (err) {
+      setExportTransfer(null);
+      toast.error(
+        err instanceof Error ? err.message : 'Gagal mengunduh ringkasan.',
+      );
+    }
+  };
+
   return (
     <PageContainer className="space-y-4">
       <PageSectionHeader
         title="5. Tutup Bulan"
-        description="Konsol kendali akhir: verifikasi 5 syarat kesiapan, sahkan bacaan meter (V3), kunci buku DRD resmi, dan inisialisasi siklus baru."
+        description="Konsol kendali akhir: verifikasi 5 syarat kesiapan, sahkan bacaan meter (V3), kunci buku DRD resmi, rekonsiliasi PEL, dan buka siklus baru."
         badge={
-          <Badge variant={isTerkunci ? 'secondary' : 'green-subtle'} size="md">
+          <Badge variant={isTerkunci ? 'gray-subtle' : 'green-subtle'} size="md">
             {isTerkunci ? (
               <Lock className="size-3" />
             ) : (
@@ -92,60 +170,36 @@ export function MonitoringTutupBulan({
             onRefresh={loadClosingData}
             loading={loading || refreshing}
             label="Periode Kerja"
+            extraActions={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleExportRingkasan()}
+                disabled={loading || !pratinjau}
+                className="bg-card"
+              >
+                <Download className="size-3.5" />
+                <span className="hidden sm:inline">Unduh Audit CSV</span>
+              </Button>
+            }
           />
         }
       />
 
       <ClosingSubNavBar />
 
-      <UploadMasterPelangganView
-        key={periode}
-        periode={periode}
-        isSourceLocked={isTerkunci}
-        onConfirmed={loadClosingData}
-      />
-
       <ClosingSmoothPanel refreshing={refreshing}>
-        {/* Banner Umpan Balik Ringkas */}
-        {feedback && (
-          <div
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-            className={cn(
-              'flex items-start justify-between gap-3 rounded-lg border px-4 py-3',
-              feedback.type === 'error'
-                ? 'border-red-200 bg-red-50/40 text-red-900 dark:border-red-950/60 dark:bg-red-950/20 dark:text-red-300'
-                : 'border-emerald-200 bg-emerald-50/40 text-emerald-900 dark:border-emerald-950/60 dark:bg-emerald-950/20 dark:text-emerald-300',
-            )}
-          >
-            <div className="flex items-start gap-2.5">
-              {feedback.type === 'error' ? (
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
-              ) : (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              )}
-              <div className="space-y-0.5 text-xs">
-                {feedback.title && (
-                  <p className="font-semibold">{feedback.title}</p>
-                )}
-                <p className="leading-relaxed opacity-95">{feedback.message}</p>
-                {feedback.nextAction && (
-                  <p className="text-[11px] opacity-85">
-                    <strong>Langkah:</strong> {feedback.nextAction}
-                  </p>
-                )}
-              </div>
-            </div>
+        <StatusFeedbackBanner
+          feedback={feedback}
+          onDismiss={() => setFeedback(null)}
+        />
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setFeedback(null)}
-              aria-label="Tutup pesan"
-            >
-              <X className="size-3.5" />
-            </Button>
-          </div>
+        {exportTransfer && (
+          <EnterpriseTransferProgress
+            transfer={exportTransfer}
+            onDismiss={() => setExportTransfer(null)}
+          />
         )}
 
         <ClosingWizardStepper
@@ -169,6 +223,16 @@ export function MonitoringTutupBulan({
           onOpenDialog={setActiveDialog}
           onSelectTab={setActiveTab}
           onExecuteStageAction={handleExecuteStageAction}
+          pelReconciliationSlot={
+            <UploadMasterPelangganView
+              periode={periode}
+              isSourceLocked={isTerkunci}
+              isConfirmedForNext={pelConfirmedForNext}
+              highlighted={highlightStage === 'upload-master-pelanggan'}
+              embeddedInConsole
+              onConfirmed={loadClosingData}
+            />
+          }
         />
       </ClosingSmoothPanel>
 

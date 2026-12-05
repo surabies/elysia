@@ -11,6 +11,7 @@ import {
   db,
   pelanggan,
   golonganTarif,
+  kelurahan,
   ruteCater,
   waterMeter,
   daftarCatat,
@@ -23,6 +24,9 @@ import {
   type NewMutasiRute,
 } from '@cater/db';
 import { validatePbpkChangeItems } from './pbpk-validation';
+import { ClosingError } from './closing-errors';
+import { acquirePeriodeLockInTx } from './closing-lock';
+import { assertPeriodeValid } from './closing-validation';
 
 export interface InputPasangBaruDTO {
   nolg: string;
@@ -283,13 +287,35 @@ export class PbpkService {
 
     const activePeriode = await getActivePeriode();
     const targetPeriode = periode || nextPeriode(activePeriode);
+    assertPeriodeValid(targetPeriode, 'Periode target');
 
-    const [existing] = await db
-      .select({ nolg: pelanggan.nolg })
-      .from(pelanggan)
-      .where(eq(pelanggan.nolg, nolg));
-
+    let existing: { nolg: string } | undefined;
     await db.transaction(async (tx) => {
+      // Cek keberadaan di dalam transaksi + kunci periode agar dua input bersamaan tidak saling menimpa.
+      await acquirePeriodeLockInTx(tx, targetPeriode);
+
+      const [tarifAda] = await tx
+        .select({ kode: golonganTarif.kode })
+        .from(golonganTarif)
+        .where(eq(golonganTarif.kode, tarifKode))
+        .limit(1);
+      if (!tarifAda) {
+        throw new ClosingError('VALIDATION', `Golongan tarif '${tarifKode}' tidak terdaftar di master tarif.`);
+      }
+      const [ruteAda] = await tx
+        .select({ kode: ruteCater.kode })
+        .from(ruteCater)
+        .where(eq(ruteCater.kode, ruteKode))
+        .limit(1);
+      if (!ruteAda) {
+        throw new ClosingError('VALIDATION', `Rute '${ruteKode}' tidak terdaftar di master rute.`);
+      }
+
+      [existing] = await tx
+        .select({ nolg: pelanggan.nolg })
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, nolg));
+
       await tx
         .insert(waterMeter)
         .values({
@@ -303,7 +329,13 @@ export class PbpkService {
         })
         .onConflictDoNothing({ target: waterMeter.noMeter });
 
-      const kelurahanKode = ruteKode.length >= 3 ? ruteKode.slice(0, 3).toUpperCase() : null;
+      // Kelurahan diturunkan dari 3 huruf awal kode rute, hanya bila kodenya benar-benar ada di master kelurahan.
+      const kelurahanKandidat = ruteKode.length >= 3 ? ruteKode.slice(0, 3).toUpperCase() : null;
+      const [kelurahanAda] = kelurahanKandidat
+        ? await tx.select({ kode: kelurahan.kode }).from(kelurahan).where(eq(kelurahan.kode, kelurahanKandidat)).limit(1)
+        : [];
+      const kelurahanKode = kelurahanAda?.kode ?? null;
+
 
       if (!existing) {
         const [maxUrutan] = await tx
@@ -484,29 +516,51 @@ export class PbpkService {
     const activePeriode = await getActivePeriode();
     const targetPeriode = periode || nextPeriode(activePeriode);
 
+    assertPeriodeValid(targetPeriode, 'Periode target');
+
+    const [tarifAda] = await db
+      .select({ kode: golonganTarif.kode })
+      .from(golonganTarif)
+      .where(eq(golonganTarif.kode, tarifKodeBaru))
+      .limit(1);
+    if (!tarifAda) {
+      throw new ClosingError('VALIDATION', `Golongan tarif '${tarifKodeBaru}' tidak terdaftar di master tarif.`);
+    }
+
+    const sedangNonAktif = cust.status === 'DICABUT' || cust.status.includes('NON AKTIF');
+    // Tolak lebih awal: jangan sempat mengubah meter bila permintaan ujungnya ditolak.
+    if (!sedangNonAktif && cust.tarifKodeLama === tarifKodeBaru) {
+      throw new ClosingError(
+        'BUSINESS_RULE',
+        `Pelanggan ${nolg} sudah aktif dan sudah berada pada golongan tarif ${tarifKodeBaru}.`,
+      );
+    }
+
     if (noMeterBaru?.trim()) {
       const cleanMeter = noMeterBaru.trim();
-      await db
-        .insert(waterMeter)
-        .values({
-          noMeter: cleanMeter,
-          merk: 'ITR',
-          ukuran: '1/2',
-          tglPasang: new Date(),
-          umurTahun: 0,
-          umurBulan: 0,
-          kondisi: 'Normal',
-        })
-        .onConflictDoNothing({ target: waterMeter.noMeter });
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(waterMeter)
+          .values({
+            noMeter: cleanMeter,
+            merk: 'ITR',
+            ukuran: '1/2',
+            tglPasang: new Date(),
+            umurTahun: 0,
+            umurBulan: 0,
+            kondisi: 'Normal',
+          })
+          .onConflictDoNothing({ target: waterMeter.noMeter });
 
-      await db
-        .update(pelanggan)
-        .set({ noMeter: cleanMeter, noMeterAsli: cleanMeter, updatedAt: new Date() })
-        .where(eq(pelanggan.nolg, nolg));
+        await tx
+          .update(pelanggan)
+          .set({ noMeter: cleanMeter, noMeterAsli: cleanMeter, updatedAt: new Date() })
+          .where(eq(pelanggan.nolg, nolg));
+      });
     }
 
     // Jika pelanggan sebelumnya DICABUT / NON AKTIF, aktifkan kembali melalui mekanisme resmi Sambung Kembali (PK)
-    if (cust.status === 'DICABUT' || cust.status.includes('NON AKTIF')) {
+    if (sedangNonAktif) {
       const catatanPk = alasan?.trim()
         ? `Sambung kembali (PK): ${alasan.trim()}`
         : `Sambung kembali (PK) terdaftar untuk periode ${targetPeriode}`;
@@ -529,12 +583,6 @@ export class PbpkService {
         tarifKodeBaru,
         message: `Pemasangan Kembali (PK) pelanggan ${nolg} (${cust.nama}) berhasil diaktifkan ke DPM periode ${reaktivasi.periode} dengan stand awal ${reaktivasi.standAwal} m³.`,
       };
-    }
-
-    if (cust.tarifKodeLama === tarifKodeBaru) {
-      throw new Error(
-        `Pelanggan ${nolg} sudah aktif dan sudah berada pada golongan tarif ${tarifKodeBaru}.`
-      );
     }
 
     await db
@@ -571,6 +619,7 @@ export class PbpkService {
     const batchId = crypto.randomUUID();
 
     await db.transaction(async (tx) => {
+      await acquirePeriodeLockInTx(tx, periode);
       const [periodeRow] = await tx
         .select({ status: periodePenagihan.status })
         .from(periodePenagihan)

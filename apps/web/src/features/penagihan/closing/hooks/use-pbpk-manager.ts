@@ -43,6 +43,7 @@ export function usePbpkManager() {
   const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [showPbDialog, setShowPbDialog] = React.useState(false);
+  const latestFetchSeqRef = React.useRef(0);
 
   React.useEffect(() => {
     return subscribeSharedClosingPeriode((next) => {
@@ -75,6 +76,7 @@ export function usePbpkManager() {
 
   const fetchAndApply = React.useCallback(
     async (targetPeriode: string, options?: { force?: boolean }) => {
+      const seq = ++latestFetchSeqRef.current;
       const cached = getCachedPbpkData(targetPeriode);
       if (cached) {
         setData(cached);
@@ -94,16 +96,20 @@ export function usePbpkManager() {
 
       try {
         const res = await fetchPbpkData(targetPeriode, options);
+        if (seq !== latestFetchSeqRef.current) return;
         setData(res);
       } catch (err) {
+        if (seq !== latestFetchSeqRef.current) return;
         setFeedback({
           type: 'error',
           message:
             err instanceof Error ? err.message : 'Gagal memuat data PBPK.',
         });
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === latestFetchSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [],

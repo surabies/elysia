@@ -40,6 +40,9 @@ export function ImportFileButton({
           accept={accept}
           multiple={multiple}
           disabled={disabled}
+          onClick={(event) => {
+            event.currentTarget.value = "";
+          }}
           onChange={onChange}
         />
         <Icon className={iconClassName} aria-hidden />

@@ -23,17 +23,23 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableHead,
-  TableRow,
-  TableCell,
-} from '@/components/ui/table';
+  DataGrid,
+  DataGridContainer,
+  dataGridFeatures,
+  type DataGridFeatures,
+} from '@/components/reui/data-grid/data-grid';
+import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header';
+import { DataGridScrollArea } from '@/components/reui/data-grid/data-grid-scroll-area';
+import { DataGridTableVirtual } from '@/components/reui/data-grid/data-grid-table-virtual';
+import {
+  DataGridTableRowSelect,
+  DataGridTableRowSelectAll,
+} from '@/components/reui/data-grid/data-grid-table';
+import type { ColumnDef, SortingState } from '@tanstack/react-table';
+import { useTable } from '@tanstack/react-table';
 import {
   Dialog,
   DialogContent,
@@ -71,6 +77,189 @@ export function MonitoringAnomaliKubikasi({
   const [jenisFilter, setJenisFilter] = React.useState<'all' | 'ekstrim' | 'nol' | 'turun'>('all');
   const [search, setSearch] = React.useState('');
   const [selectedItem, setSelectedItem] = React.useState<AnomaliKubikasiItem | null>(null);
+  const [sorting, setSorting] = React.useState<SortingState>([]);
+
+  const columns = React.useMemo<ColumnDef<DataGridFeatures, AnomaliKubikasiItem>[]>(
+    () => [
+      {
+        id: 'selection',
+        header: () => (
+          <div className="flex h-full w-full items-center justify-center">
+            <DataGridTableRowSelectAll />
+          </div>
+        ),
+        cell: ({ row }) => (
+          <div className="flex w-full items-center justify-center">
+            <DataGridTableRowSelect row={row} />
+          </div>
+        ),
+        size: 44,
+        minSize: 44,
+        maxSize: 44,
+        enableSorting: false,
+        enableResizing: false,
+        enableHiding: false,
+        meta: { headerClassName: 'px-0', cellClassName: 'px-0' },
+      },
+      {
+        accessorKey: 'nolg',
+        id: 'nolg',
+        header: ({ column }) => <DataGridColumnHeader title="No. Langganan" column={column} />,
+        cell: ({ row }) => <span className="font-mono font-medium">{row.original.nolg}</span>,
+        size: 125,
+        minSize: 100,
+        maxSize: 180,
+      },
+      {
+        accessorKey: 'nama',
+        id: 'nama',
+        header: ({ column }) => <DataGridColumnHeader title="Pelanggan" column={column} />,
+        cell: ({ row }) => (
+          <span className="block truncate font-medium" title={row.original.nama}>
+            {row.original.nama}
+          </span>
+        ),
+        size: 180,
+        minSize: 130,
+        maxSize: 300,
+      },
+      {
+        accessorKey: 'alamat',
+        id: 'alamat',
+        header: ({ column }) => <DataGridColumnHeader title="Alamat" column={column} />,
+        cell: ({ row }) => (
+          <span className="block truncate text-muted-foreground" title={row.original.alamat}>
+            {row.original.alamat || '-'}
+          </span>
+        ),
+        size: 220,
+        minSize: 100,
+        enableResizing: true,
+        meta: { autoSize: true },
+      },
+      {
+        accessorKey: 'stml',
+        id: 'stml',
+        header: ({ column }) => <DataGridColumnHeader title="Stand Awal" column={column} className="justify-end" />,
+        cell: ({ row }) => numberFormat.format(row.original.stml),
+        size: 110,
+        minSize: 90,
+        maxSize: 170,
+        meta: { headerClassName: 'text-right', cellClassName: 'text-right font-mono tabular-nums text-muted-foreground' },
+      },
+      {
+        accessorKey: 'stma',
+        id: 'stma',
+        header: ({ column }) => <DataGridColumnHeader title="Stand Akhir" column={column} className="justify-end" />,
+        cell: ({ row }) => numberFormat.format(row.original.stma),
+        size: 110,
+        minSize: 90,
+        maxSize: 170,
+        meta: { headerClassName: 'text-right', cellClassName: 'text-right font-mono tabular-nums font-medium' },
+      },
+      {
+        accessorKey: 'pakaiM3',
+        id: 'pakaiM3',
+        header: ({ column }) => <DataGridColumnHeader title="Pakai m³" column={column} className="justify-end" />,
+        cell: ({ row }) => <span className="font-semibold">{numberFormat.format(row.original.pakaiM3)} m³</span>,
+        size: 100,
+        minSize: 80,
+        maxSize: 160,
+        meta: { headerClassName: 'text-right', cellClassName: 'text-right font-mono tabular-nums' },
+      },
+      {
+        accessorKey: 'pakaiLalu',
+        id: 'pakaiLalu',
+        header: ({ column }) => <DataGridColumnHeader title="Pakai Lalu" column={column} className="justify-end" />,
+        cell: ({ row }) => <span className="text-muted-foreground">{numberFormat.format(row.original.pakaiLalu)} m³</span>,
+        size: 110,
+        minSize: 90,
+        maxSize: 170,
+        meta: { headerClassName: 'text-right', cellClassName: 'text-right font-mono tabular-nums' },
+      },
+      {
+        accessorKey: 'selisihM3',
+        id: 'selisihM3',
+        header: ({ column }) => <DataGridColumnHeader title="Deviasi" column={column} className="justify-end" />,
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.selisihM3 > 0) {
+            return (
+              <span className="inline-flex max-w-full items-center gap-0.5 truncate font-medium text-(--ds-red-900)" title={`+${item.selisihM3} (+${item.persenDeviasi}%)`}>
+                <ArrowUpRight className="size-3 shrink-0 text-(--ds-red-700)" />
+                +{item.selisihM3} (+{item.persenDeviasi}%)
+              </span>
+            );
+          }
+          if (item.selisihM3 < 0) {
+            return (
+              <span className="inline-flex max-w-full items-center gap-0.5 truncate font-medium text-(--ds-blue-900)" title={`${item.selisihM3} (${item.persenDeviasi}%)`}>
+                <ArrowDownRight className="size-3 shrink-0 text-(--ds-blue-700)" />
+                {item.selisihM3} ({item.persenDeviasi}%)
+              </span>
+            );
+          }
+          return <span className="text-muted-foreground">0%</span>;
+        },
+        size: 140,
+        minSize: 100,
+        maxSize: 240,
+        meta: { headerClassName: 'text-right', cellClassName: 'text-right font-mono tabular-nums' },
+      },
+      {
+        accessorKey: 'jenisAnomali',
+        id: 'jenisAnomali',
+        header: ({ column }) => <DataGridColumnHeader title="Jenis Anomali" column={column} />,
+        cell: ({ row }) => {
+          const { jenisAnomali } = row.original;
+          if (jenisAnomali === 'EKSTRIM') return <Badge variant="red-subtle" size="sm">Lonjakan Ekstrem</Badge>;
+          if (jenisAnomali === 'NOL') return <Badge variant="amber-subtle" size="sm">Stand 0 m³</Badge>;
+          if (jenisAnomali === 'TURUN') return <Badge variant="blue-subtle" size="sm">Turun Drastis</Badge>;
+          return null;
+        },
+        size: 160,
+        minSize: 130,
+        maxSize: 240,
+      },
+      {
+        id: 'actions',
+        header: () => <span className="block text-center">Aksi</span>,
+        cell: ({ row }) => (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            title="Lihat detail"
+            aria-label={`Lihat detail ${row.original.nolg}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setSelectedItem(row.original);
+            }}
+          >
+            <Eye className="size-3.5 text-muted-foreground" />
+          </Button>
+        ),
+        size: 56,
+        minSize: 52,
+        maxSize: 72,
+        enableSorting: false,
+        enableResizing: false,
+        enableHiding: false,
+        meta: { headerClassName: 'text-center', cellClassName: 'text-center' },
+      },
+    ],
+    [setSelectedItem]
+  );
+  const table = useTable({
+    features: dataGridFeatures,
+    columns,
+    data: data?.items ?? [],
+    getRowId: (row: AnomaliKubikasiItem) => row.id,
+    manualPagination: true,
+    enableRowSelection: true,
+    state: { sorting },
+    onSortingChange: setSorting,
+  });
 
   React.useEffect(() => {
     if (initialPeriode && initialPeriode !== periode) {
@@ -260,50 +449,28 @@ export function MonitoringAnomaliKubikasi({
         </div>
       </div>
 
-      {/* ========================================================= */}
-      {/* 3. PANEL DAFTAR KASUS ANOMALI (Standar Container Geist)   */}
-      {/* ========================================================= */}
-      <div className="rounded-xl border border-border bg-card p-4 sm:p-5 shadow-none space-y-4">
-        {/* Header Panel Toolbar dengan Fitur Filter Lengkap & Konsisten */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between pb-3 border-b border-border/60">
-          <div>
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="size-4 text-(--ds-amber-700)" />
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">
-                Daftar Temuan Kasus Anomali Meter
-              </h2>
-              <Badge variant="pill" size="sm" className="font-mono">
-                {data?.items?.length ?? 0} Kasus Ditampilkan
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Daftar pelanggan terindikasi lonjakan ekstrem, meter tidak bergerak (0 m³), atau penurunan drastis periode {periodeLabel}.
-            </p>
-          </div>
-
-          {/* Filter Controls Row (Pencarian Cepat) */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Search Box */}
-            <div className="relative min-w-[200px] sm:min-w-[260px]">
-              <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
-              <Input
-                size="sm"
-                placeholder="Cari NOLG, nama, atau rute…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-8 pl-8 pr-7 text-xs bg-background border-border shadow-none"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  aria-label="Bersihkan pencarian"
-                  className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
+      {/* 3. Daftar kasus: toolbar minimal dan tabel langsung di halaman */}
+      <div className="space-y-3">
+        <div className="flex justify-start">
+          <div className="relative w-full sm:w-[260px]">
+            <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+            <Input
+              size="sm"
+              placeholder="Cari NOLG, nama, atau rute…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-8 pl-8 pr-7 text-xs bg-background border-border shadow-none"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Bersihkan pencarian"
+                className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -320,116 +487,31 @@ export function MonitoringAnomaliKubikasi({
             Tidak ditemukan kasus anomali pada filter ini.
           </div>
         ) : (
-          <div className={cn(
-            "border border-border rounded-lg bg-card overflow-hidden transition-opacity duration-150",
-            isUpdating && "opacity-60"
-          )}>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>No. Langganan</TableHead>
-                  <TableHead>Pelanggan &amp; Alamat</TableHead>
-                  <TableHead>Rute / Wilayah</TableHead>
-                  <TableHead className="text-right">Stand Lalu</TableHead>
-                  <TableHead className="text-right">Stand Akhir</TableHead>
-                  <TableHead className="text-right">Pakai m³</TableHead>
-                  <TableHead className="text-right">Bulan Lalu</TableHead>
-                  <TableHead className="text-right">Deviasi</TableHead>
-                  <TableHead className="text-center">Jenis Anomali</TableHead>
-                  <TableHead>Keterangan</TableHead>
-                  <TableHead className="text-center">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="font-mono tabular-nums">
-                {data.items.map((row) => {
-                  const isEkstrim = row.jenisAnomali === 'EKSTRIM';
-                  const isNol = row.jenisAnomali === 'NOL';
-                  const isTurun = row.jenisAnomali === 'TURUN';
-
-                  return (
-                    <TableRow
-                      key={row.id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedItem(row)}
-                    >
-                      <TableCell className="font-medium text-foreground font-sans">
-                        {row.nolg}
-                      </TableCell>
-                      <TableCell className="font-sans">
-                        <div className="max-w-[200px] truncate">
-                          <p className="font-medium text-foreground truncate">{row.nama}</p>
-                          <p className="text-label-11 text-muted-foreground truncate">{row.alamat}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-sans text-muted-foreground">
-                        <div className="text-label-12">
-                          <span className="font-medium text-foreground font-mono">{row.ruteKode ?? '-'}</span>
-                          <p className="text-label-11 text-muted-foreground">{row.kelurahanNama ?? '-'}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">
-                        {numberFormat.format(row.stml)}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-foreground">
-                        {numberFormat.format(row.stma)}
-                      </TableCell>
-                      <TableCell className="text-right font-semibold text-foreground">
-                        {numberFormat.format(row.pakaiM3)} m³
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">
-                        {numberFormat.format(row.pakaiLalu)} m³
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {row.selisihM3 > 0 ? (
-                          <span className="inline-flex items-center gap-0.5 text-(--ds-red-900) font-medium">
-                            <ArrowUpRight className="size-3 text-(--ds-red-700)" />
-                            +{row.selisihM3} (+{row.persenDeviasi}%)
-                          </span>
-                        ) : row.selisihM3 < 0 ? (
-                          <span className="inline-flex items-center gap-0.5 text-(--ds-blue-900) font-medium">
-                            <ArrowDownRight className="size-3 text-(--ds-blue-700)" />
-                            {row.selisihM3} ({row.persenDeviasi}%)
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">0%</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-center font-sans">
-                        {isEkstrim ? (
-                          <Badge variant="red-subtle" size="sm">
-                            Lonjakan Ekstrem
-                          </Badge>
-                        ) : isNol ? (
-                          <Badge variant="amber-subtle" size="sm">
-                            Stand 0 m³
-                          </Badge>
-                        ) : isTurun ? (
-                          <Badge variant="blue-subtle" size="sm">
-                            Turun Drastis
-                          </Badge>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="font-sans text-muted-foreground max-w-[140px] truncate">
-                        {row.ketCatat ?? 'Normal'}
-                      </TableCell>
-                      <TableCell className="text-center font-sans">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedItem(row);
-                          }}
-                        >
-                          <Eye className="size-3.5 text-muted-foreground" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <DataGrid
+            table={table}
+            recordCount={data.items.length}
+            onRowClick={setSelectedItem}
+            tableLayout={{
+              dense: true,
+              headerBackground: true,
+              headerSticky: true,
+              rowBorder: true,
+              width: 'fixed',
+              columnsResizable: true,
+              columnsResizeMode: 'onEnd',
+            }}
+          >
+            <DataGridContainer
+              className={cn(
+                'rounded-lg border border-border bg-card transition-opacity duration-150',
+                isUpdating && 'opacity-60'
+              )}
+            >
+              <DataGridScrollArea className="h-[min(70vh,680px)] w-full max-w-full">
+                <DataGridTableVirtual estimateSize={44} overscan={8} />
+              </DataGridScrollArea>
+            </DataGridContainer>
+          </DataGrid>
         )}
       </div>
 

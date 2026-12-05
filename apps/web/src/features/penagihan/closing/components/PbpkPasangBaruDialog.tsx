@@ -95,10 +95,53 @@ export function PbpkPasangBaruDialog({
   const [pkNomorSk, setPkNomorSk] = React.useState('');
   const [pkAlasan, setPkAlasan] = React.useState('');
 
+  const initializedDialogSessionRef = React.useRef<string | null>(null);
+
+  // Handler auto-fetch pelanggan lama untuk PK
+  const fetchPkArchiveByNolg = React.useCallback(async (rawInput: string) => {
+    const raw = rawInput.trim();
+    if (!raw) {
+      setPkSearchError('Masukkan Nomor Langganan (NOLG) terlebih dahulu.');
+      return;
+    }
+    setPkSearching(true);
+    setPkSearchError(null);
+    try {
+      const data = await fetchPelangganUntukPk(raw);
+      setPkFoundPelanggan(data);
+      if (data.tarifKode) {
+        setPkTarifBaru(data.tarifKode);
+      }
+    } catch (err: unknown) {
+      setPkFoundPelanggan(null);
+      setPkSearchError(
+        err instanceof Error && err.message
+          ? err.message
+          : `Pelanggan dengan NOLG ${raw} tidak ditemukan dalam database.`,
+      );
+    } finally {
+      setPkSearching(false);
+    }
+  }, [setPkSearchError, setPkSearching, setPkFoundPelanggan, setPkTarifBaru]);
+
+  const handleCariPelangganPk = (targetNolgToSearch?: string) =>
+    fetchPkArchiveByNolg(targetNolgToSearch ?? pkNolg);
+
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedDialogSessionRef.current = null;
+      return;
+    }
+
+    const sessionKey = initialItem ? `edit:${initialItem.nolg}` : `create:${periodeAktif}`;
+    if (initializedDialogSessionRef.current === sessionKey) {
+      return;
+    }
+    initializedDialogSessionRef.current = sessionKey;
+
     if (initialItem) {
-      setTipeMutasi(initialItem.mutasian === 'PK' ? 'PK' : 'PB');
+      const isPk = initialItem.mutasian === 'PK';
+      setTipeMutasi(isPk ? 'PK' : 'PB');
       setTargetPeriode(periodeAktif);
       setNolg(initialItem.nolg);
       setNama(initialItem.nama);
@@ -107,16 +150,20 @@ export function PbpkPasangBaruDialog({
           ? ''
           : initialItem.alamat,
       );
-      setTarifKode(initialItem.tarifKode || '2A2');
+      setTarifKode(initialItem.tarifKode || masterTarif[0]?.kode || '2A2');
       setRuteKode(initialItem.ruteKode || masterRute[0]?.kode || 'CD104');
       setNoMeter(initialItem.noMeter || '');
       setNoTelp(initialItem.noTelp || '');
 
       setPkNolg(initialItem.nolg);
-      setPkTarifBaru(initialItem.tarifKode || '2A2');
+      setPkTarifBaru(initialItem.tarifKode || masterTarif[0]?.kode || '2A2');
       setPkNoMeterBaru(initialItem.noMeter || '');
       setPkFoundPelanggan(null);
       setPkSearchError(null);
+
+      if (isPk) {
+        void fetchPkArchiveByNolg(initialItem.nolg);
+      }
     } else {
       setTipeMutasi('PB');
       setTargetPeriode(periodeAktif);
@@ -136,32 +183,7 @@ export function PbpkPasangBaruDialog({
       setPkNomorSk('');
       setPkAlasan('');
     }
-  }, [open, initialItem, periodeAktif, masterRute, masterTarif]);
-
-  // Handler auto-fetch pelanggan lama untuk PK
-  const handleCariPelangganPk = async (targetNolgToSearch?: string) => {
-    const raw = (targetNolgToSearch ?? pkNolg).trim();
-    if (!raw) {
-      setPkSearchError('Masukkan Nomor Langganan (NOLG) terlebih dahulu.');
-      return;
-    }
-    setPkSearching(true);
-    setPkSearchError(null);
-    try {
-      const data = await fetchPelangganUntukPk(raw);
-      setPkFoundPelanggan(data);
-      if (data.tarifKode) {
-        setPkTarifBaru(data.tarifKode);
-      }
-    } catch (err: any) {
-      setPkFoundPelanggan(null);
-      setPkSearchError(
-        err.message || `Pelanggan dengan NOLG ${raw} tidak ditemukan dalam database.`,
-      );
-    } finally {
-      setPkSearching(false);
-    }
-  };
+  }, [open, initialItem, periodeAktif, masterRute, masterTarif, fetchPkArchiveByNolg]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -494,13 +516,15 @@ export function PbpkPasangBaruDialog({
                     <Input
                       id="pk-nolg"
                       value={pkNolg}
+                      readOnly={isEditingExisting}
                       onChange={(e) => {
+                        if (isEditingExisting) return;
                         setPkNolg(e.target.value);
                         setPkFoundPelanggan(null);
                         setPkSearchError(null);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !isEditingExisting) {
                           e.preventDefault();
                           void handleCariPelangganPk();
                         }

@@ -1,23 +1,26 @@
 // features/dashboard/import/components/shared/ImportProgressModal.tsx
+"use client";
+
 import * as React from "react";
+import { motion } from "motion/react";
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Database,
   FileCheck2,
   FileClock,
   Loader2,
-  UploadCloud,
   type LucideIcon,
 } from "lucide-react";
 import {
+  Badge,
   Button,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  Progress,
 } from "@cater/ui";
 import { cn } from "@/lib/utils";
 import { TONE_STYLE, type ImportTone } from "../../lib/import-ui";
@@ -28,6 +31,7 @@ export interface ImportProgressModalProps {
   defaultTitle?: string;
   defaultDescription?: string;
   onCancel?: () => void;
+  onClose?: () => void;
 }
 
 interface ProgressCounterProps {
@@ -47,7 +51,7 @@ function ProgressCounter({
   return (
     <div
       className={cn(
-        "rounded-lg border p-2 text-center",
+        "rounded-lg border p-2.5 text-center",
         style.soft,
         style.border,
       )}
@@ -61,7 +65,7 @@ function ProgressCounter({
         <Icon className="size-3" aria-hidden />
         <span>{label}</span>
       </div>
-      <div className={cn("mt-1 text-label-14-mono tabular-nums", style.text)}>
+      <div className={cn("mt-1 font-mono text-sm font-semibold tabular-nums", style.text)}>
         {value.toLocaleString("id-ID")}
       </div>
     </div>
@@ -73,29 +77,45 @@ export function ImportProgressModal({
   defaultTitle,
   defaultDescription,
   onCancel,
+  onClose,
 }: ImportProgressModalProps) {
+  const [elapsedSec, setElapsedSec] = React.useState(0);
+
+  const isActive = Boolean(progress?.isActive);
+  const isCompleted = progress?.stage === "completed";
+  const isFailed = progress?.stage === "failed";
+  const isReading = progress?.stage === "reading";
+  const isTerminal = isCompleted || isFailed;
+
+  React.useEffect(() => {
+    if (!isActive || isTerminal) return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec((Date.now() - startedAt) / 1000);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [isActive, isTerminal]);
+
   if (!progress || !progress.isActive) return null;
 
-  const isCompleted = progress.stage === "completed";
-  const isFailed = progress.stage === "failed";
-  const isReading = progress.stage === "reading";
   const sisa = Math.max(0, progress.total - progress.processed);
+  const clampedPercent = Math.min(100, Math.max(0, Math.round(progress.percent)));
 
   const headerTone: ImportTone = isFailed
     ? "red"
     : isCompleted
       ? "green"
       : isReading
-      ? "amber"
-      : "neutral";
+        ? "amber"
+        : "blue";
 
   const HeaderIcon = isFailed
     ? AlertCircle
     : isCompleted
       ? CheckCircle2
       : isReading
-      ? Loader2
-      : Database;
+        ? Loader2
+        : Database;
 
   const title =
     isFailed
@@ -115,69 +135,118 @@ export function ImportProgressModal({
           ? "Seluruh baris data telah berhasil diproses ke database."
           : isReading
             ? "Mempersiapkan dan mem-parsing berkas CSV..."
-            : defaultDescription || "Menyimpan data transaksi ke tabel cater_baca_meter...");
+            : defaultDescription || "Menyimpan data transaksi ke database secara atomik...");
+
+  const barTone = isFailed
+    ? "bg-(--ds-red-700)"
+    : isCompleted
+      ? "bg-(--ds-green-700)"
+      : "bg-(--ds-blue-700)";
 
   return (
-    <Dialog open onOpenChange={() => {}}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && isTerminal && onClose) {
+          onClose();
+        }
+      }}
+    >
       <DialogContent
-        className="max-w-md border-border bg-card p-6"
-        onPointerDownOutside={(event) => event.preventDefault()}
-        onEscapeKeyDown={(event) => event.preventDefault()}
+        className="max-w-md border-border bg-card p-5"
+        onPointerDownOutside={(event) => {
+          if (!isTerminal) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (!isTerminal) event.preventDefault();
+        }}
       >
         <DialogHeader className="text-left">
-          <div className="flex items-center gap-3">
+          <div className="flex items-start gap-3">
             <div
               className={cn(
-                "flex size-10 shrink-0 items-center justify-center rounded-full",
+                "flex size-9 shrink-0 items-center justify-center rounded-lg border",
                 TONE_STYLE[headerTone].soft,
+                TONE_STYLE[headerTone].border,
                 TONE_STYLE[headerTone].text,
               )}
             >
               <HeaderIcon
                 className={cn(
-                  "size-5",
+                  "size-4",
                   isReading && !isCompleted && "animate-spin",
-                  !isReading && !isCompleted && !isFailed && "animate-pulse",
                 )}
                 aria-hidden
               />
             </div>
-            <div>
-              <DialogTitle className="text-heading-16 text-foreground">
-                {title}
-              </DialogTitle>
-              <DialogDescription className="text-copy-12 text-muted-foreground">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <DialogTitle className="text-sm font-semibold text-foreground sm:text-base">
+                  {title}
+                </DialogTitle>
+                <Badge variant={TONE_STYLE[headerTone].badge} size="sm" className="font-mono">
+                  <Clock className="size-3" />
+                  <span>{elapsedSec.toFixed(1)} dtk</span>
+                </Badge>
+              </div>
+              <DialogDescription className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                 {description}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        <div className="space-y-2 py-3" aria-live="polite">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-copy-13 text-muted-foreground">
+        <div className="space-y-2 py-2" aria-live="polite">
+          <div className="flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
               {!isCompleted && !isFailed && (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden />
               )}
               {isCompleted
                 ? "Selesai 100%"
                 : isFailed
-                  ? "Proses gagal"
-                  : `Memproses... (${progress.processed.toLocaleString("id-ID")}/${progress.total.toLocaleString("id-ID")})`}
+                  ? "Proses dihentikan"
+                  : `Memproses (${progress.processed.toLocaleString("id-ID")} / ${progress.total.toLocaleString("id-ID")})`}
             </span>
-            <span className="text-label-14-mono tabular-nums text-foreground">
-              {progress.percent}%
+            <span className="font-mono font-semibold tabular-nums text-foreground">
+              {clampedPercent}%
             </span>
           </div>
-          <Progress value={progress.percent} />
+
+          <div
+            role="progressbar"
+            aria-valuenow={clampedPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="relative h-2 w-full overflow-hidden rounded-full bg-(--ds-gray-200)"
+          >
+            <motion.div
+              initial={false}
+              animate={{ width: `${Math.max(isTerminal ? clampedPercent : 4, clampedPercent)}%` }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className={cn("relative h-full rounded-full", barTone)}
+            >
+              {!isTerminal && (
+                <motion.div
+                  aria-hidden="true"
+                  animate={{ x: ["-100%", "200%"] }}
+                  transition={{ duration: 1.35, repeat: Infinity, ease: "linear" }}
+                  className="absolute inset-y-0 w-1/2 bg-linear-to-r from-transparent via-white/35 to-transparent"
+                />
+              )}
+            </motion.div>
+          </div>
         </div>
 
         {progress.currentLabel && (
-          <div className="space-y-1 rounded-md border border-border bg-muted p-2.5">
-            <span className="block text-label-11 uppercase tracking-wider text-muted-foreground">
+          <div className="space-y-0.5 rounded-md border border-border bg-(--ds-gray-100) px-3 py-2">
+            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
               Status Pemrosesan
             </span>
-            <span className="block truncate text-label-12-mono text-foreground" title={progress.currentLabel}>
+            <span
+              className="block truncate font-mono text-xs text-foreground"
+              title={progress.currentLabel}
+            >
               {progress.currentLabel}
             </span>
           </div>
@@ -204,25 +273,36 @@ export function ImportProgressModal({
           />
         </div>
 
-        {!isCompleted && onCancel && (
-          <div className="flex justify-end pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onCancel}
-              disabled={progress.isCancelling}
-              className="text-label-12 text-destructive border-destructive/20 hover:bg-destructive/10 hover:text-destructive"
-            >
-              {progress.isCancelling ? (
-                <span className="flex items-center gap-1.5">
-                  <Loader2 className="size-3.5 animate-spin" />
-                  Membatalkan...
-                </span>
-              ) : (
-                "Batalkan Impor"
-              )}
-            </Button>
+        {((!isTerminal && onCancel) || (isTerminal && onClose)) && (
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            {!isTerminal && onCancel && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onCancel}
+                disabled={progress.isCancelling}
+              >
+                {progress.isCancelling ? (
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Membatalkan...
+                  </span>
+                ) : (
+                  "Batalkan Impor"
+                )}
+              </Button>
+            )}
+            {isTerminal && onClose && (
+              <Button
+                type="button"
+                variant={isFailed ? "outline" : "default"}
+                size="sm"
+                onClick={onClose}
+              >
+                {isFailed ? "Tutup" : "Selesai"}
+              </Button>
+            )}
           </div>
         )}
       </DialogContent>
