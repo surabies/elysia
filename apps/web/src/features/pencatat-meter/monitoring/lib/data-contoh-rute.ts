@@ -21,9 +21,9 @@ function buat20Sesi(
   for (let i = 0; i < chars.length; i++) {
     const char = chars[i]!;
     const isTerakhir = i === chars.length - 1;
-    let status: StatusSesi = "Tuntas";
-    let durasiMenit = 180; // default 3 jam
-    let meterTerbaca = totalPelanggan;
+    let status: StatusSesi;
+    let durasiMenit: number;
+    let meterTerbaca: number;
 
     if (char === "T") {
       status = "Terlambat";

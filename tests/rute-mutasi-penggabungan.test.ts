@@ -119,6 +119,14 @@ describe('Fitur Mutasi Rute & Penggabungan Rute Pelanggan (Elysia + Drizzle)', (
     );
     const listJson = await resList.json();
     const target = listJson.data[0];
+    const resTujuan = await app.handle(
+      new Request('http://localhost/api/rute/pelanggan?ruteId=BD501', { headers: adminHeaders })
+    );
+    const tujuanJson = await resTujuan.json();
+    const urutTerakhir = tujuanJson.data.reduce(
+      (terbesar: number, pelanggan: { urut: number }) => Math.max(terbesar, pelanggan.urut || 0),
+      0
+    );
 
     // Mutasi ke BD501 nomor urut 999
     const resMutasi = await app.handle(
@@ -140,7 +148,7 @@ describe('Fitur Mutasi Rute & Penggabungan Rute Pelanggan (Elysia + Drizzle)', (
     expect(json.success).toBe(true);
     expect(json.data.noPel).toBe(target.noPel);
     expect(json.data.baru.rute).toBe('BD501');
-    expect(json.data.baru.urut).toBe(999);
+    expect(json.data.baru.urut).toBe(urutTerakhir + 1);
     expect(json.data.lama.rute).toBe(target.rute);
 
     // Verifikasi pelanggan terupdate di database
@@ -149,7 +157,7 @@ describe('Fitur Mutasi Rute & Penggabungan Rute Pelanggan (Elysia + Drizzle)', (
     );
     const jsonCari = await resCari.json();
     expect(jsonCari.data.rute).toBe('BD501');
-    expect(jsonCari.data.urut).toBe(999);
+    expect(jsonCari.data.urut).toBe(json.data.baru.urut);
 
     // Kembalikan lagi ke rute asal
     await app.handle(

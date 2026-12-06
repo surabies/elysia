@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { startTransition, useCallback, useEffect, useState } from 'react';
 import {
   fetchCaterOverviewData,
   fetchCaterPeriodData,
@@ -126,7 +126,9 @@ export function useCaterMonitoring(options: UseCaterMonitoringOptions = {}) {
   }, []);
 
   useEffect(() => {
-    loadPeriodData(month);
+    startTransition(() => {
+      loadPeriodData(month);
+    });
   }, [month, loadPeriodData]);
 
   const handlePeriodChange = useCallback((nextThbl: string) => {

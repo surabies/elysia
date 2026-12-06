@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   AlertTriangle,
   Search,
@@ -36,6 +37,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { toast } from 'sonner';
 import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
 import { useAvailablePeriods } from '@/hooks/use-available-periods';
 import type {
@@ -70,8 +72,35 @@ export function LaporanKelainanMeter() {
   }, [periode]);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    fetch(`/api/cater/laporan/kelainan-meter?thbl=${periode}`)
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || 'Gagal memuat laporan kelainan meter.');
+        }
+        return json;
+      })
+      .then((json) => {
+        if (active && json.data) setData(json.data);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat laporan kelainan meter.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode]);
 
   const filteredItems = React.useMemo(() => {
     if (!data?.items) return [];
@@ -405,7 +434,7 @@ export function LaporanKelainanMeter() {
                 </p>
                 {selectedItem.catatan && (
                   <p className="text-muted-foreground text-label-11 italic mt-1">
-                    "{selectedItem.catatan}"
+                    &quot;{selectedItem.catatan}&quot;
                   </p>
                 )}
               </div>
@@ -427,11 +456,16 @@ export function LaporanKelainanMeter() {
 
               {selectedItem.fotoMeterUrl && (
                 <div className="rounded-lg border border-border p-2 bg-muted/20 text-center">
-                  <img
-                    src={selectedItem.fotoMeterUrl}
-                    alt="Foto meter kelainan"
-                    className="mx-auto h-40 object-cover rounded-md"
-                  />
+                  <div className="relative mx-auto h-40 w-full max-w-80 overflow-hidden rounded-md">
+                    <Image
+                      src={selectedItem.fotoMeterUrl}
+                      alt="Foto meter kelainan"
+                      fill
+                      sizes="320px"
+                      unoptimized
+                      className="object-cover"
+                    />
+                  </div>
                   <span className="text-[10px] text-muted-foreground block mt-1">Dokumentasi fisik meter</span>
                 </div>
               )}

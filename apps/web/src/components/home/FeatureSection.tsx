@@ -84,7 +84,9 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
         const parsed = JSON.parse(cached)
         applyFromData(parsed?.features)
       }
-    } catch {}
+    } catch (error) {
+      console.warn("[LANDING_FEATURES_CACHE_READ]", error)
+    }
 
     fetch("/api/broadcast/landing-sections")
       .then((r) => r.json())
@@ -93,7 +95,7 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
           applyFromData(json.data.features)
         }
       })
-      .catch(() => {})
+      .catch((error) => console.warn("[LANDING_FEATURES_FETCH]", error))
 
     function handleCmsUpdate() {
       try {
@@ -102,7 +104,9 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
           const parsed = JSON.parse(cached)
           applyFromData(parsed?.features)
         }
-      } catch {}
+      } catch (error) {
+        console.warn("[LANDING_FEATURES_CACHE_SYNC]", error)
+      }
     }
 
     window.addEventListener("storage", handleCmsUpdate)

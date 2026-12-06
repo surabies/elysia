@@ -176,7 +176,9 @@ export function GantiMeterPage() {
   }, [statusFilter]);
 
   React.useEffect(() => {
-    void muatMutasi();
+    React.startTransition(() => {
+      void muatMutasi();
+    });
   }, [muatMutasi]);
 
   async function catatMutasi(event: React.FormEvent<HTMLFormElement>) {

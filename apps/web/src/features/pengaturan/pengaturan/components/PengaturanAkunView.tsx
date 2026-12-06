@@ -55,7 +55,7 @@ export function PengaturanAkunView() {
   const [isDeletingFoto, setIsDeletingFoto] = React.useState(false);
   const [sedangMenyimpan, setSedangMenyimpan] = React.useState(false);
 
-  const [profilConfig, setProfilConfig] = React.useState<ProfilPenggunaConfig>({
+  const defaultProfilConfig: ProfilPenggunaConfig = {
     fotoProfil: null,
     namaPetugas: 'Wisnu Yoga Pratama',
     nppPetugas: 'DIR-BILL-2026-09',
@@ -63,19 +63,25 @@ export function PengaturanAkunView() {
     rolePengguna: 'SUPERADMIN',
     jabatanDinas: 'Administrator Billing & Verifikasi Utama',
     wilayahDinas: 'WILAYAH_1',
-  });
-
-  React.useEffect(() => {
-    if (session?.user) {
-      setProfilConfig((prev) => ({
-        ...prev,
-        fotoProfil: session.user.image ?? prev.fotoProfil,
-        namaPetugas: session.user.name || prev.namaPetugas,
-        emailPetugas: session.user.email || prev.emailPetugas,
-        rolePengguna: (session.user as any).role || prev.rolePengguna,
-      }));
-    }
-  }, [session?.user]);
+  };
+  const [profilOverrides, setProfilOverrides] = React.useState<
+    Partial<ProfilPenggunaConfig>
+  >({});
+  const profilConfig: ProfilPenggunaConfig = {
+    ...defaultProfilConfig,
+    fotoProfil: session?.user?.image ?? defaultProfilConfig.fotoProfil,
+    namaPetugas: session?.user?.name || defaultProfilConfig.namaPetugas,
+    emailPetugas: session?.user?.email || defaultProfilConfig.emailPetugas,
+    rolePengguna:
+      (session?.user as any)?.role || defaultProfilConfig.rolePengguna,
+    ...profilOverrides,
+  };
+  function setProfilField<K extends keyof ProfilPenggunaConfig>(
+    key: K,
+    value: ProfilPenggunaConfig[K],
+  ) {
+    setProfilOverrides((prev) => ({ ...prev, [key]: value }));
+  }
 
   const triggerToast = (title: string, desc: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ title, desc, type });
@@ -107,7 +113,7 @@ export function PengaturanAkunView() {
   };
 
   const handleResetDefault = () => {
-    setProfilConfig((prev) => ({ ...prev, wilayahDinas: 'WILAYAH_1' }));
+    setProfilField('wilayahDinas', 'WILAYAH_1');
     triggerToast('Reset Default', 'Penugasan wilayah dikembalikan ke Wilayah 1.');
   };
 
@@ -141,7 +147,7 @@ export function PengaturanAkunView() {
       }
 
       await authClient.updateUser({ image: compressedDataUrl });
-      setProfilConfig((prev) => ({ ...prev, fotoProfil: compressedDataUrl }));
+      setProfilField('fotoProfil', compressedDataUrl);
       triggerToast('Foto Profil Diperbarui', 'Foto identitas dinas Anda berhasil disimpan.');
       router.refresh();
     } catch (err: any) {
@@ -164,7 +170,7 @@ export function PengaturanAkunView() {
       }
 
       await authClient.updateUser({ image: null as any });
-      setProfilConfig((prev) => ({ ...prev, fotoProfil: null }));
+      setProfilField('fotoProfil', null);
       triggerToast('Foto Profil Dihapus', 'Identitas visual kini menggunakan inisial avatar otomatis.');
       router.refresh();
     } catch (err: any) {
@@ -221,12 +227,12 @@ export function PengaturanAkunView() {
           isDeletingFoto={isDeletingFoto}
           onFotoUpload={handleFotoUpload}
           onHapusFoto={handleHapusFoto}
-          onNamaChange={(val) => setProfilConfig((prev) => ({ ...prev, namaPetugas: val }))}
-          onNppChange={(val) => setProfilConfig((prev) => ({ ...prev, nppPetugas: val }))}
-          onEmailChange={(val) => setProfilConfig((prev) => ({ ...prev, emailPetugas: val }))}
-          onJabatanChange={(val) => setProfilConfig((prev) => ({ ...prev, jabatanDinas: val }))}
+          onNamaChange={(val) => setProfilField('namaPetugas', val)}
+          onNppChange={(val) => setProfilField('nppPetugas', val)}
+          onEmailChange={(val) => setProfilField('emailPetugas', val)}
+          onJabatanChange={(val) => setProfilField('jabatanDinas', val)}
           onWilayahChange={(val: WilayahPelayananId) =>
-            setProfilConfig((prev) => ({ ...prev, wilayahDinas: val }))
+            setProfilField('wilayahDinas', val)
           }
           onTriggerToast={triggerToast}
         />

@@ -82,8 +82,22 @@ export function KelolaPetugas() {
   }, []);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    masterApi.petugas.getAll()
+      .then((items) => {
+        if (active) setData(items);
+      })
+      .catch((err) => {
+        if (active) console.error("Failed to load petugas:", err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const bukaModalTambah = () => {
     setFormId("");

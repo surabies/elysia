@@ -81,72 +81,114 @@ export function PengaturanPengaduanView() {
     type?: 'success' | 'error';
   } | null>(null);
 
-  const triggerToast = (title: string, desc: string, type: 'success' | 'error' = 'success') => {
+  const triggerToast = React.useCallback((title: string, desc: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ title, desc, type });
     setTimeout(() => {
       setToastMessage(null);
     }, 5000);
-  };
+  }, []);
 
-  // Muat Kebijakan Aktif dan Riwayat dari API
-  const fetchKebijakan = React.useCallback(async () => {
-    setSedangMemuat(true);
-    try {
+  const loadKebijakan = React.useCallback(async () => {
       const [resAktif, resRiwayat] = await Promise.all([
         fetch('/api/v1/pengaduan/kebijakan/aktif'),
         fetch('/api/v1/pengaduan/kebijakan/riwayat'),
       ]);
 
+      let kebijakanAktif: KebijakanPengaduan | undefined;
+      let riwayatData: KebijakanPengaduan[] | undefined;
       if (resAktif.ok) {
         const jsonAktif = await resAktif.json();
         if (jsonAktif.success && jsonAktif.data) {
-          const k: KebijakanPengaduan = jsonAktif.data;
-          setKebijakanAktif(k);
-
-          // Inisialisasi Form dari Config
-          const cfg = k.config;
-          if (cfg.slaPrioritas) {
-            setDaruratResponsJam(cfg.slaPrioritas.DARURAT?.responsJam ?? 1);
-            setDaruratSelesaiJam(cfg.slaPrioritas.DARURAT?.selesaiJam ?? 6);
-            setTinggiResponsJam(cfg.slaPrioritas.TINGGI?.responsJam ?? 2);
-            setTinggiSelesaiJam(cfg.slaPrioritas.TINGGI?.selesaiJam ?? 24);
-            setNormalResponsJam(cfg.slaPrioritas.NORMAL?.responsJam ?? 6);
-            setNormalSelesaiJam(cfg.slaPrioritas.NORMAL?.selesaiJam ?? 48);
-            setRendahResponsJam(cfg.slaPrioritas.RENDAH?.responsJam ?? 12);
-            setRendahSelesaiJam(cfg.slaPrioritas.RENDAH?.selesaiJam ?? 72);
-          }
-
-          if (cfg.slaOverridePerJenis) {
-            setSlaBocorPipaJam(cfg.slaOverridePerJenis.BOCOR_PIPA_DINAS?.selesaiJam ?? 24);
-            setSlaTidakAdaAirJam(cfg.slaOverridePerJenis.TIDAK_ADA_AIR?.selesaiJam ?? 24);
-          }
-
-          setBatasKonfirmasiJam(cfg.batasKonfirmasiJam ?? 72);
-          setMaksBukaKembali(cfg.maksBukaKembali ?? 2);
-          setMinPanjangAlasanTolak(cfg.minPanjangAlasanTolak ?? 10);
-          setDuplikatRadiusMeter(cfg.duplikatRadiusMeter ?? 100);
-          setDuplikatJendelaJam(cfg.duplikatJendelaJam ?? 48);
-          setWajibVerifikasiTagihan(cfg.wajibVerifikasiTagihan ?? true);
+          kebijakanAktif = jsonAktif.data as KebijakanPengaduan;
         }
       }
 
       if (resRiwayat.ok) {
         const jsonRiwayat = await resRiwayat.json();
         if (jsonRiwayat.success && Array.isArray(jsonRiwayat.data)) {
-          setRiwayat(jsonRiwayat.data);
+          riwayatData = jsonRiwayat.data as KebijakanPengaduan[];
         }
       }
-    } catch (err: any) {
+
+      return { kebijakanAktif, riwayatData };
+  }, []);
+
+  const applyKebijakan = React.useCallback(
+    ({
+      kebijakanAktif,
+      riwayatData,
+    }: Awaited<ReturnType<typeof loadKebijakan>>) => {
+      if (kebijakanAktif) {
+        setKebijakanAktif(kebijakanAktif);
+
+        const cfg = kebijakanAktif.config;
+        if (cfg.slaPrioritas) {
+          setDaruratResponsJam(cfg.slaPrioritas.DARURAT?.responsJam ?? 1);
+          setDaruratSelesaiJam(cfg.slaPrioritas.DARURAT?.selesaiJam ?? 6);
+          setTinggiResponsJam(cfg.slaPrioritas.TINGGI?.responsJam ?? 2);
+          setTinggiSelesaiJam(cfg.slaPrioritas.TINGGI?.selesaiJam ?? 24);
+          setNormalResponsJam(cfg.slaPrioritas.NORMAL?.responsJam ?? 6);
+          setNormalSelesaiJam(cfg.slaPrioritas.NORMAL?.selesaiJam ?? 48);
+          setRendahResponsJam(cfg.slaPrioritas.RENDAH?.responsJam ?? 12);
+          setRendahSelesaiJam(cfg.slaPrioritas.RENDAH?.selesaiJam ?? 72);
+        }
+
+        if (cfg.slaOverridePerJenis) {
+          setSlaBocorPipaJam(cfg.slaOverridePerJenis.BOCOR_PIPA_DINAS?.selesaiJam ?? 24);
+          setSlaTidakAdaAirJam(cfg.slaOverridePerJenis.TIDAK_ADA_AIR?.selesaiJam ?? 24);
+        }
+
+        setBatasKonfirmasiJam(cfg.batasKonfirmasiJam ?? 72);
+        setMaksBukaKembali(cfg.maksBukaKembali ?? 2);
+        setMinPanjangAlasanTolak(cfg.minPanjangAlasanTolak ?? 10);
+        setDuplikatRadiusMeter(cfg.duplikatRadiusMeter ?? 100);
+        setDuplikatJendelaJam(cfg.duplikatJendelaJam ?? 48);
+        setWajibVerifikasiTagihan(cfg.wajibVerifikasiTagihan ?? true);
+      }
+      if (riwayatData) setRiwayat(riwayatData);
+    },
+    [],
+  );
+
+  const fetchKebijakan = React.useCallback(async () => {
+    setSedangMemuat(true);
+    try {
+      applyKebijakan(await loadKebijakan());
+    } catch (err: unknown) {
       console.error('[FETCH_KEBIJAKAN_ERR]', err);
-      triggerToast('Gagal Memuat Kebijakan', err.message || 'Gagal tersambung ke backend.', 'error');
+      triggerToast(
+        'Gagal Memuat Kebijakan',
+        err instanceof Error ? err.message : 'Gagal tersambung ke backend.',
+        'error',
+      );
     } finally {
       setSedangMemuat(false);
     }
-  }, []);
+  }, [applyKebijakan, loadKebijakan, triggerToast]);
 
   React.useEffect(() => {
-    fetchKebijakan();
-  }, [fetchKebijakan]);
+    let active = true;
+    loadKebijakan()
+      .then((data) => {
+        if (active) applyKebijakan(data);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('[FETCH_KEBIJAKAN_ERR]', err);
+        triggerToast(
+          'Gagal Memuat Kebijakan',
+          err instanceof Error ? err.message : 'Gagal tersambung ke backend.',
+          'error',
+        );
+      })
+      .finally(() => {
+        if (active) setSedangMemuat(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applyKebijakan, loadKebijakan, triggerToast]);
 
   // Simpan Draf Kebijakan
   const handleSimpanDraft = async () => {

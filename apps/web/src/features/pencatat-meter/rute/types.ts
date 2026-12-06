@@ -3,6 +3,42 @@ export interface OpsiItem {
   label: string;
 }
 
+export interface RuteKatalogItem {
+  kode: string;
+  seksiKode: string | null;
+  seksiNama: string | null;
+  pencatatDefault: string | null;
+  namaPetugas: string | null;
+  statusSementara: boolean;
+  noUrut: number;
+  aktif: boolean;
+  totalAlamat: number;
+  jumlahDpmAktif: number;
+  periodeAktif: string;
+}
+
+export interface DpmRuteItem {
+  noPel: string;
+  nama: string;
+  alamat: string;
+  status: string;
+  urutan: number;
+}
+
+export interface DpmRuteDetail {
+  periode: string;
+  items: DpmRuteItem[];
+}
+
+export interface BuatRutePayload {
+  kode: string;
+  seksiKode?: string;
+  seksiNama?: string;
+  pencatatDefault?: string;
+  statusSementara?: boolean;
+  noUrut?: number;
+}
+
 export interface PelangganItem {
   urut: number;
   noPel: string;

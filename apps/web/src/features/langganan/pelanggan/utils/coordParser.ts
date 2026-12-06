@@ -103,7 +103,7 @@ function normalizeAndValidateCoords(
 
 export function parseClipboardCoordinates(text: string): ParsedCoordinate | null {
   if (!text || typeof text !== 'string') return null;
-  let cleaned = text.trim();
+  const cleaned = text.trim();
   if (!cleaned) return null;
 
   // 1. URL Google Maps: @-6.914744,107.60981

@@ -65,6 +65,23 @@ interface TabelPengaduanGlideProps {
   onToggleDetail?: () => void;
 }
 
+function usePortalTarget(id: string) {
+  const subscribe = React.useCallback((onStoreChange: () => void) => {
+    if (typeof document === 'undefined') return () => {};
+    const observer = new MutationObserver(onStoreChange);
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+    return () => observer.disconnect();
+  }, []);
+  const getSnapshot = React.useCallback(
+    () => (typeof document === 'undefined' ? null : document.getElementById(id)),
+    [id]
+  );
+  return React.useSyncExternalStore(subscribe, getSnapshot, () => null);
+}
+
 export function TabelPengaduanGlide({
   initialSearch = '',
   periode,
@@ -88,13 +105,7 @@ export function TabelPengaduanGlide({
   const isDark = resolvedTheme === 'dark';
 
   // Target portal di Navbar (#pengaduan-navbar-controls)
-  const [targetPortal, setTargetPortal] = React.useState<HTMLElement | null>(null);
-  React.useEffect(() => {
-    const el = document.getElementById('pengaduan-navbar-controls');
-    if (el) {
-      setTargetPortal(el);
-    }
-  }, []);
+  const targetPortal = usePortalTarget('pengaduan-navbar-controls');
 
   // State Data & Sortir Per Baris
   const [data, setData] = React.useState<PengaduanBaris[]>([]);
@@ -112,6 +123,11 @@ export function TabelPengaduanGlide({
     slaMelanggar: false,
   });
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
+  const onRowsLoadedRef = React.useRef(onRowsLoaded);
+
+  React.useEffect(() => {
+    onRowsLoadedRef.current = onRowsLoaded;
+  }, [onRowsLoaded]);
 
   // State Sort & Kolom
   const [sortConfig, setSortConfig] = React.useState<SortConfiguration | null>(null);
@@ -130,7 +146,6 @@ export function TabelPengaduanGlide({
     let ignore = false;
 
     async function loadData() {
-      setIsLoading(true);
       try {
         const params: Record<string, any> = {
           page: 1,
@@ -153,14 +168,14 @@ export function TabelPengaduanGlide({
           const rows = res.rows || [];
           setData(rows);
           setTotalRows(res.total || 0);
-          onRowsLoaded?.(rows);
+          onRowsLoadedRef.current?.(rows);
         }
       } catch (err) {
         if (!ignore) {
           console.error('Gagal mengambil data pengaduan:', err);
           setData([]);
           setTotalRows(0);
-          onRowsLoaded?.([]);
+          onRowsLoadedRef.current?.([]);
         }
       } finally {
         if (!ignore) {

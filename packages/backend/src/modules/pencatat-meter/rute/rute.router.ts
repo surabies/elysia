@@ -7,6 +7,10 @@ import { Elysia, t } from 'elysia';
 import type { AppRole } from '@cater/db';
 import { authPlugin } from "@cater/backend/plugins/auth";
 import { mutasiRuteService } from "@/server/services/rute/mutasi-rute.service";
+import {
+  ruteKatalogService,
+  RuteKatalogError,
+} from "@/server/services/rute/rute-katalog.service";
 
 const RUTE_READ_ROLES: AppRole[] = [
   'SUPERADMIN',
@@ -37,6 +41,126 @@ const RUTE_WRITE_ROLES: AppRole[] = [
 
 export const ruteRouter = new Elysia({ prefix: '/rute' })
   .use(authPlugin)
+
+  // 0. Katalog dan pembuatan rute
+  .get(
+    '/katalog',
+    async ({ set }) => {
+      try {
+        const data = await ruteKatalogService.getDaftarRute();
+        return { success: true, data };
+      } catch (error) {
+        console.error('Gagal memuat katalog rute:', error);
+        set.status = 500;
+        return { success: false, error: 'Gagal memuat daftar rute.' };
+      }
+    },
+    {
+      requireRole: RUTE_READ_ROLES,
+    }
+  )
+  .post(
+    '/katalog',
+    async ({ body, set }) => {
+      try {
+        const data = await ruteKatalogService.buatRute(body);
+        set.status = 201;
+        return { success: true, data };
+      } catch (error) {
+        if (error instanceof RuteKatalogError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+
+        console.error('Gagal membuat rute:', error);
+        set.status = 500;
+        return { success: false, error: 'Gagal membuat rute.' };
+      }
+    },
+    {
+      requireRole: RUTE_WRITE_ROLES,
+      body: t.Object({
+        kode: t.String({ minLength: 1, maxLength: 20 }),
+        seksiKode: t.Optional(t.String({ maxLength: 20 })),
+        seksiNama: t.Optional(t.String({ maxLength: 100 })),
+        pencatatDefault: t.Optional(t.String({ maxLength: 50 })),
+        statusSementara: t.Optional(t.Boolean()),
+        noUrut: t.Optional(t.Integer({ minimum: 1 })),
+      }),
+    }
+  )
+  .get(
+    '/katalog/:kode/dpm',
+    async ({ params, set }) => {
+      try {
+        const data = await ruteKatalogService.getAlamatDpm(params.kode);
+        return { success: true, data };
+      } catch (error) {
+        if (error instanceof RuteKatalogError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+
+        console.error('Gagal memuat DPM rute:', error);
+        set.status = 500;
+        return { success: false, error: 'Gagal memuat daftar pelanggan DPM.' };
+      }
+    },
+    {
+      requireRole: RUTE_READ_ROLES,
+      params: t.Object({
+        kode: t.String({ minLength: 1, maxLength: 20 }),
+      }),
+    }
+  )
+  .delete(
+    '/katalog/:kode',
+    async ({ params, set }) => {
+      try {
+        const data = await ruteKatalogService.arsipkanRute(params.kode);
+        return { success: true, data };
+      } catch (error) {
+        if (error instanceof RuteKatalogError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+
+        console.error('Gagal mengarsipkan rute:', error);
+        set.status = 500;
+        return { success: false, error: 'Gagal mengarsipkan rute.' };
+      }
+    },
+    {
+      requireRole: RUTE_WRITE_ROLES,
+      params: t.Object({
+        kode: t.String({ minLength: 1, maxLength: 20 }),
+      }),
+    }
+  )
+  .post(
+    '/katalog/:kode/restore',
+    async ({ params, set }) => {
+      try {
+        const data = await ruteKatalogService.pulihkanRute(params.kode);
+        return { success: true, data };
+      } catch (error) {
+        if (error instanceof RuteKatalogError) {
+          set.status = error.statusCode;
+          return { success: false, error: error.message };
+        }
+
+        console.error('Gagal memulihkan rute:', error);
+        set.status = 500;
+        return { success: false, error: 'Gagal memulihkan rute.' };
+      }
+    },
+    {
+      requireRole: RUTE_WRITE_ROLES,
+      params: t.Object({
+        kode: t.String({ minLength: 1, maxLength: 20 }),
+      }),
+    }
+  )
 
   // 1. Ambil opsi wilayah
   .get(

@@ -14,16 +14,15 @@ import {
   userRoles,
   pegawai,
   petugasCater,
-  daftarCatat,
   rolePermissions,
   userPermissionOverrides,
-  getActivePeriode,
   type AppRole,
 } from '@cater/db';
 import { hashPassword } from 'better-auth/crypto';
 import type { UserEffectivePermission } from '@cater/types';
 import type { ModeHitungKondisi } from '@cater/db';
 import { aturanAnomaliService } from '../../pencatat-meter/cater/aturan-anomali.service';
+import { sinkronkanRuteDpmSemuaPeriode } from '../../pencatat-meter/rute/rute-dpm-sync.service';
 
 export interface PelangganUrutanItem {
   nolg: string;
@@ -512,16 +511,23 @@ export class MasterExtendedService {
   }
 
   /**
-   * 2. Simpan urutan langkah baru rute secara permanen di master pelanggan & DPM periode berjalan
+   * 2. Simpan urutan langkah baru rute secara permanen di master pelanggan dan semua periode DPM
    */
   async simpanUrutanRute(
     ruteKode: string,
     items: { nolg: string; urutan: number }[],
-    periode?: string
+    _periode?: string
   ): Promise<{ success: boolean; totalUpdated: number }> {
-    const targetPeriode = periode || (await getActivePeriode());
-
     await db.transaction(async (tx) => {
+      const [ruteAktif] = await tx
+        .select({ kode: ruteCater.kode })
+        .from(ruteCater)
+        .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)))
+        .for('share');
+      if (!ruteAktif) {
+        throw new Error(`Rute ${ruteKode} tidak ditemukan atau sudah diarsipkan.`);
+      }
+
       for (const item of items) {
         // 1. Simpan permanen di master pelanggan.no_urut_rute
         await tx
@@ -533,20 +539,7 @@ export class MasterExtendedService {
           })
           .where(eq(pelanggan.nolg, item.nolg));
 
-        // 2. Sinkronkan juga ke daftar_catat periode berjalan jika pelanggan ada di DPM
-        await tx
-          .update(daftarCatat)
-          .set({
-            urutan: item.urutan,
-            ruteKode,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(daftarCatat.periode, targetPeriode),
-              eq(daftarCatat.nolg, item.nolg)
-            )
-          );
+        await sinkronkanRuteDpmSemuaPeriode(tx, item.nolg, ruteKode, item.urutan);
       }
     });
 

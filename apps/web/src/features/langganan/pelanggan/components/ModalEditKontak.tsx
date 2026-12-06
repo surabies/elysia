@@ -39,13 +39,17 @@ export function ModalEditKontak({
 }) {
   const [noTelp, setNoTelp] = React.useState('');
   const [saving, setSaving] = React.useState(false);
+  const [previousSession, setPreviousSession] = React.useState({
+    open: false,
+    pelanggan,
+  });
 
-  // Sinkronkan input saat dialog dibuka
-  React.useEffect(() => {
+  if (open !== previousSession.open || pelanggan !== previousSession.pelanggan) {
+    setPreviousSession({ open, pelanggan });
     if (open && pelanggan) {
       setNoTelp(pelanggan.noTelp ?? '');
     }
-  }, [open, pelanggan]);
+  }
 
   // Validasi real-time nomor ponsel
   const cleanDigits = noTelp.replace(/\D/g, '');

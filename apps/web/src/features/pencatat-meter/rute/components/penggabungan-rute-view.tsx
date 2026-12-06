@@ -64,7 +64,13 @@ export function PenggabunganRuteView() {
       })
       .catch((err) => console.error("Gagal memuat wilayah:", err));
 
-    ubahWilayah("WP 5");
+    ruteApi
+      .getPetugas("WP 5")
+      .then(setPetugasOpsi)
+      .catch((err) => {
+        console.error("Gagal memuat petugas:", err);
+        toast.error("Gagal memuat daftar petugas");
+      });
   }, []);
 
   const ubahPetugas = async (v: string) => {

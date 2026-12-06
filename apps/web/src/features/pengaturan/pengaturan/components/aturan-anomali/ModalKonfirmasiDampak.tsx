@@ -56,7 +56,7 @@ export function ModalKonfirmasiDampak({
 
         <div className="p-3 rounded-lg border border-border bg-muted/20 text-label-12 space-y-1">
           <p className="font-medium text-foreground">Alasan yang akan dicatat ke Audit Trail:</p>
-          <p className="text-muted-foreground italic">"{alasanPerubahan}"</p>
+          <p className="text-muted-foreground italic">&quot;{alasanPerubahan}&quot;</p>
         </div>
 
         <DialogFooter className="p-0 pt-2 flex items-center justify-end gap-2">

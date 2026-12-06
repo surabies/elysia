@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import {
   AlertTriangle,
@@ -54,10 +55,22 @@ export function BroadcastDetailModal({
   open,
   onOpenChange,
 }: BroadcastDetailModalProps) {
-  const [activeMediaIndex, setActiveMediaIndex] = React.useState(0)
+  const [selectedMedia, setSelectedMedia] = React.useState({
+    broadcastId: broadcast?.id,
+    mediaIndex: 0,
+    search: '',
+  })
   const [lightboxOpen, setLightboxOpen] = React.useState(false)
-  const [pencarianWilayah, setPencarianWilayah] = React.useState('')
   const [sudahDisalin, setSudahDisalin] = React.useState(false)
+  const selectionMatchesBroadcast = selectedMedia.broadcastId === broadcast?.id
+  const activeMediaIndex = selectionMatchesBroadcast ? selectedMedia.mediaIndex : 0
+  const pencarianWilayah = selectionMatchesBroadcast ? selectedMedia.search : ''
+  const setActiveMediaIndex = (mediaIndex: number) => {
+    setSelectedMedia({ broadcastId: broadcast?.id, mediaIndex, search: pencarianWilayah })
+  }
+  const setPencarianWilayah = (search: string) => {
+    setSelectedMedia({ broadcastId: broadcast?.id, mediaIndex: activeMediaIndex, search })
+  }
 
   // Listener tombol keyboard Escape untuk menutup lightbox
   React.useEffect(() => {
@@ -71,12 +84,6 @@ export function BroadcastDetailModal({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [lightboxOpen])
-
-  // Reset tab saat broadcast berganti
-  React.useEffect(() => {
-    setActiveMediaIndex(0)
-    setPencarianWilayah('')
-  }, [broadcast?.id])
 
   // Kumpulkan daftar media selalu di level atas
   const daftarMedia: MediaBroadcastItem[] = React.useMemo(() => {
@@ -240,9 +247,12 @@ export function BroadcastDetailModal({
                       onClick={() => setLightboxOpen(true)}
                       className="relative z-10 w-full min-h-[220px] max-h-[360px] sm:h-72 md:h-84 lg:h-96 flex items-center justify-center p-2 sm:p-3 cursor-pointer select-none"
                     >
-                      <img
+                      <Image
                         src={mediaAktif.url}
                         alt={mediaAktif.judul}
+                        fill
+                        sizes="(max-width: 768px) 100vw, 75vw"
+                        unoptimized
                         onError={(e) => {
                           (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                         }}
@@ -299,9 +309,12 @@ export function BroadcastDetailModal({
                             }`}
                           >
                             <div className="relative h-8 w-11 sm:h-9 sm:w-12 rounded overflow-hidden bg-neutral-900 shrink-0">
-                              <img
+                              <Image
                                 src={media.url}
                                 alt={media.judul}
+                                fill
+                                sizes="48px"
+                                unoptimized
                                 onError={(e) => {
                                   (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                                 }}
@@ -648,9 +661,12 @@ export function BroadcastDetailModal({
               onClick={(e) => e.stopPropagation()}
             >
               {mediaAktif?.url && (
-                <img
+                <Image
                   src={mediaAktif.url}
                   alt={mediaAktif.judul}
+                  fill
+                  sizes="100vw"
+                  unoptimized
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                   }}

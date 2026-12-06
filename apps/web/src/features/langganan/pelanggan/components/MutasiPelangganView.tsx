@@ -124,22 +124,28 @@ export function MutasiPelangganView() {
 
   // Muat opsi rute saat inisialisasi
   React.useEffect(() => {
-    pelangganApi.getRuteList().then(setRuteList).catch(() => {});
+    pelangganApi
+      .getRuteList()
+      .then(setRuteList)
+      .catch((err: unknown) =>
+        toast.error(
+          err instanceof Error ? err.message : 'Gagal memuat daftar rute.'
+        )
+      );
   }, []);
 
   // Debounced search
   React.useEffect(() => {
-    if (!searchQuery.trim() || searchQuery.trim().length < 2) {
-      setSearchResults([]);
-      return;
-    }
+    if (!searchQuery.trim() || searchQuery.trim().length < 2) return;
     const timer = setTimeout(async () => {
       try {
         setSearching(true);
         const data = await pelangganApi.search(searchQuery.trim(), 10);
         setSearchResults(data);
-      } catch {
-        setSearchResults([]);
+      } catch (err: unknown) {
+        toast.error(
+          err instanceof Error ? err.message : 'Gagal mencari pelanggan.'
+        );
       } finally {
         setSearching(false);
       }
@@ -328,7 +334,10 @@ export function MutasiPelangganView() {
               type="text"
               placeholder="Cari NOLG, NPRS, Nama, atau Alamat..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchResults([]);
+                setSearchQuery(e.target.value);
+              }}
               className="pl-9 pr-9 h-10 text-copy-13 font-mono"
             />
             <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />

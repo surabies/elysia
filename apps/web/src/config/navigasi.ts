@@ -385,6 +385,25 @@ export const navGroups: NavGroup[] = [
         roles: ["SUPERADMIN", "VERIFIKATOR_1", "VERIFIKATOR_2"],
       },
       {
+        title: "Daftar Rute",
+        href: "/rute/daftar",
+        description:
+          "Lihat rute yang terdaftar dan buat rute pencatatan baru.",
+        keywords: ["daftar rute", "buat rute", "master rute", "kode rute"],
+        roles: [
+          "SUPERADMIN",
+          "STAFF_ADMIN_BILLING",
+          "VERIFIKATOR_1",
+          "VERIFIKATOR_2",
+          "VERIFIKATOR_3",
+          "DIREKSI",
+          "SENIOR_MANAGER",
+          "MANAGER",
+          "SUPERVISOR",
+          "STAFF",
+        ],
+      },
+      {
         title: "Mutasi Rute",
         href: "/rute/mutasi",
         description:

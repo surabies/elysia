@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -78,6 +79,12 @@ export function MonitoringAnomaliKubikasi({
   const [search, setSearch] = React.useState('');
   const [selectedItem, setSelectedItem] = React.useState<AnomaliKubikasiItem | null>(null);
   const [sorting, setSorting] = React.useState<SortingState>([]);
+  const [initialPeriodeTerakhir, setInitialPeriodeTerakhir] =
+    React.useState(initialPeriode);
+  if (initialPeriode && initialPeriode !== initialPeriodeTerakhir) {
+    setInitialPeriodeTerakhir(initialPeriode);
+    setPeriode(initialPeriode);
+  }
 
   const columns = React.useMemo<ColumnDef<DataGridFeatures, AnomaliKubikasiItem>[]>(
     () => [
@@ -261,12 +268,6 @@ export function MonitoringAnomaliKubikasi({
     onSortingChange: setSorting,
   });
 
-  React.useEffect(() => {
-    if (initialPeriode && initialPeriode !== periode) {
-      setPeriode(initialPeriode);
-    }
-  }, [initialPeriode]);
-
   const periodeLabel = React.useMemo(() => {
     const found = availablePeriods.find((p) => p.thbl === periode);
     if (found) return found.label;
@@ -292,6 +293,7 @@ export function MonitoringAnomaliKubikasi({
     });
   };
 
+  const hasFetchedRef = React.useRef(false);
   const fetchData = React.useCallback(async (isFirst = false) => {
     if (isFirst) setInitialLoading(true);
     else setIsUpdating(true);
@@ -308,18 +310,17 @@ export function MonitoringAnomaliKubikasi({
     } catch (err) {
       console.error('Failed to fetch anomali kubikasi:', err);
     } finally {
+      hasFetchedRef.current = true;
       setInitialLoading(false);
       setIsUpdating(false);
     }
   }, [periode, jenisFilter, search]);
 
   React.useEffect(() => {
-    fetchData(true);
-  }, [periode]);
-
-  React.useEffect(() => {
-    fetchData(false);
-  }, [jenisFilter, search]);
+    React.startTransition(() => {
+      void fetchData(!hasFetchedRef.current);
+    });
+  }, [fetchData]);
 
   return (
     <PageContainer className="space-y-6">
@@ -595,11 +596,16 @@ export function MonitoringAnomaliKubikasi({
 
             {/* Photo fallback preview */}
             <div className="rounded-lg border border-dashed border-border bg-(--ds-gray-100) p-3 text-center">
-              <img
-                src={selectedItem.fotoMeterUrl || '/images/meter/petugas.jpg'}
-                alt="Foto bukti meter"
-                className="mx-auto h-40 object-cover rounded-md border border-border"
-              />
+              <div className="relative mx-auto h-40 w-full max-w-80 overflow-hidden rounded-md border border-border">
+                <Image
+                  src={selectedItem.fotoMeterUrl || '/images/meter/petugas.jpg'}
+                  alt="Foto bukti meter"
+                  fill
+                  sizes="320px"
+                  unoptimized
+                  className="object-cover"
+                />
+              </div>
               <p className="mt-1.5 text-copy-12 text-muted-foreground">
                 Dokumentasi fisik meter pelanggan
               </p>

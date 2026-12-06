@@ -81,11 +81,28 @@ export function ManualAddMasalTaksasi({
 
   // 1. Muat opsi filter Petugas & Rute
   React.useEffect(() => {
+    let active = true;
     manualAddApi
       .getMasalFilterOptions()
-      .then(setFilterOptions)
-      .catch((err) => console.error('Failed to load filter options:', err));
-  }, []);
+      .then((options) => {
+        if (active) setFilterOptions(options);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('Failed to load filter options:', err);
+        setNotification({
+          type: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat opsi petugas dan rute.',
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [setNotification]);
 
   // Cascading Filter: Daftar Rute otomatis menyesuaikan dengan Petugas yang dipilih
   const ruteTersaring = React.useMemo(() => {
@@ -132,8 +149,49 @@ export function ManualAddMasalTaksasi({
   }, [periode, filterPetugas, filterRute, hanyaBelumBaca, setNotification]);
 
   React.useEffect(() => {
-    void fetchPreviewMasal();
-  }, [fetchPreviewMasal]);
+    if (filterPetugas === 'all' && filterRute === 'all') return;
+
+    let active = true;
+    manualAddApi
+      .getPreviewMasal({
+        periode,
+        hanyaBelumBaca,
+        petugasId: filterPetugas,
+        ruteKode: filterRute,
+      })
+      .then((data) => {
+        if (!active) return;
+        if (data) {
+          setPreviewData(data);
+          setOverridePakai({});
+          setSelectedNolgs(
+            new Set(data.items.map((item: ItemPreviewTaksasi) => item.nolg))
+          );
+        } else {
+          setNotification({
+            type: 'error',
+            message: 'Gagal memuat pratinjau taksasi masal.',
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setNotification({
+          type: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Terjadi kesalahan saat memuat pratinjau.',
+        });
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode, filterPetugas, filterRute, hanyaBelumBaca, setNotification]);
 
   const toggleSelectAll = () => {
     if (!previewData) return;
@@ -163,7 +221,14 @@ export function ManualAddMasalTaksasi({
     if (!previewData) return 0;
     return previewData.items
       .filter((i) => selectedNolgs.has(i.nolg))
-      .reduce((sum, i) => sum + ambilPakaiFinal(i), 0);
+      .reduce(
+        (sum, i) =>
+          sum +
+          (overridePakai[i.nolg] !== undefined
+            ? overridePakai[i.nolg]
+            : i.pakaiM3Taksasi),
+        0
+      );
   }, [previewData, selectedNolgs, overridePakai]);
 
   const handleSubmitMasal = async () => {
@@ -243,8 +308,16 @@ export function ManualAddMasalTaksasi({
               value={filterPetugas}
               onValueChange={(nextPetugas) => {
                 setFilterPetugas(nextPetugas);
+                setNotification(null);
                 // Reset pilihan rute agar langsung menampilkan rute milik petugas terpilih
                 setFilterRute('all');
+                if (nextPetugas === 'all') {
+                  setPreviewData(null);
+                  setSelectedNolgs(new Set());
+                  setPreviewLoading(false);
+                } else {
+                  setPreviewLoading(true);
+                }
               }}
             >
               <SelectTrigger size="sm" className="w-full text-copy-13">
@@ -268,7 +341,17 @@ export function ManualAddMasalTaksasi({
             </label>
             <Select
               value={filterRute}
-              onValueChange={(val) => setFilterRute(val)}
+              onValueChange={(val) => {
+                setFilterRute(val);
+                setNotification(null);
+                if (val === 'all' && filterPetugas === 'all') {
+                  setPreviewData(null);
+                  setSelectedNolgs(new Set());
+                  setPreviewLoading(false);
+                } else {
+                  setPreviewLoading(true);
+                }
+              }}
             >
               <SelectTrigger size="sm" className="w-full font-mono text-copy-13">
                 <SelectValue placeholder="Pilih Rute" />
@@ -345,7 +428,13 @@ export function ManualAddMasalTaksasi({
               <Checkbox
                 id="filter-belum-baca"
                 checked={hanyaBelumBaca}
-                onCheckedChange={(checked) => setHanyaBelumBaca(Boolean(checked))}
+                onCheckedChange={(checked) => {
+                  setHanyaBelumBaca(Boolean(checked));
+                  if (filterPetugas !== 'all' || filterRute !== 'all') {
+                    setPreviewLoading(true);
+                  }
+                  setNotification(null);
+                }}
               />
               <span>Hanya yang belum terbaca</span>
             </label>

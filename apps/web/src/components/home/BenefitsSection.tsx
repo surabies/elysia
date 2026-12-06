@@ -30,14 +30,6 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
 
   // Sinkronisasi dinamis dengan backend & dashboard (/broadcast)
   React.useEffect(() => {
-    try {
-      const cached = localStorage.getItem("elysia_landing_cms")
-      if (cached) {
-        const parsed = JSON.parse(cached)
-        if (parsed?.benefits) setContent(parsed.benefits)
-      }
-    } catch {}
-
     fetch("/api/broadcast/landing-sections")
       .then((r) => r.json())
       .then((json) => {
@@ -45,7 +37,7 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
           setContent(json.data.benefits)
         }
       })
-      .catch(() => {})
+      .catch((error) => console.warn("[LANDING_BENEFITS_FETCH]", error))
 
     function handleCmsUpdate() {
       try {
@@ -54,7 +46,9 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
           const parsed = JSON.parse(cached)
           if (parsed?.benefits) setContent(parsed.benefits)
         }
-      } catch {}
+      } catch (error) {
+        console.warn("[LANDING_BENEFITS_CACHE_SYNC]", error)
+      }
     }
 
     window.addEventListener("storage", handleCmsUpdate)

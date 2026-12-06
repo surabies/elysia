@@ -24,15 +24,15 @@ export function TariffDistributionChart({
     [activeTarif]
   );
 
-  const colors = [
-    "var(--ds-blue-700)",
-    "var(--ds-teal-700)",
-    "var(--ds-amber-700)",
-    "var(--ds-purple-700)",
-    "var(--ds-pink-700)",
-  ];
-
   const topItems = useMemo(() => {
+    const colors = [
+      "var(--ds-blue-700)",
+      "var(--ds-teal-700)",
+      "var(--ds-amber-700)",
+      "var(--ds-purple-700)",
+      "var(--ds-pink-700)",
+    ];
+
     return sortedTarif.slice(0, 5).map((item, idx) => {
       const share =
         totalTagihan > 0
@@ -48,7 +48,7 @@ export function TariffDistributionChart({
         shareNum,
       };
     });
-  }, [sortedTarif, totalTagihan, colors]);
+  }, [sortedTarif, totalTagihan]);
 
   const top1 = topItems[0];
 

@@ -179,6 +179,7 @@ export function ManualAddSatuanForm({
   // Reset form secara instan saat input pencarian dihapus atau diganti ke nomor pelanggan lain
   const handleSearchInputChange = (val: string) => {
     setSearchNomor(val);
+    setSearchResults([]);
     const trimmed = val.trim().toLowerCase();
 
     if (!trimmed) {
@@ -229,19 +230,23 @@ export function ManualAddSatuanForm({
         }
       } catch (err) {
         console.error('Failed to search customer:', err);
+        setNotification({
+          type: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Gagal mencari pelanggan.',
+        });
       } finally {
         setSearchLoading(false);
       }
     },
-    [periode, terapkanPelanggan]
+    [periode, setNotification, terapkanPelanggan]
   );
 
   React.useEffect(() => {
     const q = searchNomor.trim();
-    if (!q) {
-      setSearchResults([]);
-      return;
-    }
+    if (!q || q.length < 2) return;
     if (
       selectedPelanggan &&
       (q.toLowerCase() === selectedPelanggan.nomorLangganan.toLowerCase() ||

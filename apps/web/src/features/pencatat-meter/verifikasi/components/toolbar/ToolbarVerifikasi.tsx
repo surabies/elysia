@@ -110,21 +110,7 @@ export function ToolbarVerifikasi({
   );
 
   // 2. State FilterQuery REUI disinkronkan dengan FilterVerifikasi
-  const [filterQuery, setFilterQuery] = React.useState<FilterQuery>(() =>
-    filterVerifikasiToQuery(filter),
-  );
-
-  React.useEffect(() => {
-    setFilterQuery(filterVerifikasiToQuery(filter));
-  }, [
-    filter.statusVerif,
-    filter.pencatatId,
-    filter.ruteId,
-    filter.hanyaAnomali,
-    filter.filterPemakaian,
-    filter.kondisi,
-    filter.jenisInput,
-  ]);
+  const filterQuery = filterVerifikasiToQuery(filter);
 
   return (
     <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
@@ -199,7 +185,6 @@ export function ToolbarVerifikasi({
               fields={filterSchema}
               query={filterQuery}
               onQueryChange={(nextQuery) => {
-                setFilterQuery(nextQuery);
                 const updated = queryToFilterVerifikasi(nextQuery, filter);
                 onGanti(updated);
               }}

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { createElement } from "react"
 import { notFound } from "next/navigation"
 import {
   DocsLayout,
@@ -47,8 +48,6 @@ export default async function DocsSlugPage({ params }: DocsSlugPageProps) {
   const prevDoc = prevSlug ? getDocMeta(prevSlug) : undefined
   const nextDoc = nextSlug ? getDocMeta(nextSlug) : undefined
 
-  const ContentComponent = getDocComponent(slug)
-
   return (
     <DocsLayout
       categories={docCategories}
@@ -56,7 +55,7 @@ export default async function DocsSlugPage({ params }: DocsSlugPageProps) {
       prevDoc={prevDoc ? { slug: prevDoc.slug, title: prevDoc.title } : undefined}
       nextDoc={nextDoc ? { slug: nextDoc.slug, title: nextDoc.title } : undefined}
     >
-      <ContentComponent meta={doc} />
+      {createElement(getDocComponent(slug), { meta: doc })}
     </DocsLayout>
   )
 }

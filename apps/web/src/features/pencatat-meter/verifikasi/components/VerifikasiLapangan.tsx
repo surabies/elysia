@@ -246,11 +246,13 @@ export function VerifikasiLapangan({
       if (saved) {
         const n = parseInt(saved, 10)
         if (!isNaN(n) && n >= MIN_PANEL_WIDTH && n <= MAX_PANEL_WIDTH) {
-          setPanelWidth(n)
+          React.startTransition(() => setPanelWidth(n))
           document.cookie = `${PANEL_WIDTH_COOKIE}=${n}; path=/; max-age=31536000; SameSite=Lax`
         }
       }
-    } catch {}
+    } catch (error) {
+      console.warn("[VERIFIKASI_PANEL_WIDTH_READ]", error)
+    }
   }, [])
 
   // Panel foto berada di kiri, sehingga menarik handle ke kanan memperlebar panel.
@@ -286,7 +288,9 @@ export function VerifikasiLapangan({
           try {
             document.cookie = `${PANEL_WIDTH_COOKIE}=${finalWidth}; path=/; max-age=31536000; SameSite=Lax`
             localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(finalWidth))
-          } catch {}
+          } catch (error) {
+            console.warn("[VERIFIKASI_PANEL_WIDTH_WRITE]", error)
+          }
           return finalWidth
         })
       }
@@ -430,8 +434,10 @@ export function VerifikasiLapangan({
 
   React.useEffect(() => {
     let batal = false
-    setPenugasanRuteDimuat(false)
-    setPenugasanRute([])
+    React.startTransition(() => {
+      setPenugasanRuteDimuat(false)
+      setPenugasanRute([])
+    })
     ambilSatu<PenugasanFilter[]>("/penugasan-rute/opsi-filter", {
       periode: periode ?? undefined,
     })

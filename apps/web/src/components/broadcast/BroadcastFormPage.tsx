@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import Image from 'next/image'
 import {
   Save,
   Eye,
@@ -71,42 +72,78 @@ export type ContentMode = 'IKLAN_PROMO' | 'DOKUMENTASI_WILAYAH' | 'GANGGUAN_TEKN
 
 interface BroadcastFormPageProps {
   idEdit?: string
+  kategoriAwal?: string
 }
 
-export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
+export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPageProps) {
   const router = useRouter()
+  const dokumentasiAwal = !idEdit && kategoriAwal === 'KEGIATAN'
   const [isLoading, setIsLoading] = React.useState(Boolean(idEdit))
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
   // Mode Penayangan (Iklan Promo vs Dokumentasi Wilayah 5 vs Gangguan Teknis)
-  const [mode, setMode] = React.useState<ContentMode>('IKLAN_PROMO')
+  const [mode, setMode] = React.useState<ContentMode>(
+    dokumentasiAwal ? 'DOKUMENTASI_WILAYAH' : 'IKLAN_PROMO'
+  )
 
   // Form State Utama
-  const [judul, setJudul] = React.useState('')
-  const [ringkasan, setRingkasan] = React.useState('')
-  const [kategori, setKategori] = React.useState<KategoriBroadcast>('EVENT')
+  const [judul, setJudul] = React.useState(
+    dokumentasiAwal ? 'Pemeliharaan Jaringan Pipa & Flushing Zona Wilayah 5' : ''
+  )
+  const [ringkasan, setRingkasan] = React.useState(
+    dokumentasiAwal
+      ? 'Aksi nyata tim teknisi Pelayanan Wilayah 5 Perumda Tirtawening Kota Bandung dalam pemeliharaan berkala kualitas air bersih.'
+      : ''
+  )
+  const [kategori, setKategori] = React.useState<KategoriBroadcast>(
+    dokumentasiAwal ? 'KEGIATAN' : 'EVENT'
+  )
   const [status, setStatus] = React.useState<StatusBroadcast>('DALAM_PENGERJAAN')
   const [progresPersen, setProgresPersen] = React.useState<number>(100)
   const [prioritas, setPrioritas] = React.useState<'TINGGI' | 'SEDANG' | 'NORMAL'>('NORMAL')
   const [waktuMulai, setWaktuMulai] = React.useState('Hari ini')
   const [estimasiSelesai, setEstimasiSelesai] = React.useState('30 November 2026')
-  const [penyebab, setPenyebab] = React.useState('')
-  const [dampak, setDampak] = React.useState('')
-  const [tindakanPenanganan, setTindakanPenanganan] = React.useState('')
-  const [kecamatanInput, setKecamatanInput] = React.useState('Kiaracondong, Batununggal, Rancasari, Buahbatu')
-  const [kontakNomor, setKontakNomor] = React.useState('0811-222-7771')
+  const [penyebab, setPenyebab] = React.useState(
+    dokumentasiAwal
+      ? 'Pemeliharaan preventif kualitas air bersih zona timur & selatan Kota Bandung.'
+      : ''
+  )
+  const [dampak, setDampak] = React.useState(
+    dokumentasiAwal
+      ? 'Tekanan air stabil dan kejernihan air bersih di persil warga meningkat.'
+      : ''
+  )
+  const [tindakanPenanganan, setTindakanPenanganan] = React.useState(
+    dokumentasiAwal
+      ? 'Tim teknisi Wilayah 5 melakukan flushing wash-out pada 4 titik persilangan pipa distribusi.'
+      : ''
+  )
+  const [kecamatanInput, setKecamatanInput] = React.useState(
+    dokumentasiAwal ? 'Kiaracondong, Rancasari' : 'Kiaracondong, Batununggal, Rancasari, Buahbatu'
+  )
+  const [kontakNomor, setKontakNomor] = React.useState(
+    dokumentasiAwal ? '0811-222-7775' : '0811-222-7771'
+  )
 
   // Kanal & Visibilitas
   const [aktif, setAktif] = React.useState(true)
-  const [tampilkanDiSpotlight, setTampilkanDiSpotlight] = React.useState(true)
+  const [tampilkanDiSpotlight, setTampilkanDiSpotlight] = React.useState(!dokumentasiAwal)
   const [tampilkanDiTicker, setTampilkanDiTicker] = React.useState(true)
-  const [lokasiWilayah, setLokasiWilayah] = React.useState('Pelayanan Wilayah 5')
+  const [lokasiWilayah, setLokasiWilayah] = React.useState(
+    dokumentasiAwal
+      ? 'Pelayanan Wilayah 5 (Kiaracondong, Batununggal, Rancasari, Buahbatu)'
+      : 'Pelayanan Wilayah 5'
+  )
   const [urutan, setUrutan] = React.useState(0)
 
   // Media Utama & Galeri Multi-Foto (Mendukung Cloudinary & URL)
-  const [gambarUtama, setGambarUtama] = React.useState('/images/promo-gebyar-pasang-baru.svg')
+  const [gambarUtama, setGambarUtama] = React.useState(
+    dokumentasiAwal ? '/images/benefits/reaksi-cepat.webp.png' : '/images/promo-gebyar-pasang-baru.svg'
+  )
   const [gambarUtamaPublicId, setGambarUtamaPublicId] = React.useState<string | undefined>(undefined)
-  const [tipeGambarUtama, setTipeGambarUtama] = React.useState<TipeMediaBroadcast>('BROSUR')
+  const [tipeGambarUtama, setTipeGambarUtama] = React.useState<TipeMediaBroadcast>(
+    dokumentasiAwal ? 'FOTO_KEGIATAN' : 'BROSUR'
+  )
   const [galeriMedia, setGaleriMedia] = React.useState<MediaBroadcastItem[]>([])
 
   // State Input Tambah Foto Galeri Baru
@@ -181,7 +218,6 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
   React.useEffect(() => {
     if (!idEdit) return
 
-    setIsLoading(true)
     fetch(`/api/broadcast/${idEdit}`)
       .then((r) => r.json())
       .then((json) => {
@@ -251,17 +287,6 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
       .finally(() => {
         setIsLoading(false)
       })
-  }, [idEdit])
-
-  // Inisialisasi awal jika ada query parameter kategori=KEGIATAN
-  React.useEffect(() => {
-    if (typeof window !== 'undefined' && !idEdit) {
-      const params = new URLSearchParams(window.location.search)
-      const kat = params.get('kategori')
-      if (kat === 'KEGIATAN') {
-        handleGantiMode('DOKUMENTASI_WILAYAH')
-      }
-    }
   }, [idEdit])
 
   // Kumpulan seluruh foto untuk form & pratinjau
@@ -437,7 +462,9 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
         }
         localStorage.setItem('elysia_broadcast_items', JSON.stringify(items))
         window.dispatchEvent(new Event('elysia:broadcast-updated'))
-      } catch {}
+      } catch (error) {
+        console.warn('[BROADCAST_CACHE_WRITE]', error)
+      }
 
       router.push('/broadcast')
     } catch (err: any) {
@@ -1239,7 +1266,14 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
                       }`}
                     >
                       <div className="relative h-12 w-16 shrink-0 rounded-lg overflow-hidden border border-border bg-muted">
-                        <img src={foto.url} alt="" className="h-full w-full object-cover" />
+                        <Image
+                          src={foto.url}
+                          alt=""
+                          fill
+                          sizes="64px"
+                          unoptimized
+                          className="h-full w-full object-cover"
+                        />
                         {isSampul && (
                           <span className="absolute bottom-0 inset-x-0 bg-primary text-[8px] font-bold text-primary-foreground text-center py-0.2">
                             SAMPUL
@@ -1333,10 +1367,13 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
 
                     {semuaFoto.length > 0 ? (
                       semuaFoto.map((p, pIdx) => (
-                        <img
+                        <Image
                           key={p.url + pIdx}
                           src={p.url}
                           alt=""
+                          fill
+                          sizes="(max-width: 768px) 100vw, 75vw"
+                          unoptimized
                           className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-in-out ${
                             pIdx === previewActivePhotoIdx ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                           }`}
@@ -1393,7 +1430,14 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
                               : 'border-transparent opacity-60 hover:opacity-100'
                           }`}
                         >
-                          <img src={p.url} alt="" className="h-full w-full object-cover" />
+                          <Image
+                            src={p.url}
+                            alt=""
+                            fill
+                            sizes="48px"
+                            unoptimized
+                            className="h-full w-full object-cover"
+                          />
                         </button>
                       ))}
                     </div>
@@ -1458,9 +1502,12 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
                     )}
 
                     {currentPreviewPhoto?.url ? (
-                      <img
+                      <Image
                         src={currentPreviewPhoto.url}
                         alt=""
+                        fill
+                        sizes="(max-width: 768px) 100vw, 75vw"
+                        unoptimized
                         className="relative z-10 max-h-full max-w-full object-contain"
                       />
                     ) : (
@@ -1490,7 +1537,14 @@ export function BroadcastFormPage({ idEdit }: BroadcastFormPageProps) {
                               : 'border-transparent opacity-60 hover:opacity-100'
                           }`}
                         >
-                          <img src={p.url} alt="" className="h-full w-full object-cover" />
+                          <Image
+                            src={p.url}
+                            alt=""
+                            fill
+                            sizes="48px"
+                            unoptimized
+                            className="h-full w-full object-cover"
+                          />
                         </button>
                       ))}
                     </div>

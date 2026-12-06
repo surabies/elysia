@@ -190,6 +190,20 @@
       "when": 1796472482092,
       "tag": "0026_master_pel_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796547233948,
+      "tag": "0027_pink_blue_shield",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796556300000,
+      "tag": "0028_kpi_schema_additions",
+      "breakpoints": true
     }
   ]
 }

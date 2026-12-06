@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import Image from 'next/image'
 import { motion } from 'motion/react'
 import {
   Camera,
@@ -109,10 +110,13 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
           {/* Layer Foto dengan Animasi Transisi Halus (Crossfade) */}
           {photos.length > 0 ? (
             photos.map((p, pIdx) => (
-              <img
+              <Image
                 key={p.url + pIdx}
                 src={p.url}
                 alt={p.judul || item.judul}
+                fill
+                sizes="(max-width: 768px) 100vw, 75vw"
+                unoptimized
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                 }}
@@ -319,18 +323,9 @@ export function DokumentasiKegiatanSection() {
         tersimpan = tersimpan.replaceAll('/images/hero.jpg', '/images/features/Pusat-Kendali.png')
         localStorage.setItem('elysia_broadcast_items', tersimpan)
       }
-      if (tersimpan) {
-        const parsed = JSON.parse(tersimpan)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const kegiatanOnly = parsed.filter(
-            (b: BroadcastGangguanItem) => b.aktif && b.kategori === 'KEGIATAN'
-          )
-          if (kegiatanOnly.length > 0) {
-            setDaftar(kegiatanOnly)
-          }
-        }
-      }
-    } catch {}
+    } catch (error) {
+      console.warn('[LANDING_KEGIATAN_CACHE_READ]', error)
+    }
 
     fetch('/api/broadcast/public')
       .then((r) => r.json())
@@ -344,7 +339,7 @@ export function DokumentasiKegiatanSection() {
           }
         }
       })
-      .catch(() => {})
+      .catch((error) => console.warn('[BROADCAST_PUBLIC_FETCH]', error))
 
     function handleUpdate() {
       try {
@@ -358,7 +353,9 @@ export function DokumentasiKegiatanSection() {
             setDaftar(kegiatanOnly)
           }
         }
-      } catch {}
+      } catch (error) {
+        console.warn('[LANDING_KEGIATAN_CACHE_SYNC]', error)
+      }
     }
 
     window.addEventListener('storage', handleUpdate)

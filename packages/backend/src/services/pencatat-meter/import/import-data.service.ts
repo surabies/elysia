@@ -1872,7 +1872,7 @@ export class ImportDataService {
               const [matchedRute] = await tx
                 .select({ kode: ruteCater.kode })
                 .from(ruteCater)
-                .where(eq(ruteCater.kode, candidateRute));
+                .where(and(eq(ruteCater.kode, candidateRute), eq(ruteCater.aktif, true)));
               if (matchedRute) {
                 ruteKode = matchedRute.kode;
               }
@@ -1956,9 +1956,10 @@ export class ImportDataService {
           const [ruteInfo] = await tx
             .select({ pencatatDefault: ruteCater.pencatatDefault })
             .from(ruteCater)
-            .where(eq(ruteCater.kode, ruteKode));
+            .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)))
+            .for('share');
           if (!ruteInfo) {
-            throw new Error(`Rute ${ruteKode} untuk ${normalizedNolg} belum tersedia di master rute.`);
+            throw new Error(`Rute ${ruteKode} untuk ${normalizedNolg} tidak tersedia atau sudah diarsipkan.`);
           }
 
           await tx

@@ -211,7 +211,7 @@ export function PanelTabelMandiri({
 
   React.useEffect(() => {
     const el = document.getElementById("verifikasi-navbar-controls");
-    if (el) setTargetPortal(el);
+    if (el) React.startTransition(() => setTargetPortal(el));
   }, []);
 
   // Pencarian ditunda 350 ms — mengetik nomor tidak boleh = satu permintaan per digit.
@@ -227,7 +227,7 @@ export function PanelTabelMandiri({
     let batal = false;
     // Penanda "memuat" harus dinyalakan tepat sebelum permintaan berangkat.
     sedangMemuatRef.current = true;
-    setMemuat(true);
+    React.startTransition(() => setMemuat(true));
     ambilList<BarisApi>("/laporan-mandiri", {
       pageSize: filter.pageSize,
       periode: periode ?? undefined,
@@ -353,13 +353,7 @@ export function PanelTabelMandiri({
   }
 
   const filterSchema = React.useMemo(() => buatSkemaFilterMandiri(), []);
-  const [filterQuery, setFilterQuery] = React.useState<FilterQuery>(() =>
-    filterMandiriToQuery(filter),
-  );
-
-  React.useEffect(() => {
-    setFilterQuery(filterMandiriToQuery(filter));
-  }, [filter.status, filter.filterPemakaian]);
+  const filterQuery = filterMandiriToQuery(filter);
 
   const toolbarContent = (
     <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
@@ -418,7 +412,6 @@ export function PanelTabelMandiri({
             fields={filterSchema}
             query={filterQuery}
             onQueryChange={(nextQuery) => {
-              setFilterQuery(nextQuery);
               const updated = queryToFilterMandiri(nextQuery, filter);
               setFilter((f) => ({
                 ...f,

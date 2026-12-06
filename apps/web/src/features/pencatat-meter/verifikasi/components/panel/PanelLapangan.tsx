@@ -113,9 +113,9 @@ export function PanelLapangan({
       return;
     }
     let batal = false;
-    setMemuat(true);
+    React.startTransition(() => setMemuat(true));
     onLoadingChange(true);
-    setGalat(null);
+    React.startTransition(() => setGalat(null));
     (async () => {
       try {
         const row = await ambilSatu<LaporanHarianDetail>(

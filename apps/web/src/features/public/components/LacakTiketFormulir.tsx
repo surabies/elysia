@@ -21,11 +21,6 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   const [tiket, setTiket] = React.useState<StatusTiket | null>(null)
   const [nomor, setNomor] = React.useState(nomorAwal ?? "")
 
-  React.useEffect(() => {
-    if (nomorAwal?.trim()) void ambil(nomorAwal.trim())
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   async function ambil(nomorTiket: string) {
     setPesanError(null)
     setPending(true)
@@ -44,6 +39,14 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       setPending(false)
     }
   }
+
+  const cariNomorAwal = React.useEffectEvent(() => {
+    if (nomorAwal?.trim()) void ambil(nomorAwal.trim())
+  })
+
+  React.useEffect(() => {
+    React.startTransition(cariNomorAwal)
+  }, [])
 
   async function onSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault()

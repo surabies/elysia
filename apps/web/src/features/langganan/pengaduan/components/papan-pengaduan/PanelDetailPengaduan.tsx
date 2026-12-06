@@ -88,15 +88,16 @@ export function PanelDetailPengaduan({
     React.useState<ModeTampilanRiwayat>("CHAT");
   const [disalin, setDisalin] = React.useState(false);
 
+  const nomorTiket = detail?.nomorTiket;
   const salinNomorTiket = React.useCallback(() => {
-    if (!detail?.nomorTiket) return;
+    if (!nomorTiket) return;
     if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(detail.nomorTiket);
+      navigator.clipboard.writeText(nomorTiket);
       setDisalin(true);
-      toast.success(`Nomor tiket ${detail.nomorTiket} disalin`);
+      toast.success(`Nomor tiket ${nomorTiket} disalin`);
       setTimeout(() => setDisalin(false), 1800);
     }
-  }, [detail?.nomorTiket]);
+  }, [nomorTiket]);
 
   if (!pengaduanId) {
     return (

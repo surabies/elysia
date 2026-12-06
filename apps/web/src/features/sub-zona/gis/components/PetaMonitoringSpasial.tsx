@@ -128,7 +128,9 @@ export function PetaMonitoringSpasial() {
   }, [periode, filterMode, ruteKode]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   // Initialize Mapbox

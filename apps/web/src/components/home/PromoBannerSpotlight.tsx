@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import useEmblaCarousel from 'embla-carousel-react'
 import { motion } from 'motion/react'
 import { ChevronLeft, ChevronRight, Maximize2, Tag, Check } from 'lucide-react'
@@ -69,9 +70,12 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
 
             {/* Gambar Utama: object-contain agar rasio asli tampil utuh & sempurna */}
             {currentPhoto?.url ? (
-              <img
+              <Image
                 src={currentPhoto.url}
                 alt={currentPhoto.judul || item.judul}
+                fill
+                sizes="(max-width: 768px) 100vw, 75vw"
+                unoptimized
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                 }}
@@ -144,9 +148,12 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
                       : 'border-transparent opacity-60 hover:opacity-100'
                   }`}
                 >
-                  <img
+                  <Image
                     src={photo.url}
                     alt=""
+                    fill
+                    sizes="80px"
+                    unoptimized
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = '/images/features/Pusat-Kendali.png'
                     }}
@@ -256,13 +263,9 @@ export function PromoBannerSpotlight() {
         tersimpan = tersimpan.replaceAll('/images/hero.jpg', '/images/features/Pusat-Kendali.png')
         localStorage.setItem('elysia_broadcast_items', tersimpan)
       }
-      if (tersimpan) {
-        const parsed = JSON.parse(tersimpan)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setDaftar(parsed)
-        }
-      }
-    } catch {}
+    } catch (error) {
+      console.warn('[BROADCAST_CACHE_SYNC]', error)
+    }
 
     fetch('/api/broadcast/public')
       .then((r) => r.json())
@@ -271,10 +274,12 @@ export function PromoBannerSpotlight() {
           setDaftar(json.data)
           try {
             localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
-          } catch {}
+          } catch (error) {
+            console.warn('[BROADCAST_CACHE_WRITE]', error)
+          }
         }
       })
-      .catch(() => {})
+      .catch((error) => console.warn('[BROADCAST_PUBLIC_FETCH]', error))
 
     function handleStorageChange() {
       try {
@@ -289,7 +294,9 @@ export function PromoBannerSpotlight() {
             setDaftar(parsed)
           }
         }
-      } catch {}
+      } catch (error) {
+        console.warn('[BROADCAST_CACHE_SYNC]', error)
+      }
     }
 
     window.addEventListener('storage', handleStorageChange)

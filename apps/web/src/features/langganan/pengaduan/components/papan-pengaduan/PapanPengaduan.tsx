@@ -152,7 +152,9 @@ export function PapanPengaduan({
       try {
         localStorage.setItem(HEADER_OPEN_STORAGE_KEY, String(next));
         document.cookie = `${HEADER_OPEN_COOKIE}=${next}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
-      } catch {}
+      } catch (error) {
+        console.warn("[PENGADUAN_FOLLOW_STORAGE]", error)
+      }
       return next;
     });
   }, []);
@@ -163,7 +165,9 @@ export function PapanPengaduan({
       try {
         localStorage.setItem(KPI_OPEN_STORAGE_KEY, String(next));
         document.cookie = `${KPI_OPEN_COOKIE}=${next}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
-      } catch {}
+      } catch (error) {
+        console.warn("[DASHBOARD_PREFERENCE_STORAGE]", error)
+      }
       return next;
     });
   }, []);
@@ -174,7 +178,9 @@ export function PapanPengaduan({
       try {
         localStorage.setItem(PANEL_OPEN_STORAGE_KEY, String(next));
         document.cookie = `${PANEL_OPEN_COOKIE}=${next}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
-      } catch {}
+      } catch (error) {
+        console.warn("[DASHBOARD_PREFERENCE_STORAGE]", error)
+      }
       return next;
     });
   }, []);
@@ -185,7 +191,9 @@ export function PapanPengaduan({
         try {
           localStorage.setItem(PANEL_OPEN_STORAGE_KEY, "true");
           document.cookie = `${PANEL_OPEN_COOKIE}=true; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`;
-        } catch {}
+        } catch (error) {
+          console.warn("[DASHBOARD_PREFERENCE_STORAGE]", error)
+        }
       }
       return true;
     });

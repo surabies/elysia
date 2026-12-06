@@ -140,8 +140,24 @@ export function KelolaKodeKelainan() {
   }, []);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    masterApi.kelainan.getAll()
+      .then((list) => {
+        if (active) setItems(list);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('Failed to load kelainan master:', err);
+        toast.error('Gagal memuat kamus kode kelainan.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const bukaModalTambah = () => {
     setModeForm('CREATE');

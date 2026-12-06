@@ -364,16 +364,10 @@ export function RadarWilayahSection() {
     wilayahAktif.zonas[0]?.id ?? ''
   )
 
-  // Sinkronkan zona aktif saat wilayah berubah
-  React.useEffect(() => {
-    if (wilayahAktif.zonas.length > 0) {
-      setZonaAktifId(wilayahAktif.zonas[0].id)
-    }
-  }, [wilayahAktif])
-
   const zonaAktif =
     wilayahAktif.zonas.find((z) => z.id === zonaAktifId) ??
     wilayahAktif.zonas[0]
+  const zonaAktifIdTerpilih = zonaAktif?.id ?? ''
 
   return (
     <section
@@ -531,7 +525,7 @@ export function RadarWilayahSection() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {wilayahAktif.zonas.map((z) => {
-                  const isZonaSelected = z.id === zonaAktifId
+                  const isZonaSelected = z.id === zonaAktifIdTerpilih
                   return (
                     <button
                       key={z.id}

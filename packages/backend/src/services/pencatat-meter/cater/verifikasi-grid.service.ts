@@ -1208,7 +1208,7 @@ export class VerifikasiGridService {
         .select({ id: petugasCater.id, namaLapangan: petugasCater.nama })
         .from(petugasCater)
         .where(eq(petugasCater.aktif, true)),
-      db.select().from(ruteCater),
+      db.select().from(ruteCater).where(eq(ruteCater.aktif, true)),
       db.select().from(wilayahAdministrasi),
       db.select().from(zonaDistribusi),
       db.select().from(golonganTarif),

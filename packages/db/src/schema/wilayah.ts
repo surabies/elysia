@@ -46,6 +46,7 @@ export const ruteCater = pgTable('rute_cater', {
   pencatatDefault: varchar('pencatat_default', { length: 50 }).references(() => petugasCater.id),
   statusSementara: boolean('status_sementara').notNull().default(false),
   noUrut: integer('no_urut').notNull().default(1),
+  aktif: boolean('aktif').notNull().default(true),
 });
 
 export type WilayahAdministrasi = typeof wilayahAdministrasi.$inferSelect;

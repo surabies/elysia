@@ -90,24 +90,36 @@ export function AddKpiSheet({
   const [showDiscardDialog, setShowDiscardDialog] = React.useState(false)
 
   const nameInputRef = React.useRef<HTMLInputElement | null>(null)
+  const [resetState, setResetState] = React.useState({
+    open,
+    defaultObjectiveId,
+    defaultOwnerId,
+  })
+  if (
+    open &&
+    (resetState.open !== open ||
+      resetState.defaultObjectiveId !== defaultObjectiveId ||
+      resetState.defaultOwnerId !== defaultOwnerId)
+  ) {
+    setResetState({ open, defaultObjectiveId, defaultOwnerId })
+    setFormData({
+      name: "",
+      objectiveId: defaultObjectiveId,
+      ownerId: defaultOwnerId,
+      unit: "percent",
+      weight: "",
+      baseline: "",
+      target: "",
+      actual: "",
+    })
+    setErrors({})
+    setIsSubmitting(false)
+    setShowDiscardDialog(false)
+  }
 
-  // Reset form setiap sheet dibuka
+  // Focus the first field after the sheet becomes visible.
   React.useEffect(() => {
     if (open) {
-      setFormData({
-        name: "",
-        objectiveId: defaultObjectiveId,
-        ownerId: defaultOwnerId,
-        unit: "percent",
-        weight: "",
-        baseline: "",
-        target: "",
-        actual: "",
-      })
-      setErrors({})
-      setIsSubmitting(false)
-      setShowDiscardDialog(false)
-
       const timer = setTimeout(() => {
         nameInputRef.current?.focus()
       }, 150)

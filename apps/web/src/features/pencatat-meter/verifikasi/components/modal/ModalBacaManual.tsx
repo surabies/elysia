@@ -53,7 +53,7 @@ export function ModalBacaManual({
   onTutup: () => void;
   onSimpan: (hasil: HasilBacaManual) => Promise<void>;
 }) {
-  const [pelanggan, setPelanggan] = React.useState<PelangganManual | null>(
+  const [pelangganData, setPelanggan] = React.useState<PelangganManual | null>(
     null,
   );
   const [standAwal, setStandAwal] = React.useState("");
@@ -64,24 +64,25 @@ export function ModalBacaManual({
   const [alasanManual, setAlasanManual] = React.useState<string>(
     ALASAN_MANUAL.pencatatan,
   );
-  const [galat, setGalat] = React.useState<string | null>(null);
-  const [memuat, setMemuat] = React.useState(true);
+  const [galatState, setGalat] = React.useState<string | null>(null);
+  const [memuatState, setMemuat] = React.useState(true);
   const [menyimpan, setMenyimpan] = React.useState(false);
+  const dataLengkap = Boolean(data.nomorLangganan && data.periodeId);
+  const pelanggan = dataLengkap ? pelangganData : null;
+  const galat = dataLengkap
+    ? galatState
+    : "Data pelanggan atau periode tidak lengkap untuk Manual ADD.";
+  const memuat = dataLengkap && memuatState;
 
   React.useEffect(() => {
     let batal = false;
-    if (!data.nomorLangganan || !data.periodeId) {
-      setPelanggan(null);
-      setGalat("Data pelanggan atau periode tidak lengkap untuk Manual ADD.");
-      setMemuat(false);
-      return () => {
-        batal = true;
-      };
-    }
+    if (!dataLengkap || !data.nomorLangganan || !data.periodeId) return;
 
-    setGalat(null);
-    setPelanggan(null);
-    setMemuat(true);
+    React.startTransition(() => {
+      setGalat(null);
+      setPelanggan(null);
+      setMemuat(true);
+    });
     ambilSatu<PelangganManual[]>("/manual-add/cari-pelanggan", {
       nomor: data.nomorLangganan,
       periode: data.periodeId,
@@ -132,7 +133,7 @@ export function ModalBacaManual({
     return () => {
       batal = true;
     };
-  }, [data.nomorLangganan, data.pelangganId, data.periodeId]);
+  }, [dataLengkap, data.nomorLangganan, data.pelangganId, data.periodeId]);
 
   const awal = standAwal === "" ? null : Number(standAwal);
   const akhir = standAkhir === "" ? null : Number(standAkhir);

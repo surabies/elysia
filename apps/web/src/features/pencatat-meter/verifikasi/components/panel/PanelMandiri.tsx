@@ -80,9 +80,9 @@ export function PanelMandiri({
       return;
     }
     let batal = false;
-    setMemuatDetail(true);
+    React.startTransition(() => setMemuatDetail(true));
     onLoadingChange(true);
-    setGalat(null);
+    React.startTransition(() => setGalat(null));
     (async () => {
       let detailDimuat = false;
       try {

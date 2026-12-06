@@ -29,7 +29,9 @@ export function subscribeDataUpdated(onUpdate: () => void): () => void {
           onUpdate();
         }
       };
-    } catch {}
+    } catch (error) {
+      console.warn("[CATER_BROADCAST_CHANNEL_INIT]", error)
+    }
   }
 
   return () => {

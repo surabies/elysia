@@ -138,14 +138,61 @@ export function PetaWilayah({
   const gelap = resolvedTheme === "dark"
   const visibilitasRef = React.useRef(visibilitas)
   const gelapRef = React.useRef(gelap)
+  const mapViewModeRef = React.useRef(mapViewMode)
+  const dataRef = React.useRef({
+    kecamatan,
+    kelurahan,
+    rute,
+    pipa,
+    sumberAir,
+    pelanggan,
+    potensi,
+    eksPelanggan,
+    pengaduan,
+  })
   React.useEffect(() => {
     visibilitasRef.current = visibilitas
     gelapRef.current = gelap
-  }, [visibilitas, gelap])
+    mapViewModeRef.current = mapViewMode
+  }, [visibilitas, gelap, mapViewMode])
+  React.useEffect(() => {
+    dataRef.current = {
+      kecamatan,
+      kelurahan,
+      rute,
+      pipa,
+      sumberAir,
+      pelanggan,
+      potensi,
+      eksPelanggan,
+      pengaduan,
+    }
+  }, [
+    kecamatan,
+    kelurahan,
+    rute,
+    pipa,
+    sumberAir,
+    pelanggan,
+    potensi,
+    eksPelanggan,
+    pengaduan,
+  ])
 
   React.useEffect(() => {
     if (!containerRef.current || mapRef.current) return
-    const w = temaLayerPeta(gelap)
+    const w = temaLayerPeta(gelapRef.current)
+    const {
+      kecamatan,
+      kelurahan,
+      rute,
+      pipa,
+      sumberAir,
+      pelanggan,
+      potensi,
+      eksPelanggan,
+      pengaduan,
+    } = dataRef.current
 
     const mapboxgl = getMapbox()
 
@@ -204,7 +251,7 @@ export function PetaWilayah({
         potensi,
         eksPelanggan,
         pengaduan,
-        visibilitas,
+        visibilitas: visibilitasRef.current,
         tema: w,
       })
       pasangPopupFiturPeta(map)
@@ -254,7 +301,6 @@ export function PetaWilayah({
       map.remove()
       mapRef.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Sinkronisasi visibilitas layer
@@ -330,7 +376,7 @@ export function PetaWilayah({
       if (!map || !map.isStyleLoaded()) return
       applyMapboxStandardConfig(map, {
         isDark: gelap,
-        show3d: mapViewMode === "3d",
+        show3d: mapViewModeRef.current === "3d",
       })
       if (map.getLayer("osm")) {
         for (const [prop, nilai] of Object.entries(w.raster)) {

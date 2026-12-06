@@ -108,15 +108,18 @@ export function CekLaporanMeterForm({
     }
   }
 
+  const cariNomorAwal = React.useEffectEvent(() => {
+    if (!nomorAwal?.trim()) return
+    void cari(
+      nomorAwal.trim(),
+      Number(pilihanPeriode) || Number(getPeriodeDefault()),
+    )
+  })
+
   // Taut-langsung dari layar sukses lapor-meter (?tab=cek&nomor=...): isi
-  // otomatis lalu langsung cari — pola sama dengan onNomorChange di bawah.
-  // Sengaja hanya sekali (dependency kosong).
+  // otomatis lalu langsung cari sekali saat komponen dipasang.
   React.useEffect(() => {
-    // Sengaja: mengisi HASIL pencarian dari ?nomor= URL SEKALI saat
-    // taut-langsung dibuka, pola sama dengan lacak-tiket-form.tsx.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (nomorAwal?.trim()) void cari(nomorAwal.trim(), Number(pilihanPeriode) || Number(getPeriodeDefault()))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    React.startTransition(cariNomorAwal)
   }, [])
 
   // Sama seperti lapor-meter-form.tsx: auto-cari begitu nomor genap 11

@@ -1173,7 +1173,7 @@ export function CanvasTabelVerifikasi({
         const WARNA_V3 = "#10b981"; // V3: Emerald (Resmi Final)
         const WARNA_MANDIRI = "#06b6d4";
 
-        let barColors: string[] = [];
+        let barColors: string[];
 
         if (ditolak) {
           barColors =

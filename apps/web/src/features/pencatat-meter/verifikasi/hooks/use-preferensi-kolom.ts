@@ -34,8 +34,10 @@ export function usePreferensiKolom() {
   const [siap, setSiap] = React.useState(false);
 
   React.useEffect(() => {
-    setPreferensiKolom(bacaCookie());
-    setSiap(true);
+    React.startTransition(() => {
+      setPreferensiKolom(bacaCookie());
+      setSiap(true);
+    });
   }, []);
 
   React.useEffect(() => {

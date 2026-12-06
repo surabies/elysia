@@ -1002,7 +1002,7 @@ export function VerifikasiLapanganDoc() {
               <strong>Batas Transaksi Maksimal 500 Baris:</strong> Setiap permintaan verifikasi massal dibatasi maksimal 500 baris per kiriman ke server untuk mencegah timeout jaringan dan menjaga integritas database ACID.
             </li>
             <li>
-              <strong>Penyaring Keamanan Anomali:</strong> Secara bawaan (<em>default</em>), baris yang mengandung anomali deviasi <strong>dilewati secara otomatis</strong> dari eksekusi massal, kecuali verifikator secara sadar mencentang opsi <em>"Sertakan data anomali"</em>.
+              <strong>Penyaring Keamanan Anomali:</strong> Secara bawaan (<em>default</em>), baris yang mengandung anomali deviasi <strong>dilewati secara otomatis</strong> dari eksekusi massal, kecuali verifikator secara sadar mencentang opsi <em>&quot;Sertakan data anomali&quot;</em>.
             </li>
             <li>
               <strong>Dialog Konfirmasi Ganda:</strong> Menampilkan ringkasan jumlah baris yang berhasil, dilewati, atau gagal sebelum dan sesudah eksekusi.

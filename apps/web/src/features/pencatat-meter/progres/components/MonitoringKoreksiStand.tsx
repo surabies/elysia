@@ -115,14 +115,15 @@ export function MonitoringKoreksiStand({
   const [periode, setPeriode] = React.useState(
     initialPeriode || PERIODE_BERJALAN_AKTIF,
   );
+  const [initialPeriodeTerakhir, setInitialPeriodeTerakhir] =
+    React.useState(initialPeriode);
   const [search, setSearch] = React.useState('');
   const [filterJenis, setFilterJenis] = React.useState<FilterJenis>('ALL');
 
-  React.useEffect(() => {
-    if (initialPeriode && initialPeriode !== periode) {
+  if (initialPeriode && initialPeriode !== initialPeriodeTerakhir) {
+    setInitialPeriodeTerakhir(initialPeriode);
       setPeriode(initialPeriode);
-    }
-  }, [initialPeriode]);
+  }
 
   const periodeLabel = React.useMemo(() => {
     if (availablePeriods && availablePeriods.length > 0) {
@@ -159,7 +160,9 @@ export function MonitoringKoreksiStand({
   }, [periode]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   const filteredItems = React.useMemo(() => {

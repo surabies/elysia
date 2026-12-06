@@ -203,7 +203,7 @@ export function VerifikasiMandiriDoc() {
         </p>
 
         <ul className="list-disc pl-5 mt-3 space-y-1.5 text-[13px] text-foreground/90">
-          <li>Verifikator <strong>wajib menyertakan alasan penolakan</strong> (misal: <em>"Foto buram tidak terbaca dial angka meter"</em> atau <em>"Angka stand tidak sesuai dengan angka pada foto"</em>).</li>
+          <li>Verifikator <strong>wajib menyertakan alasan penolakan</strong> (misal: <em>&quot;Foto buram tidak terbaca dial angka meter&quot;</em> atau <em>&quot;Angka stand tidak sesuai dengan angka pada foto&quot;</em>).</li>
           <li>Status berubah menjadi <code>DITOLAK (REJECTED)</code>. Alasan penolakan langsung tampil saat warga mengecek status laporannya di portal publik.</li>
           <li>Foto dan angka mandiri <strong>dibersihkan dari antrean verifikasi petugas</strong>, sehingga petugas lapangan tetap akan berkunjung melakukan pencatatan fisik secara normal.</li>
         </ul>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { startTransition, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { errorMessage, request } from '../lib/cater-simulator-api';
 import type {
   AuditEntry,
@@ -43,7 +43,7 @@ export function useCaterSimulator() {
   const [correctionReason, setCorrectionReason] = useState('');
   const [ticketNumber, setTicketNumber] = useState('');
   const [busyAction, setBusyAction] = useState(false);
-  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [auditRows, setAuditRows] = useState<AuditEntry[]>([]);
   const [auditError, setAuditError] = useState<string | null>(null);
 
   const selectedCustomer = customers.find((customer) => customer.nolg === customerNumber) ?? null;
@@ -90,10 +90,12 @@ export function useCaterSimulator() {
   useEffect(() => {
     if (!routeCode || !period) return;
     let active = true;
-    setLoadingCustomers(true);
-    setPageError(null);
-    setCustomers([]);
-    setCustomerNumber('');
+    startTransition(() => {
+      setLoadingCustomers(true);
+      setPageError(null);
+      setCustomers([]);
+      setCustomerNumber('');
+    });
     request<Customer[]>(
       `/api/cater/routes/${encodeURIComponent(routeCode)}/pelanggan?thbl=${encodeURIComponent(period)}&limit=2000`,
     )
@@ -114,8 +116,9 @@ export function useCaterSimulator() {
     };
   }, [routeCode, period]);
 
-  useEffect(() => {
-    if (!selectedCustomer) return;
+  const [customerTerakhir, setCustomerTerakhir] = useState(selectedCustomer);
+  if (selectedCustomer && selectedCustomer !== customerTerakhir) {
+    setCustomerTerakhir(selectedCustomer);
     setStml(initialStand);
     setStma(String(selectedCustomer.stmaTerakhir ?? ''));
     setPakaiLalu(String(selectedCustomer.pakaiLalu ?? selectedCustomer.pakaiSebelumnya ?? 0));
@@ -124,18 +127,17 @@ export function useCaterSimulator() {
     setSavedReading(null);
     setSavedMessage(null);
     setOperationError(null);
-  }, [selectedCustomer, initialStand]);
+  }
 
   useEffect(() => {
     if (!readingId) {
-      setAudit([]);
       return;
     }
     let active = true;
     request<AuditEntry[]>(`/api/cater/history/${encodeURIComponent(readingId)}`)
       .then((response) => {
         if (active) {
-          setAudit(response.data ?? []);
+          setAuditRows(response.data ?? []);
           setAuditError(null);
         }
       })
@@ -151,7 +153,7 @@ export function useCaterSimulator() {
     setAuditError(null);
     try {
       const response = await request<AuditEntry[]>(`/api/cater/history/${encodeURIComponent(id)}`);
-      setAudit(response.data ?? []);
+      setAuditRows(response.data ?? []);
     } catch (error) {
       setAuditError(errorMessage(error, 'Gagal memuat riwayat audit.'));
     }
@@ -342,7 +344,7 @@ export function useCaterSimulator() {
     setTicketNumber,
     busyAction,
     readingId,
-    audit,
+    audit: readingId ? auditRows : [],
     auditError,
     submitReading,
     runStage,

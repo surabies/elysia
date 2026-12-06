@@ -92,6 +92,7 @@ export class ManualAddMasalService {
           pencatatDefault: ruteCater.pencatatDefault,
         })
         .from(ruteCater)
+        .where(eq(ruteCater.aktif, true))
         .orderBy(ruteCater.kode),
       db
         .selectDistinct({
@@ -145,6 +146,13 @@ export class ManualAddMasalService {
     let targetRuteList: string[] = [];
 
     if (ruteKode && ruteKode !== 'all') {
+      const [ruteAktif] = await db
+        .select({ kode: ruteCater.kode })
+        .from(ruteCater)
+        .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)));
+      if (!ruteAktif) {
+        throw new Error(`Rute ${ruteKode} tidak ditemukan atau sudah diarsipkan.`);
+      }
       targetRuteList = [ruteKode];
     } else if (petugasId && petugasId !== 'all') {
       // Ambil seluruh rute yang ditugaskan ke petugas ini (baik dari ruteCater maupun riwayat baca)
@@ -152,10 +160,17 @@ export class ManualAddMasalService {
         db
           .select({ kode: ruteCater.kode })
           .from(ruteCater)
-          .where(eq(ruteCater.pencatatDefault, petugasId)),
+          .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true))),
         db
           .selectDistinct({ kode: caterBacaMeter.ruteKode })
           .from(caterBacaMeter)
+          .innerJoin(
+            ruteCater,
+            and(
+              eq(caterBacaMeter.ruteKode, ruteCater.kode),
+              eq(ruteCater.aktif, true)
+            )
+          )
           .where(
             and(
               eq(caterBacaMeter.petugasId, petugasId),

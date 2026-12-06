@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import Image from 'next/image'
 import {
   UploadCloud,
   CheckCircle2,
@@ -42,11 +43,13 @@ export function CloudinaryImageUploader({
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
   const [modeUrlManual, setModeUrlManual] = React.useState(false)
   const [manualUrlInput, setManualUrlInput] = React.useState(value || '')
+  const [previousValue, setPreviousValue] = React.useState(value)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
-  React.useEffect(() => {
+  if (value !== previousValue) {
+    setPreviousValue(value)
     setManualUrlInput(value || '')
-  }, [value])
+  }
 
   const processAndUploadFile = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -187,9 +190,12 @@ export function CloudinaryImageUploader({
           <CardContent className="p-3">
             <div className="flex flex-col sm:flex-row items-center gap-3">
               <div className="relative w-full sm:w-40 h-28 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-                <img
+                <Image
                   src={value}
                   alt="Pratinjau Foto"
+                  fill
+                  sizes="(max-width: 640px) 100vw, 160px"
+                  unoptimized
                   className="h-full w-full object-cover object-center"
                 />
                 <span className="absolute top-1.5 left-1.5 rounded-sm bg-background/90 px-1.5 py-0.5 text-[9px] font-semibold text-foreground uppercase border border-border">

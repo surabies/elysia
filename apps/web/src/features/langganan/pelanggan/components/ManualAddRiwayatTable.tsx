@@ -25,6 +25,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import { manualAddApi } from '../api';
+import { toast } from 'sonner';
 
 const numberFormat = new Intl.NumberFormat('id-ID');
 
@@ -67,7 +68,7 @@ export function ManualAddRiwayatTable({
   onRefresh,
 }: ManualAddRiwayatTableProps) {
   const [data, setData] = React.useState<RiwayatResponse | null>(null);
-  const [loading, setLoading] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState('');
 
   const fetchRiwayat = React.useCallback(async () => {
@@ -85,8 +86,29 @@ export function ManualAddRiwayatTable({
   }, [periode, searchQuery]);
 
   React.useEffect(() => {
-    fetchRiwayat();
-  }, [fetchRiwayat, refreshTrigger]);
+    let active = true;
+    manualAddApi
+      .getRiwayat(periode, searchQuery)
+      .then((result) => {
+        if (active && result) setData(result);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat riwayat manual add.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode, searchQuery, refreshTrigger]);
 
   return (
     <Card className="border-border bg-card">
@@ -108,7 +130,10 @@ export function ManualAddRiwayatTable({
               <Input
                 placeholder="Cari NOLG atau nama..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setLoading(true);
+                  setSearchQuery(e.target.value);
+                }}
                 className="pl-8 h-8 text-xs"
               />
             </div>

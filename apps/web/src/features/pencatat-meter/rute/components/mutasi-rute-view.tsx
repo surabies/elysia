@@ -48,7 +48,7 @@ export function MutasiRuteView() {
 
   // 3. Riwayat mutasi
   const [riwayat, setRiwayat] = useState<RiwayatMutasiItem[]>([]);
-  const [memuat, setMemuat] = useState(false);
+  const [memuat, setMemuat] = useState(true);
 
   // Muat opsi wilayah dari API client
   useEffect(() => {
@@ -73,8 +73,23 @@ export function MutasiRuteView() {
   }, []);
 
   useEffect(() => {
-    muatRiwayat();
-  }, [muatRiwayat]);
+    let cancelled = false;
+    const fetchRiwayat = async () => {
+      try {
+        const data = await ruteApi.getRiwayat();
+        if (!cancelled) setRiwayat(data);
+      } catch (err: any) {
+        if (!cancelled) toast.error(err.message || "Gagal memuat riwayat mutasi");
+      } finally {
+        if (!cancelled) setMemuat(false);
+      }
+    };
+
+    void fetchRiwayat();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Shortcut keyboard: F2 = fokus cari, F3 = refresh riwayat
   useEffect(() => {
@@ -127,7 +142,9 @@ export function MutasiRuteView() {
     const e: Errors = {};
     if (!wilayah) e.wilayah = "Pilih wilayah tujuan";
     if (!rute.trim()) e.rute = "Isi rute tujuan";
-    if (!urut || Number(urut) < 1) e.urut = "Minimal 1";
+    if (!urut || !Number.isInteger(Number(urut)) || Number(urut) < 1) {
+      e.urut = "Masukkan bilangan bulat minimal 1";
+    }
     setErrors(e);
     if (Object.keys(e).length) return;
 
@@ -141,7 +158,9 @@ export function MutasiRuteView() {
       });
 
       setRiwayat((r) => [log, ...r]);
-      toast.success(`Pelanggan ${pelanggan.noPel} dipindahkan ke rute ${rute.trim().toUpperCase()}`);
+      toast.success(
+        `Pelanggan ${pelanggan.noPel} dipindahkan ke ${log.baru.rute} #${log.baru.urut}`
+      );
       reset();
     } catch (err: any) {
       toast.error(err.message || "Gagal menyimpan mutasi rute");

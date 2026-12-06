@@ -93,18 +93,15 @@ export function PengaturanAturanAnomaliView() {
   // State pemicu refresh data
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
   const fetchData = React.useCallback(() => {
+    if (rules.length === 0) setIsLoading(true);
     setRefreshTrigger((prev) => prev + 1);
-  }, []);
+  }, [rules.length]);
 
   // Muat data dari Backend API dengan lifecycle aman
   React.useEffect(() => {
     let ignore = false;
 
     async function loadData() {
-      // Hanya aktifkan loading spinner layar penuh saat pertama kali data belum ada
-      if (rules.length === 0) {
-        setIsLoading(true);
-      }
       try {
         const fetchOpts: RequestInit = {
           cache: 'no-store',

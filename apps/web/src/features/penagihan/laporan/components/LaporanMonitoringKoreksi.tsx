@@ -94,8 +94,33 @@ export function LaporanMonitoringKoreksi() {
   }, [periode]);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    fetch(`/api/cater/laporan/monitoring-koreksi?thbl=${periode}`)
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || 'Gagal memuat laporan koreksi.');
+        }
+        return json;
+      })
+      .then((json) => {
+        if (active && json.data) setData(json.data);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error ? err.message : 'Gagal memuat laporan koreksi.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode]);
 
   const exportCsv = () => {
     if (!data?.items.length) {
@@ -149,9 +174,10 @@ export function LaporanMonitoringKoreksi() {
     toast.success('Laporan berhasil diekspor ke CSV');
   };
 
-  const filteredItems = React.useMemo(() => {
-    if (!data?.items) return [];
-    return data.items.filter((item) => {
+  const items = data?.items;
+  const filteredItems = (() => {
+    if (!items) return [];
+    return items.filter((item) => {
       const matchSearch =
         !search.trim() ||
         item.nolg.toLowerCase().includes(search.toLowerCase()) ||
@@ -168,7 +194,7 @@ export function LaporanMonitoringKoreksi() {
 
       return matchSearch && matchSelisih;
     });
-  }, [data, search, filterSelisih]);
+  })();
 
   return (
     <PageContainer className="space-y-6">

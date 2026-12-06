@@ -67,6 +67,8 @@ export function PemilihLokasiPeta({
   const mapRef = React.useRef<MapboxMap | null>(null)
   const markerRef = React.useRef<MapboxMarker | null>(null)
   const [mapViewMode, setMapViewMode] = React.useState<MapViewMode>("2d")
+  const koordinatRef = React.useRef(koordinat)
+  const mapViewModeRef = React.useRef(mapViewMode)
   const activeStyleRef = React.useRef<"standard" | "satellite">("standard")
 
   // State pencarian & geokode
@@ -86,6 +88,10 @@ export function PemilihLokasiPeta({
     onPilihKoordinatRef.current = onPilihKoordinat
     onPilihAlamatRef.current = onPilihAlamat
   }, [onPilihKoordinat, onPilihAlamat])
+  React.useEffect(() => {
+    koordinatRef.current = koordinat
+    mapViewModeRef.current = mapViewMode
+  }, [koordinat, mapViewMode])
 
   // Lakukan reverse geocoding saat koordinat berubah
   const lakukanReverseGeocode = React.useCallback(async (lat: number, lng: number) => {
@@ -112,8 +118,9 @@ export function PemilihLokasiPeta({
     if (!mapContainerRef.current) return
 
     const gelap = resolvedTheme === "dark"
-    const pusatAwal: [number, number] = koordinat
-      ? [koordinat.lng, koordinat.lat]
+    const koordinatAwal = koordinatRef.current
+    const pusatAwal: [number, number] = koordinatAwal
+      ? [koordinatAwal.lng, koordinatAwal.lat]
       : PETA.pusat
 
     const mapboxgl = getMapbox()
@@ -121,7 +128,7 @@ export function PemilihLokasiPeta({
       container: mapContainerRef.current,
       style: buatGayaPeta(gelap),
       center: pusatAwal,
-      zoom: koordinat ? 15 : 12.5,
+      zoom: koordinatAwal ? 15 : 12.5,
       minZoom: 10,
       maxZoom: 18,
       attributionControl: false,
@@ -132,7 +139,7 @@ export function PemilihLokasiPeta({
       if (activeStyleRef.current === "standard") {
         applyMapboxStandardConfig(map, {
           isDark: gelap,
-          show3d: mapViewMode === "3d",
+          show3d: mapViewModeRef.current === "3d",
         })
       }
     })
@@ -158,8 +165,8 @@ export function PemilihLokasiPeta({
       anchor: "bottom",
     })
 
-    if (koordinat) {
-      marker.setLngLat([koordinat.lng, koordinat.lat]).addTo(map)
+    if (koordinatAwal) {
+      marker.setLngLat([koordinatAwal.lng, koordinatAwal.lat]).addTo(map)
     }
 
     // Handler drag pin
@@ -252,7 +259,6 @@ export function PemilihLokasiPeta({
   // Pencarian jalan via /api/publik/geokode/cari
   React.useEffect(() => {
     if (!queryCari.trim() || queryCari.trim().length < 3) {
-      setDaftarHasil([])
       return
     }
 
@@ -276,6 +282,9 @@ export function PemilihLokasiPeta({
 
     return () => clearTimeout(timer)
   }, [queryCari])
+
+  const hasilPencarian =
+    queryCari.trim().length >= 3 ? daftarHasil : []
 
   // Pilih hasil pencarian
   const pilihHasil = (item: HasilPencarian) => {
@@ -354,7 +363,7 @@ export function PemilihLokasiPeta({
               placeholder="Cari jalan / kelurahan..."
               value={queryCari}
               onChange={(e) => setQueryCari(e.target.value)}
-              onFocus={() => daftarHasil.length > 0 && setPanelCariTerbuka(true)}
+              onFocus={() => hasilPencarian.length > 0 && setPanelCariTerbuka(true)}
               className="pl-8 pr-7 bg-background/95 backdrop-blur-md text-base sm:text-xs h-9 rounded-xl sm:rounded-lg border-border/90"
             />
             {mencari && (
@@ -381,12 +390,12 @@ export function PemilihLokasiPeta({
         </div>
 
         {/* Dropdown Hasil Pencarian */}
-        {panelCariTerbuka && daftarHasil.length > 0 && (
+        {panelCariTerbuka && hasilPencarian.length > 0 && (
           <div className="absolute top-12 left-2 right-2 z-30 max-h-48 overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-lg text-xs py-1">
             <div className="px-2.5 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
               Hasil Pencarian:
             </div>
-            {daftarHasil.map((item, idx) => (
+            {hasilPencarian.map((item, idx) => (
               <button
                 key={idx}
                 type="button"

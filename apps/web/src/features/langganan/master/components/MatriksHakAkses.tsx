@@ -172,7 +172,7 @@ export function MatriksHakAkses({
 
   // --- STATE KUSTOMISASI PENGGUNA (USER OVERRIDE) ---
   const [userList, setUserList] = React.useState<UserItem[]>([]);
-  const [loadingUsers, setLoadingUsers] = React.useState(false);
+  const [loadingUsers, setLoadingUsers] = React.useState(true);
   const [selectedUserId, setSelectedUserId] = React.useState<string>(initialUserId || '');
   const [userPerms, setUserPerms] = React.useState<UserEffectivePermission[]>([]);
   const [originalUserPerms, setOriginalUserPerms] = React.useState<UserEffectivePermission[]>([]);
@@ -198,7 +198,6 @@ export function MatriksHakAkses({
 
   // Load Matriks Otorisasi dari API
   const fetchMatrix = React.useCallback(async () => {
-    setLoading(true);
     try {
       const data = await masterApi.otorisasi.getMatrix();
       if (Array.isArray(data)) {
@@ -217,19 +216,18 @@ export function MatriksHakAkses({
 
   // Load Daftar Users untuk Kustomisasi Pengguna
   const fetchUsers = React.useCallback(async () => {
-    setLoadingUsers(true);
     try {
       const users = await masterApi.users.getAll();
       setUserList(users);
-      if (!selectedUserId && users.length > 0 && !initialUserId) {
-        setSelectedUserId(users[0].id);
+      if (!initialUserId && users.length > 0) {
+        setSelectedUserId((current) => current || users[0]!.id);
       }
     } catch (err) {
       console.error('Failed to load users:', err);
     } finally {
       setLoadingUsers(false);
     }
-  }, [selectedUserId, initialUserId]);
+  }, [initialUserId]);
 
   // Load Hak Akses Efektif Pengguna Terpilih (dengan Cache Memori)
   const fetchUserPermissions = React.useCallback(
@@ -264,12 +262,54 @@ export function MatriksHakAkses({
   );
 
   React.useEffect(() => {
-    fetchMatrix();
-  }, [fetchMatrix]);
+    let active = true;
+    masterApi.otorisasi.getMatrix()
+      .then((data) => {
+        if (!active) return;
+        if (Array.isArray(data)) {
+          setMatrix(data);
+          setOriginalMatrix(JSON.parse(JSON.stringify(data)));
+        } else {
+          toast.error('Gagal memuat matriks otorisasi.');
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('Failed to load matrix:', err);
+        toast.error('Koneksi server gagal saat mengambil data matriks.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   React.useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+    let active = true;
+    masterApi.users.getAll()
+      .then((users) => {
+        if (!active) return;
+        setUserList(users);
+        if (!initialUserId && users.length > 0) {
+          setSelectedUserId((current) => current || users[0]!.id);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('Failed to load users:', err);
+        toast.error('Gagal memuat daftar pengguna.');
+      })
+      .finally(() => {
+        if (active) setLoadingUsers(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [initialUserId]);
 
   // Pilihan Pengguna Berubah: gunakan startTransition untuk kelancaran rendering
   const handleSelectUser = (newUserId: string) => {

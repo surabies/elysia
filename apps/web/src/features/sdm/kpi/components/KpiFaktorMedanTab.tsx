@@ -106,7 +106,9 @@ export function KpiFaktorMedanTab() {
   }, []);
 
   React.useEffect(() => {
-    void loadData();
+    React.startTransition(() => {
+      void loadData();
+    });
   }, [loadData]);
 
   // Daftar seksi unik untuk filter

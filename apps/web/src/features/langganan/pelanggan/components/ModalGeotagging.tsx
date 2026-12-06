@@ -88,6 +88,10 @@ export function ModalGeotagging({
   const [sampleCount, setSampleCount] = React.useState(0);
   const [gettingLocation, setGettingLocation] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [previousSession, setPreviousSession] = React.useState({
+    open: false,
+    pelanggan,
+  });
 
   const watchIdRef = React.useRef<number | null>(null);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -107,20 +111,26 @@ export function ModalGeotagging({
     }
   }, []);
 
-  // Sinkronkan input saat dialog dibuka & bersihkan watcher saat ditutup
-  React.useEffect(() => {
+  if (open !== previousSession.open || pelanggan !== previousSession.pelanggan) {
+    setPreviousSession({ open, pelanggan });
     if (open && pelanggan) {
       setLat(pelanggan.lat != null ? String(pelanggan.lat) : '');
       setLng(pelanggan.lng != null ? String(pelanggan.lng) : '');
       setCatatan('');
       setAccuracy(pelanggan.lat != null && pelanggan.lng != null ? 3 : null);
       setSampleCount(0);
-    } else {
-      stopWatchGps();
+    } else if (!open) {
       setGettingLocation(false);
     }
+  }
+
+  // Bersihkan watcher GPS saat dialog ditutup
+  React.useEffect(() => {
+    if (!open) {
+      stopWatchGps();
+    }
     return () => stopWatchGps();
-  }, [open, pelanggan, stopWatchGps]);
+  }, [open, stopWatchGps]);
 
   // Sembunyikan floating bar menu navigasi mobile saat modal/sheet peta terbuka
   React.useEffect(() => {

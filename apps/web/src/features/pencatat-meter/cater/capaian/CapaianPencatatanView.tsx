@@ -55,13 +55,13 @@ export function CapaianPencatatanView() {
   const baselineItem = data?.tabelProgres.baris.find((b) => b.bulan === 0);
   const [slBaseline, setSlBaseline] = React.useState('22428');
   const [m3Baseline, setM3Baseline] = React.useState('345989');
-
-  React.useEffect(() => {
-    if (baselineItem) {
-      setSlBaseline(String(baselineItem.realisasiSl ?? 22428));
-      setM3Baseline(String(baselineItem.realisasiM3 ?? 345989));
-    }
-  }, [baselineItem]);
+  const [baselineItemTerakhir, setBaselineItemTerakhir] =
+    React.useState(baselineItem);
+  if (baselineItem && baselineItem !== baselineItemTerakhir) {
+    setBaselineItemTerakhir(baselineItem);
+    setSlBaseline(String(baselineItem.realisasiSl ?? 22428));
+    setM3Baseline(String(baselineItem.realisasiM3 ?? 345989));
+  }
 
   // 1. Fetch Data Capaian
   const fetchData = React.useCallback(async (w: string, t: number) => {
@@ -81,14 +81,17 @@ export function CapaianPencatatanView() {
     try {
       const list = await capaianApi.getRiwayat(w, t);
       setRiwayatList(list);
-    } catch {
-      // silent
+    } catch (err) {
+      console.error('Gagal memuat riwayat capaian:', err);
+      toast.error('Gagal memuat riwayat capaian.');
     }
   }, []);
 
   React.useEffect(() => {
-    fetchData(wilayah, tahun);
-    fetchRiwayat(wilayah, tahun);
+    React.startTransition(() => {
+      void fetchData(wilayah, tahun);
+      void fetchRiwayat(wilayah, tahun);
+    });
   }, [wilayah, tahun, fetchData, fetchRiwayat]);
 
   // 3. Update Target Individual

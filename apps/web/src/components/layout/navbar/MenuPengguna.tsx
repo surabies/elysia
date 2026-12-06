@@ -15,6 +15,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import {
   Sun,
@@ -77,6 +78,7 @@ export function UserMenu({
   onKeluar?: () => Promise<void>
   variant?: "navbar" | "sidebar"
 }) {
+  const router = useRouter()
   const { theme, setTheme } = useTheme()
   const tema = theme ?? "system"
   const [isLoggingOut, setIsLoggingOut] = React.useState(false)
@@ -84,18 +86,20 @@ export function UserMenu({
 
   // Reaktivitas foto avatar real-time
   const { data: session } = useSession()
-  const [activeImage, setActiveImage] = React.useState<string | null>(image)
-
-  React.useEffect(() => {
-    if (session?.user?.image !== undefined) {
-      setActiveImage(session.user.image)
-    }
-  }, [session?.user?.image])
+  const [avatarOverride, setAvatarOverride] = React.useState<{
+    image: string | null
+  } | null>(null)
+  const activeImage =
+    avatarOverride !== null
+      ? avatarOverride.image
+      : session?.user?.image !== undefined
+        ? session.user.image
+        : image
 
   React.useEffect(() => {
     function onAvatarUpdated(event: Event) {
       const customEvt = event as CustomEvent<{ image: string | null }>
-      setActiveImage(customEvt.detail.image)
+      setAvatarOverride({ image: customEvt.detail.image })
     }
     window.addEventListener("user-avatar-updated", onAvatarUpdated)
     return () => window.removeEventListener("user-avatar-updated", onAvatarUpdated)
@@ -113,21 +117,21 @@ export function UserMenu({
       await clientSignOut({
         fetchOptions: {
           onSuccess: () => {
-            window.location.href = "/login"
+            router.push("/login")
           },
         },
       })
       if (onKeluar) {
         await onKeluar()
       }
-      window.location.href = "/login"
+      router.push("/login")
     } catch {
       if (onKeluar) {
         await onKeluar()
       }
-      window.location.href = "/login"
+      router.push("/login")
     }
-  }, [isLoggingOut, onKeluar])
+  }, [isLoggingOut, onKeluar, router])
 
   // Dropdown content dengan icon kanan sejajar rata (size-7 container)
   const dropdownContent = (

@@ -50,10 +50,12 @@ export function CapaianHeader({
 }: CapaianHeaderProps) {
   const [popoverOpen, setPopoverOpen] = React.useState(false);
   const [localHari, setLocalHari] = React.useState(String(hariAcuanLps));
-
-  React.useEffect(() => {
+  const [hariAcuanLpsTerakhir, setHariAcuanLpsTerakhir] =
+    React.useState(hariAcuanLps);
+  if (hariAcuanLpsTerakhir !== hariAcuanLps) {
+    setHariAcuanLpsTerakhir(hariAcuanLps);
     setLocalHari(String(hariAcuanLps));
-  }, [hariAcuanLps]);
+  }
 
   const handleSaveHari = async () => {
     const val = parseInt(localHari, 10);

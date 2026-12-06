@@ -85,16 +85,17 @@ export function PemetaanPetugasRute() {
   // Tab 2: Urutan Rute State
   const [selectedWilayahUrutan, setSelectedWilayahUrutan] = React.useState<string>('ALL');
   const [selectedPetugasUrutan, setSelectedPetugasUrutan] = React.useState<string>('');
-  const [urutanList, setUrutanList] = React.useState<RuteMappingItem[]>([]);
+  const [urutanOverride, setUrutanOverride] = React.useState<{
+    key: string;
+    list: RuteMappingItem[];
+    changed: boolean;
+  } | null>(null);
   const [savingUrutan, setSavingUrutan] = React.useState<boolean>(false);
-  const [hasUrutanChanges, setHasUrutanChanges] = React.useState<boolean>(false);
 
   // Fetch initial data
   const fetchData = React.useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) {
       setRefreshing(true);
-    } else {
-      setLoading(true);
     }
     try {
       const data = await masterApi.pemetaan.getData();
@@ -121,8 +122,33 @@ export function PemetaanPetugasRute() {
   }, []);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    masterApi.pemetaan.getData()
+      .then((data) => {
+        if (!active || !data) return;
+        const fetchedRoutes: RuteMappingItem[] = data.rute || [];
+        const fetchedPetugas: PetugasSummaryOption[] = data.petugasOptions || [];
+        setRoutes(fetchedRoutes);
+        setPetugasOptions(fetchedPetugas);
+        setWilayahOptions(data.wilayahOptions || []);
+        setSelectedPetugasId((prev) => prev || (fetchedPetugas[0]?.id ?? ''));
+        setSelectedPetugasUrutan((prev) => prev || (fetchedPetugas[0]?.id ?? ''));
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('Failed to load rute mapping:', err);
+        toast.error(
+          err instanceof Error ? err.message : 'Terjadi kesalahan jaringan'
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Active Petugas Object for Tab 1
   const activePetugas = React.useMemo(() => {
@@ -293,10 +319,8 @@ export function PemetaanPetugasRute() {
     );
   }, [petugasOptions, searchPetugas]);
 
-  // Tab 2: Initialize urutan list when selection changes
-  React.useEffect(() => {
-    if (activeTab !== 'urutan') return;
-
+  const urutanKey = `${activeTab}|${selectedWilayahUrutan}|${selectedPetugasUrutan}|${JSON.stringify(routes)}`;
+  const urutanBaseList = React.useMemo(() => {
     let filtered = routes;
     if (selectedWilayahUrutan !== 'ALL') {
       filtered = filtered.filter((r) => r.seksiKode === selectedWilayahUrutan);
@@ -306,10 +330,14 @@ export function PemetaanPetugasRute() {
     }
 
     // Sort by noUrut ascending
-    const sorted = [...filtered].sort((a, b) => a.noUrut - b.noUrut || a.kode.localeCompare(b.kode));
-    setUrutanList(sorted);
-    setHasUrutanChanges(false);
-  }, [activeTab, selectedWilayahUrutan, selectedPetugasUrutan, routes]);
+    return [...filtered].sort(
+      (a, b) => a.noUrut - b.noUrut || a.kode.localeCompare(b.kode)
+    );
+  }, [routes, selectedWilayahUrutan, selectedPetugasUrutan]);
+  const urutanList =
+    urutanOverride?.key === urutanKey ? urutanOverride.list : urutanBaseList;
+  const hasUrutanChanges =
+    urutanOverride?.key === urutanKey && urutanOverride.changed;
 
   // Tab 2: Reorder items Up or Down
   const moveUrutanItem = (index: number, direction: 'UP' | 'DOWN') => {
@@ -327,17 +355,17 @@ export function PemetaanPetugasRute() {
       noUrut: idx + 1,
     }));
 
-    setUrutanList(normalized);
-    setHasUrutanChanges(true);
+    setUrutanOverride({ key: urutanKey, list: normalized, changed: true });
   };
 
   // Tab 2: Direct Edit No Urut
   const handleUrutanDirectChange = (kode: string, newNoUrut: number) => {
     const val = Math.max(1, newNoUrut || 1);
-    setUrutanList((prev) =>
-      prev.map((r) => (r.kode === kode ? { ...r, noUrut: val } : r))
-    );
-    setHasUrutanChanges(true);
+    setUrutanOverride({
+      key: urutanKey,
+      list: urutanList.map((r) => (r.kode === kode ? { ...r, noUrut: val } : r)),
+      changed: true,
+    });
   };
 
   // Tab 2: Save Sequence Changes
@@ -362,9 +390,6 @@ export function PemetaanPetugasRute() {
 
       if (json.success) {
         toast.success(`Berhasil menyimpan urutan untuk ${normalized.length} rute`);
-        setUrutanList(normalized);
-        setHasUrutanChanges(false);
-
         // Sync with master routes
         const urutMap = new Map(normalized.map((n) => [n.kode, n.noUrut]));
         setRoutes((prev) =>

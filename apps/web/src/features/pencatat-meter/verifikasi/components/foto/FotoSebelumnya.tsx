@@ -49,17 +49,15 @@ export function FotoSebelumnya({
   nama,
   rute,
 }: FotoSebelumnyaProps) {
-  const [row, setRow] = React.useState<PembacaanRingkas | null | undefined>(
+  const [rowData, setRow] = React.useState<PembacaanRingkas | null | undefined>(
     undefined
   );
   const [galat, setGalat] = React.useState<string | null>(null);
+  const idTarget = pelangganId || nomorLangganan;
+  const row = idTarget ? rowData : null;
 
   React.useEffect(() => {
-    const idTarget = pelangganId || nomorLangganan;
-    if (!idTarget) {
-      setRow(null);
-      return;
-    }
+    if (!idTarget) return;
     let batal = false;
     ambilList<PembacaanRingkas>("/pembacaan", {
       pelangganId: idTarget,
@@ -80,7 +78,7 @@ export function FotoSebelumnya({
     return () => {
       batal = true;
     };
-  }, [pelangganId, nomorLangganan, periode]);
+  }, [idTarget, periode]);
 
   if (galat) return <p className="text-copy-13 text-destructive">{galat}</p>;
   if (row === undefined) {

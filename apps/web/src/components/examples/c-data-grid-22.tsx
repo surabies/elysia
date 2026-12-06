@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Image from "next/image"
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard"
 import { Badge } from "@/components/reui/badge"
 import {
@@ -417,9 +418,12 @@ export function Pattern() {
         cell: ({ row }) => {
           return (
             <div className="flex items-center gap-1.5">
-              <img
+              <Image
                 src={`https://flagcdn.com/${row.original.flag.toLowerCase()}.svg`}
                 alt={row.original.flag}
+                width={16}
+                height={16}
+                unoptimized
                 className="size-4 rounded-full object-cover"
               />
               <div className="text-foreground font-medium">

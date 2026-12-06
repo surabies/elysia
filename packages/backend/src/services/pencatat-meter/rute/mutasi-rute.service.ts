@@ -3,16 +3,18 @@
  * Lapisan: 2. Service Layer (Orkestrasi Drizzle ORM Transaksional)
  */
 
-import { eq, sql, inArray, desc, and } from 'drizzle-orm';
+import { eq, sql, inArray, desc, and, asc, ne, or, isNull } from 'drizzle-orm';
 import {
   db,
   pelanggan,
+  daftarCatat,
   ruteCater,
   petugasCater,
   zonaDistribusi,
   mutasiRute,
   type MutasiRute,
 } from '@cater/db';
+import { sinkronkanRuteDpmSemuaPeriode } from './rute-dpm-sync.service';
 
 export interface OpsiItem {
   value: string;
@@ -121,6 +123,7 @@ export class MutasiRuteService {
         .where(
           and(
             eq(ruteCater.seksiKode, wilayahId),
+            eq(ruteCater.aktif, true),
             sql`${ruteCater.pencatatDefault} IS NOT NULL`
           )
         );
@@ -152,7 +155,7 @@ export class MutasiRuteService {
         seksiNama: ruteCater.seksiNama,
       })
       .from(ruteCater)
-      .where(eq(ruteCater.pencatatDefault, petugasId))
+      .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true)))
       .orderBy(ruteCater.noUrut, ruteCater.kode);
 
     return list.map((r) => ({
@@ -166,7 +169,11 @@ export class MutasiRuteService {
    */
   async getRuteTujuan(kecuali?: string): Promise<OpsiItem[]> {
     const [routes, listPetugas] = await Promise.all([
-      db.select().from(ruteCater).orderBy(ruteCater.kode),
+      db
+        .select()
+        .from(ruteCater)
+        .where(eq(ruteCater.aktif, true))
+        .orderBy(ruteCater.kode),
       db.select({ id: petugasCater.id, nama: petugasCater.nama }).from(petugasCater),
     ]);
 
@@ -281,21 +288,11 @@ export class MutasiRuteService {
   ): Promise<RiwayatMutasiItem> {
     const { noPel, wilayahId, ruteKode, noUrut, zona } = input;
 
-    if (!noPel || !ruteKode || !noUrut || noUrut < 1) {
-      throw { status: 422, message: 'Nomor pelanggan, rute baru, dan nomor urut minimal 1 wajib diisi.' };
+    if (!noPel || !ruteKode || !Number.isInteger(noUrut) || noUrut < 1) {
+      throw { status: 422, message: 'Nomor pelanggan, rute baru, dan nomor urut bilangan bulat positif wajib diisi.' };
     }
 
     const cleanRuteBaru = ruteKode.trim().toUpperCase();
-
-    // 1. Verifikasi rute tujuan ada di database
-    const [ruteTujuan] = await db
-      .select()
-      .from(ruteCater)
-      .where(eq(ruteCater.kode, cleanRuteBaru));
-
-    if (!ruteTujuan) {
-      throw { status: 404, message: `Rute tujuan ${cleanRuteBaru} tidak ditemukan dalam sistem.` };
-    }
 
     const operatorName = user.name || user.id || 'SUPERVISOR';
 
@@ -315,13 +312,26 @@ export class MutasiRuteService {
       const ruteLama = targetPelanggan.ruteKode || '-';
       const urutLama = targetPelanggan.noUrutRute || 1;
 
+      const kodeRuteTerkunci = [...new Set(
+        [cleanRuteBaru, targetPelanggan.ruteKode]
+          .filter((kode): kode is string => !!kode)
+      )].sort();
+      const ruteTerkunci = await tx
+        .select()
+        .from(ruteCater)
+        .where(inArray(ruteCater.kode, kodeRuteTerkunci))
+        .orderBy(asc(ruteCater.kode))
+        .for('update');
+      const ruteTujuan = ruteTerkunci.find((item) => item.kode === cleanRuteBaru && item.aktif);
+
+      if (!ruteTujuan) {
+        throw { status: 404, message: `Rute tujuan ${cleanRuteBaru} tidak ditemukan atau sudah diarsipkan.` };
+      }
+
       // Ambil label wilayah lama
       let wilayahLama = 'Wilayah Asal';
       if (ruteLama && ruteLama !== '-') {
-        const [rLama] = await tx
-          .select({ seksiNama: ruteCater.seksiNama, seksiKode: ruteCater.seksiKode })
-          .from(ruteCater)
-          .where(eq(ruteCater.kode, ruteLama));
+        const rLama = ruteTerkunci.find((item) => item.kode === ruteLama);
         if (rLama) {
           wilayahLama = rLama.seksiNama || rLama.seksiKode || 'Wilayah Asal';
         }
@@ -329,37 +339,86 @@ export class MutasiRuteService {
 
       const wilayahBaru = ruteTujuan.seksiNama || ruteTujuan.seksiKode || wilayahId || 'Wilayah Baru';
 
-      // Validasi tidak ada perubahan posisi
-      if (ruteLama === cleanRuteBaru && urutLama === noUrut) {
+      const [maxMasterOrder] = await tx
+        .select({ value: sql<number>`coalesce(max(${pelanggan.noUrutRute}), 0)::int` })
+        .from(pelanggan)
+        .where(eq(pelanggan.ruteKode, cleanRuteBaru));
+      const sameMasterRoute = ruteLama === cleanRuteBaru;
+      const urutBaru = Math.min(noUrut, Math.max(1, (maxMasterOrder?.value ?? 0) + (sameMasterRoute ? 0 : 1)));
+      const [dpmMismatch] = await tx
+        .select({ id: daftarCatat.id })
+        .from(daftarCatat)
+        .where(and(
+          eq(daftarCatat.nolg, targetPelanggan.nolg),
+          ne(daftarCatat.status, 'DICABUT'),
+          or(
+            isNull(daftarCatat.ruteKode),
+            ne(daftarCatat.ruteKode, cleanRuteBaru),
+            ne(daftarCatat.urutan, urutBaru)
+          )
+        ))
+        .limit(1);
+
+      if (sameMasterRoute && urutLama === urutBaru && !dpmMismatch) {
         throw {
           status: 409,
           message: 'Rute dan nomor urut tujuan persis sama dengan posisi saat ini (tidak ada perubahan).',
         };
       }
 
-      // Shifting sekuensial jika nomor urut sudah terisi di rute tujuan
-      await tx
-        .update(pelanggan)
-        .set({
-          noUrutRute: sql`${pelanggan.noUrutRute} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
+      if (sameMasterRoute) {
+        if (urutLama < urutBaru) {
+          await tx
+            .update(pelanggan)
+            .set({ noUrutRute: sql`${pelanggan.noUrutRute} - 1`, updatedAt: new Date() })
+            .where(and(
+              eq(pelanggan.ruteKode, cleanRuteBaru),
+              ne(pelanggan.nolg, targetPelanggan.nolg),
+              sql`${pelanggan.noUrutRute} > ${urutLama}`,
+              sql`${pelanggan.noUrutRute} <= ${urutBaru}`
+            ));
+        } else {
+          await tx
+            .update(pelanggan)
+            .set({ noUrutRute: sql`${pelanggan.noUrutRute} + 1`, updatedAt: new Date() })
+            .where(and(
+              eq(pelanggan.ruteKode, cleanRuteBaru),
+              ne(pelanggan.nolg, targetPelanggan.nolg),
+              sql`${pelanggan.noUrutRute} >= ${urutBaru}`,
+              sql`${pelanggan.noUrutRute} < ${urutLama}`
+            ));
+        }
+      } else {
+        if (ruteLama !== '-') {
+          await tx
+            .update(pelanggan)
+            .set({ noUrutRute: sql`${pelanggan.noUrutRute} - 1`, updatedAt: new Date() })
+            .where(and(
+              eq(pelanggan.ruteKode, ruteLama),
+              sql`${pelanggan.noUrutRute} > ${urutLama}`
+            ));
+        }
+
+        await tx
+          .update(pelanggan)
+          .set({ noUrutRute: sql`${pelanggan.noUrutRute} + 1`, updatedAt: new Date() })
+          .where(and(
             eq(pelanggan.ruteKode, cleanRuteBaru),
-            sql`${pelanggan.noUrutRute} >= ${noUrut}`
-          )
-        );
+            sql`${pelanggan.noUrutRute} >= ${urutBaru}`
+          ));
+      }
 
       // Pindahkan pelanggan target
       await tx
         .update(pelanggan)
         .set({
           ruteKode: cleanRuteBaru,
-          noUrutRute: noUrut,
+          noUrutRute: urutBaru,
           updatedAt: new Date(),
         })
         .where(eq(pelanggan.nolg, noPel.trim()));
+
+      await sinkronkanRuteDpmSemuaPeriode(tx, targetPelanggan.nolg, cleanRuteBaru, urutBaru);
 
       const tglInputStr = new Date().toISOString().slice(0, 10);
       const tglPasangStr = targetPelanggan.tglPasangMeter
@@ -380,7 +439,7 @@ export class MutasiRuteService {
           urutLama,
           wilayahBaru,
           ruteBaru: cleanRuteBaru,
-          urutBaru: noUrut,
+          urutBaru,
           zonaBaru: zona || null,
           inputBy: operatorName,
         })
@@ -393,7 +452,7 @@ export class MutasiRuteService {
         nama: targetPelanggan.nama,
         kodeWilayah: wilayahBaru,
         tglPasang: tglPasangStr,
-        baru: { wil: wilayahBaru, rute: cleanRuteBaru, urut: noUrut },
+        baru: { wil: wilayahBaru, rute: cleanRuteBaru, urut: urutBaru },
         lama: { wil: wilayahLama, rute: ruteLama, urut: urutLama },
         inputBy: operatorName,
       };
@@ -424,21 +483,21 @@ export class MutasiRuteService {
 
     const cleanRuteTujuan = ruteTujuan.trim().toUpperCase();
 
-    // 1. Verifikasi rute tujuan ada
-    const [targetRute] = await db
-      .select()
-      .from(ruteCater)
-      .where(eq(ruteCater.kode, cleanRuteTujuan));
-
-    if (!targetRute) {
-      throw { status: 404, message: `Rute tujuan ${cleanRuteTujuan} tidak ditemukan.` };
-    }
-
     const operatorName = user.name || user.id || 'SUPERVISOR';
     const batchId = crypto.randomUUID();
 
     // 2. Jalankan transaksi penggabungan
     return await db.transaction(async (tx) => {
+      const [targetRute] = await tx
+        .select()
+        .from(ruteCater)
+        .where(and(eq(ruteCater.kode, cleanRuteTujuan), eq(ruteCater.aktif, true)))
+        .for('share');
+
+      if (!targetRute) {
+        throw { status: 404, message: `Rute tujuan ${cleanRuteTujuan} tidak ditemukan atau sudah diarsipkan.` };
+      }
+
       // Lock semua baris pelanggan yang dipilih
       const listPelanggan = await tx
         .select()
@@ -497,9 +556,22 @@ export class MutasiRuteService {
       );
 
       const logsToInsert = [];
+      let removedFromSource = 0;
 
       for (const p of sortedPelanggan) {
         currentUrut += 1;
+        if (ruteAsal) {
+          const currentSourceOrder = Math.max(1, (p.noUrutRute ?? 1) - removedFromSource);
+          await tx
+            .update(pelanggan)
+            .set({ noUrutRute: sql`${pelanggan.noUrutRute} - 1`, updatedAt: new Date() })
+            .where(and(
+              eq(pelanggan.ruteKode, ruteAsal),
+              ne(pelanggan.nolg, p.nolg),
+              sql`${pelanggan.noUrutRute} > ${currentSourceOrder}`
+            ));
+          removedFromSource += 1;
+        }
 
         // Update pelanggan ke rute dan nomor urut baru
         await tx
@@ -510,6 +582,7 @@ export class MutasiRuteService {
             updatedAt: new Date(),
           })
           .where(eq(pelanggan.nolg, p.nolg));
+        await sinkronkanRuteDpmSemuaPeriode(tx, p.nolg, cleanRuteTujuan, currentUrut);
 
         const tglPasangStr = p.tglPasangMeter
           ? new Date(p.tglPasangMeter).toISOString().slice(0, 10)

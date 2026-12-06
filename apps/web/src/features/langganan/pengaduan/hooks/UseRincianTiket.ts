@@ -22,15 +22,16 @@ export function useDetailTiket(
   initialDetail: PengaduanDetail | null = null,
   initialPetugas: PetugasRingkas[] = []
 ) {
-  const [detail, setDetail] = React.useState<PengaduanDetail | null>(
+  const [detailData, setDetailData] = React.useState<PengaduanDetail | null>(
     initialDetail
   );
   const [petugas, setPetugas] = React.useState<PetugasRingkas[]>(
     initialPetugas
   );
-  const [memuat, setMemuat] = React.useState(
-    Boolean(pengaduanId) && !initialDetail
-  );
+  const [loadedId, setLoadedId] = React.useState(initialDetail?.id ?? null);
+  const detail =
+    pengaduanId && detailData?.id === pengaduanId ? detailData : null;
+  const memuat = Boolean(pengaduanId) && loadedId !== pengaduanId;
   const [galat, setGalat] = React.useState<string | null>(null);
   const [mengirim, setMengirim] = React.useState(false);
 
@@ -44,39 +45,25 @@ export function useDetailTiket(
   );
 
   const muat = React.useCallback(async () => {
-    if (!pengaduanId) {
-      setDetail(null);
-      setGalat(null);
-      return;
-    }
+    if (!pengaduanId) return;
     try {
-      setDetail(await ambilSatu<PengaduanDetail>(`/pengaduan/${pengaduanId}`));
+      setDetailData(await ambilSatu<PengaduanDetail>(`/pengaduan/${pengaduanId}`));
       setGalat(null);
     } catch (err) {
       setGalat(pesanGalat(err, "Gagal memuat detail tiket."));
+    } finally {
+      setLoadedId(pengaduanId);
     }
   }, [pengaduanId]);
 
   React.useEffect(() => {
-    if (!pengaduanId) {
-      setDetail(null);
-      setMemuat(false);
-      return;
-    }
+    if (!pengaduanId) return;
     // Jika data awal dari SSR sudah cocok dengan pengaduanId pertama, lewati fetch ulang saat mount
     if (initialIdRef.current && initialIdRef.current === pengaduanId) {
       initialIdRef.current = null;
-      setMemuat(false);
       return;
     }
-    let batal = false;
-    setMemuat(true);
-    void muat().finally(() => {
-      if (!batal) setMemuat(false);
-    });
-    return () => {
-      batal = true;
-    };
+    void muat();
   }, [muat, pengaduanId]);
 
   React.useEffect(() => {
@@ -86,8 +73,10 @@ export function useDetailTiket(
       try {
         const rows = await ambilSatu<PetugasRingkas[]>("/pengaduan/petugas");
         if (!batal) setPetugas(rows);
-      } catch {
-        // Abaikan
+      } catch (err) {
+        if (!batal) {
+          setGalat(pesanGalat(err, "Gagal memuat daftar petugas."));
+        }
       }
     })();
     return () => {

@@ -3,7 +3,7 @@
  * Lapisan: 2. Service Layer (Orkestrasi Drizzle ORM)
  */
 
-import { eq, sql, inArray } from 'drizzle-orm';
+import { and, eq, sql, inArray } from 'drizzle-orm';
 import { db, petugasCater, ruteCater, pelanggan, caterBacaMeter } from '@cater/db';
 
 export interface PetugasMasterItem {
@@ -43,7 +43,10 @@ export class MasterPetugasService {
     const listPetugas = await db.select().from(petugasCater).orderBy(petugasCater.nama);
 
     // Ambil pemetaan rute per petugas
-    const routes = await db.select().from(ruteCater);
+    const routes = await db
+      .select()
+      .from(ruteCater)
+      .where(eq(ruteCater.aktif, true));
 
     // Hitung pelanggan per rute
     const pelangganPerRute = await db
@@ -87,7 +90,11 @@ export class MasterPetugasService {
     wilayahOptions: { kode: string; nama: string }[];
   }> {
     const [routes, listPetugas, pelangganPerRute] = await Promise.all([
-      db.select().from(ruteCater).orderBy(ruteCater.noUrut, ruteCater.kode),
+      db
+        .select()
+        .from(ruteCater)
+        .where(eq(ruteCater.aktif, true))
+        .orderBy(ruteCater.noUrut, ruteCater.kode),
       db
         .select({ id: petugasCater.id, nama: petugasCater.nama })
         .from(petugasCater)
@@ -198,8 +205,11 @@ export class MasterPetugasService {
         pencatatDefault: petugasId,
         statusSementara: petugasId ? statusSementara : false,
       })
-      .where(eq(ruteCater.kode, ruteKode))
+      .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)))
       .returning();
+    if (!updated) {
+      throw new Error(`Rute ${ruteKode} tidak ditemukan atau sudah diarsipkan.`);
+    }
     return updated;
   }
 
@@ -209,10 +219,14 @@ export class MasterPetugasService {
   async updateUrutanRutePetugas(items: { ruteKode: string; noUrut: number }[]) {
     await db.transaction(async (tx) => {
       for (const item of items) {
-        await tx
+        const [updated] = await tx
           .update(ruteCater)
           .set({ noUrut: item.noUrut })
-          .where(eq(ruteCater.kode, item.ruteKode));
+          .where(and(eq(ruteCater.kode, item.ruteKode), eq(ruteCater.aktif, true)))
+          .returning({ kode: ruteCater.kode });
+        if (!updated) {
+          throw new Error(`Rute ${item.ruteKode} tidak ditemukan atau sudah diarsipkan.`);
+        }
       }
     });
     return { success: true, count: items.length };
@@ -226,7 +240,7 @@ export class MasterPetugasService {
     const updated = await db
       .update(ruteCater)
       .set({ pencatatDefault: petugasId })
-      .where(inArray(ruteCater.kode, ruteKodes))
+      .where(and(inArray(ruteCater.kode, ruteKodes), eq(ruteCater.aktif, true)))
       .returning();
     return updated;
   }

@@ -53,28 +53,56 @@ export function KelolaUrutanRute() {
           setSelectedRute(routes[0].kode);
         }
       })
-      .catch((err) => console.error('Failed to load rute list:', err));
+      .catch((err) => {
+        console.error('Failed to load rute list:', err);
+        setNotification({
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Gagal memuat daftar rute.',
+        });
+      });
   }, []);
 
   // 2. Ambil data urutan pelanggan untuk rute terpilih
   const fetchUrutan = React.useCallback(async (ruteKode: string) => {
-    setLoading(true);
-    setNotification(null);
     try {
       const urutanItems = await masterApi.urutan.getUrutanByRute(ruteKode);
       setItems(urutanItems);
     } catch (err) {
       console.error('Failed to load urutan rute:', err);
+      setNotification({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Gagal memuat urutan rute.',
+      });
     } finally {
       setLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    if (selectedRute) {
-      fetchUrutan(selectedRute);
-    }
-  }, [selectedRute, fetchUrutan]);
+    if (!selectedRute) return;
+
+    let active = true;
+    masterApi.urutan
+      .getUrutanByRute(selectedRute)
+      .then((urutanItems) => {
+        if (active) setItems(urutanItems);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('Failed to load urutan rute:', err);
+        setNotification({
+          type: 'error',
+          message: err instanceof Error ? err.message : 'Gagal memuat urutan rute.',
+        });
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedRute]);
 
   // Handle reorder up/down
   const moveItem = (index: number, direction: 'UP' | 'DOWN') => {
@@ -169,7 +197,11 @@ export function KelolaUrutanRute() {
             <span className="text-muted-foreground font-medium">Pilih Rute:</span>
             <NativeSelect
               value={selectedRute}
-              onChange={(e) => setSelectedRute(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setNotification(null);
+                setSelectedRute(e.target.value);
+              }}
               size="xs"
               className="border-none shadow-none font-mono font-bold text-foreground focus-visible:ring-0 p-0 pr-6"
             >
@@ -184,7 +216,11 @@ export function KelolaUrutanRute() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchUrutan(selectedRute)}
+            onClick={() => {
+              setLoading(true);
+              setNotification(null);
+              void fetchUrutan(selectedRute);
+            }}
             disabled={loading}
             className="h-8 gap-1.5 text-label-12 font-mono"
             title="Segarkan Data"

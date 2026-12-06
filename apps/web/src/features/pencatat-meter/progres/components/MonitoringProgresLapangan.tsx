@@ -84,13 +84,12 @@ export function MonitoringProgresLapangan({
   const [viewMode, setViewMode] = React.useState<'table' | 'grid'>('table');
   const [autoRefreshInterval, setAutoRefreshInterval] = React.useState<number>(0);
   const [selectedPetugas, setSelectedPetugas] = React.useState<PetugasProgresItem | null>(null);
+  const [initialThblTerakhir, setInitialThblTerakhir] = React.useState(initialThbl);
 
-  // Sinkronisasi bila initialThbl dari Server Component berubah
-  React.useEffect(() => {
-    if (initialThbl && initialThbl !== periode) {
+  if (initialThbl && initialThbl !== initialThblTerakhir) {
+    setInitialThblTerakhir(initialThbl);
       setPeriode(initialThbl);
-    }
-  }, [initialThbl]);
+  }
 
   const periodeLabel = React.useMemo(() => {
     if (availablePeriods && availablePeriods.length > 0) {
@@ -123,7 +122,9 @@ export function MonitoringProgresLapangan({
   }, [periode]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   // Auto refresh timer

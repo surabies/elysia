@@ -159,7 +159,9 @@ export function KpiPengaturanInsentifTab({
   }, [selectedPeriod]);
 
   React.useEffect(() => {
-    void fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   // Validasi Total Bobot = 100%

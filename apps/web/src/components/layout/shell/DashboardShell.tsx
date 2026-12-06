@@ -102,11 +102,12 @@ export function DashboardShell({
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const userRoles = React.useMemo(() => {
-    if (user?.roles && user.roles.length > 0) return user.roles;
-    if (user?.role) return [user.role];
-    return [];
-  }, [user?.roles, user?.role]);
+  const userRoles =
+    user?.roles && user.roles.length > 0
+      ? user.roles
+      : user?.role
+        ? [user.role]
+        : [];
 
   return (
     <RbacProvider roles={userRoles}>

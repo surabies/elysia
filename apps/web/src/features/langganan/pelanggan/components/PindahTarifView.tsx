@@ -78,7 +78,7 @@ export function PindahTarifView() {
 
   // Master Golongan Tarif
   const [golonganList, setGolonganList] = React.useState<GolonganTarifItem[]>([]);
-  const [loadingGolongan, setLoadingGolongan] = React.useState(false);
+  const [loadingGolongan, setLoadingGolongan] = React.useState(true);
 
   // Active Workflow Step: 'tahap-1' | 'tahap-2' | 'tahap-3' | 'riwayat'
   const [activeTab, setActiveTab] = React.useState('tahap-1');
@@ -109,9 +109,12 @@ export function PindahTarifView() {
   const [volumeSimulasi, setVolumeSimulasi] = React.useState<number>(15);
 
   // Simulation results
-  const [simulasiLama, setSimulasiLama] = React.useState<SimulasiTagihanData | null>(null);
-  const [simulasiBaru, setSimulasiBaru] = React.useState<SimulasiTagihanData | null>(null);
-  const [loadingSimulasi, setLoadingSimulasi] = React.useState(false);
+  const [simulationResult, setSimulationResult] = React.useState<{
+    key: string;
+    status: 'success' | 'error';
+    lama: SimulasiTagihanData | null;
+    baru: SimulasiTagihanData | null;
+  } | null>(null);
 
   // Confirmation modal
   const [confirmOpen, setConfirmOpen] = React.useState(false);
@@ -119,27 +122,30 @@ export function PindahTarifView() {
 
   // Muat master golongan tarif saat mount
   React.useEffect(() => {
-    setLoadingGolongan(true);
     pelangganApi
       .getGolonganTarif()
       .then(setGolonganList)
-      .catch((err) => toast.error('Gagal memuat master golongan tarif: ' + err.message))
+      .catch((err: unknown) =>
+        toast.error(
+          'Gagal memuat master golongan tarif: ' +
+            (err instanceof Error ? err.message : 'Kesalahan tidak diketahui')
+        )
+      )
       .finally(() => setLoadingGolongan(false));
   }, []);
 
   // Debounced Search Pelanggan
   React.useEffect(() => {
-    if (!searchQuery.trim() || searchQuery.trim().length < 2) {
-      setSearchResults([]);
-      return;
-    }
+    if (!searchQuery.trim() || searchQuery.trim().length < 2) return;
     const timer = setTimeout(async () => {
       try {
         setSearching(true);
         const data = await pelangganApi.search(searchQuery.trim(), 10);
         setSearchResults(data);
-      } catch {
-        setSearchResults([]);
+      } catch (err: unknown) {
+        toast.error(
+          err instanceof Error ? err.message : 'Gagal mencari pelanggan.'
+        );
       } finally {
         setSearching(false);
       }
@@ -181,8 +187,7 @@ export function PindahTarifView() {
         setVolumeSimulasi(15);
       }
 
-      setSimulasiLama(null);
-      setSimulasiBaru(null);
+      setSimulationResult(null);
     } catch (err: any) {
       toast.error(err.message || 'Gagal memuat profil pelanggan');
     } finally {
@@ -194,18 +199,26 @@ export function PindahTarifView() {
   const finalTarifTargetKode = kesimpulanSurvei === 'DISETUJUI_ALTERNATIF' && rekomendasiTarifKode
     ? rekomendasiTarifKode
     : usulanTarifKode;
+  const canCalculateSimulation =
+    Boolean(detailData?.pelanggan.tarifKode && finalTarifTargetKode) &&
+    volumeSimulasi > 0;
+  const simulationKey = JSON.stringify([
+    detailData?.pelanggan.tarifKode,
+    finalTarifTargetKode,
+    volumeSimulasi,
+  ]);
+  const currentSimulation =
+    simulationResult?.key === simulationKey ? simulationResult : null;
+  const displayedSimulasiLama = currentSimulation?.lama ?? null;
+  const displayedSimulasiBaru = currentSimulation?.baru ?? null;
+  const loadingSimulasi = canCalculateSimulation && currentSimulation === null;
 
   // Jalankan simulasi ketika target tarif atau volume berubah
   React.useEffect(() => {
     const tarifLama = detailData?.pelanggan.tarifKode;
-    if (!tarifLama || !finalTarifTargetKode || volumeSimulasi <= 0) {
-      setSimulasiLama(null);
-      setSimulasiBaru(null);
-      return;
-    }
+    if (!tarifLama || !finalTarifTargetKode || volumeSimulasi <= 0) return;
 
     let active = true;
-    setLoadingSimulasi(true);
 
     Promise.all([
       pelangganApi.hitungSimulasi(tarifLama, volumeSimulasi),
@@ -213,23 +226,35 @@ export function PindahTarifView() {
     ])
       .then(([lama, baru]) => {
         if (active) {
-          setSimulasiLama(lama);
-          setSimulasiBaru(baru);
+          setSimulationResult({
+            key: simulationKey,
+            status: 'success',
+            lama,
+            baru,
+          });
         }
       })
       .catch((err) => {
         if (active) {
           toast.error('Gagal menghitung simulasi: ' + err.message);
+          setSimulationResult({
+            key: simulationKey,
+            status: 'error',
+            lama: null,
+            baru: null,
+          });
         }
-      })
-      .finally(() => {
-        if (active) setLoadingSimulasi(false);
       });
 
     return () => {
       active = false;
     };
-  }, [detailData?.pelanggan.tarifKode, finalTarifTargetKode, volumeSimulasi]);
+  }, [
+    detailData?.pelanggan.tarifKode,
+    finalTarifTargetKode,
+    volumeSimulasi,
+    simulationKey,
+  ]);
 
   // Eksekusi Otorisasi & Pindah Tarif (Manager Langganan)
   const handleEksekusiOtorisasi = async () => {
@@ -314,7 +339,10 @@ export function PindahTarifView() {
               type="text"
               placeholder="Ketik Nomor Langganan (NOLG), NPRS, Nama, atau Alamat..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchResults([]);
+                setSearchQuery(e.target.value);
+              }}
               className="pl-9 pr-9 h-10 text-copy-13 font-mono"
             />
             <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -902,8 +930,8 @@ export function PindahTarifView() {
                     </div>
                   ) : (
                     <SimulasiDampakTarif
-                      simulasiLama={simulasiLama}
-                      simulasiBaru={simulasiBaru}
+                      simulasiLama={displayedSimulasiLama}
+                      simulasiBaru={displayedSimulasiBaru}
                       volumeM3={volumeSimulasi}
                     />
                   )}

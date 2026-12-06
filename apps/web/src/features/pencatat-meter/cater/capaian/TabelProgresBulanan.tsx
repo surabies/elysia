@@ -40,13 +40,13 @@ export function TabelProgresBulanan({
   const [slBaseline, setSlBaseline] = React.useState(String(baselineItem?.realisasiSl ?? 22428));
   const [m3Baseline, setM3Baseline] = React.useState(String(baselineItem?.realisasiM3 ?? 345989));
   const [isSaving, setIsSaving] = React.useState(false);
-
-  React.useEffect(() => {
-    if (baselineItem) {
-      setSlBaseline(String(baselineItem.realisasiSl ?? 22428));
-      setM3Baseline(String(baselineItem.realisasiM3 ?? 345989));
-    }
-  }, [baselineItem]);
+  const [baselineItemTerakhir, setBaselineItemTerakhir] =
+    React.useState(baselineItem);
+  if (baselineItem && baselineItem !== baselineItemTerakhir) {
+    setBaselineItemTerakhir(baselineItem);
+    setSlBaseline(String(baselineItem.realisasiSl ?? 22428));
+    setM3Baseline(String(baselineItem.realisasiM3 ?? 345989));
+  }
 
   const handleSaveBaseline = async () => {
     const sl = parseInt(slBaseline.replace(/\D/g, ''), 10);

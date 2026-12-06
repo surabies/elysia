@@ -115,7 +115,7 @@ export function PembacaanDitinjau({
 
   // Filter langsung berdasarkan array kategori terdedikasi (100% menjamin data stand 0 selalu tampil & bebas duplikasi)
   const displayedItems = React.useMemo(() => {
-    let list: any[] = [];
+    let list: any[];
     if (filterKategori === 'nol') {
       list = zeroReadings.map((item) => mapItem(item, 'nol'));
     } else if (filterKategori === 'ekstrem') {

@@ -922,7 +922,7 @@ WHERE pelanggan_gps.nolg = :nolg
               3
             </div>
             <div className="space-y-1">
-              <h4 className="text-sm font-semibold text-foreground">Tekan "Ambil &amp; Kalibrasi GPS HP"</h4>
+              <h4 className="text-sm font-semibold text-foreground">Tekan &quot;Ambil &amp; Kalibrasi GPS HP&quot;</h4>
               <p className="text-xs text-muted-foreground">
                 Berdiri di dekat meter air pelanggan. Tunggu 2-4 detik hingga muncul notifikasi hijau kalibrasi selesai beserta angka akurasi meter (&plusmn;3m).
               </p>
@@ -948,7 +948,7 @@ WHERE pelanggan_gps.nolg = :nolg
             <div className="space-y-1">
               <h4 className="text-sm font-semibold text-foreground">Kunci &amp; Simpan Titik GPS</h4>
               <p className="text-xs text-muted-foreground">
-                Tekan tombol hijau "Kunci &amp; Simpan Titik GPS". Koordinat tersimpan instan ke server dan tanda status pelanggan langsung berubah menjadi centang hijau "Sudah Ber-GPS".
+                Tekan tombol hijau &quot;Kunci &amp; Simpan Titik GPS&quot;. Koordinat tersimpan instan ke server dan tanda status pelanggan langsung berubah menjadi centang hijau &quot;Sudah Ber-GPS&quot;.
               </p>
             </div>
           </div>
@@ -1029,7 +1029,7 @@ WHERE pelanggan_gps.nolg = :nolg
               Mengapa floating bar otomatis disembunyikan dan apakah akan kembali lagi?
             </h4>
             <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-              Floating bar disembunyikan agar kontrol bawah formulir ("Ambil GPS" dan "Kunci &amp; Simpan") tidak tertutup tombol menu. Begitu petugas menekan "Kunci &amp; Simpan" atau tombol "Batal / Kembali", sheet ditutup dan floating bar navigasi otomatis muncul kembali seperti semula.
+              Floating bar disembunyikan agar kontrol bawah formulir (&quot;Ambil GPS&quot; dan &quot;Kunci &amp; Simpan&quot;) tidak tertutup tombol menu. Begitu petugas menekan &quot;Kunci &amp; Simpan&quot; atau tombol &quot;Batal / Kembali&quot;, sheet ditutup dan floating bar navigasi otomatis muncul kembali seperti semula.
             </p>
           </div>
         </div>

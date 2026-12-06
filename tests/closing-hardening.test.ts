@@ -9,7 +9,9 @@ import {
 
 describe('Closing hardening', () => {
   it('menerima periode YYYYMM yang sah di validasi rute', () => {
-    const periodePattern = new RegExp(periodeSchema.pattern);
+    const pattern = periodeSchema.pattern;
+    if (!pattern) throw new Error('Skema periode harus mendeklarasikan pattern.');
+    const periodePattern = new RegExp(pattern);
     expect(periodePattern.test('202611')).toBe(true);
     expect(periodePattern.test('202613')).toBe(false);
     expect(periodePattern.test('abcdef')).toBe(false);

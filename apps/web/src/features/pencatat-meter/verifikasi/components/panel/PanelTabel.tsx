@@ -127,6 +127,18 @@ export function PanelTabel({
     q: urlQuery,
   }));
   const [cari, setCari] = React.useState(filter.q);
+  const [filterQTerakhir, setFilterQTerakhir] = React.useState(filter.q);
+  if (filter.q !== filterQTerakhir) {
+    setFilterQTerakhir(filter.q);
+    setCari(filter.q);
+  }
+  const [urlQueryTerakhir, setUrlQueryTerakhir] = React.useState(urlQuery);
+  if (urlQuery !== urlQueryTerakhir) {
+    setUrlQueryTerakhir(urlQuery);
+    if (urlQuery && urlQuery !== filter.q) {
+      setFilter((current) => ({ ...current, q: urlQuery }));
+    }
+  }
 
   React.useEffect(() => {
     const t = setTimeout(() => {
@@ -135,16 +147,6 @@ export function PanelTabel({
     return () => clearTimeout(t);
   }, [cari, filter.q]);
 
-  React.useEffect(() => {
-    setCari(filter.q);
-  }, [filter.q]);
-
-  React.useEffect(() => {
-    const qParam = searchParams?.get("nolg") || searchParams?.get("q");
-    if (qParam && qParam !== filter.q) {
-      setFilter((f) => ({ ...f, q: qParam }));
-    }
-  }, [searchParams]);
   const [rows, setRows] = React.useState<BarisVerifikasi[]>([]);
   const [total, setTotal] = React.useState(0);
   const [memuat, setMemuat] = React.useState(true);
@@ -161,7 +163,7 @@ export function PanelTabel({
   React.useEffect(() => {
     const el = document.getElementById("verifikasi-navbar-controls");
     if (el) {
-      setTargetPortal(el);
+      React.startTransition(() => setTargetPortal(el));
     }
   }, []);
 
@@ -187,7 +189,7 @@ export function PanelTabel({
 
   React.useEffect(() => {
     onPeriodeBerubah(filter.periode);
-  }, [filter.periode]);
+  }, [filter.periode, onPeriodeBerubah]);
 
   React.useEffect(() => {
     // Tahan fetch awal dengan periode: null saat periodeKerja masih dimuat agar tidak mengambil seluruh database
@@ -195,7 +197,7 @@ export function PanelTabel({
     let batal = false;
     // Penanda "memuat" harus dinyalakan tepat sebelum permintaan berangkat.
     sedangMemuatRef.current = true;
-    setMemuat(true);
+    React.startTransition(() => setMemuat(true));
     const params: Record<string, string | number | undefined> = {
       pageSize: filter.pageSize,
       periode: filter.periode ?? undefined,
@@ -270,6 +272,27 @@ export function PanelTabel({
     if (!rows.some((row) => row.id === idTerpilih)) onKlikBaris(rows[0]);
   }, [tab, rows, idTerpilih, onKlikBaris]);
 
+  const toggle = React.useCallback((id: string, rentang: boolean, indeks: number) => {
+    setTerpilih((lama) => {
+      const baru = new Set(lama);
+      if (rentang && jangkarRef.current !== null) {
+        const [a, b] = [jangkarRef.current, indeks].sort((x, y) => x - y) as [
+          number,
+          number,
+        ];
+        for (let i = a; i <= b; i++) {
+          const r = rows[i];
+          if (r) baru.add(r.id);
+        }
+        return baru;
+      }
+      if (baru.has(id)) baru.delete(id);
+      else baru.add(id);
+      jangkarRef.current = indeks;
+      return baru;
+    });
+  }, [rows]);
+
   // Papan ketik: Ctrl+A pilih semua, panah pindah baris aktif, Space menandai.
   // Navigasi panah inilah yang membuat 22 ribu baris bisa dikerjakan tanpa
   // menyentuh tetikus; panel detail mengikuti baris aktif.
@@ -301,28 +324,7 @@ export function PanelTabel({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, idTerpilih]);
-
-  function toggle(id: string, rentang: boolean, indeks: number) {
-    setTerpilih((lama) => {
-      const baru = new Set(lama);
-      if (rentang && jangkarRef.current !== null) {
-        const [a, b] = [jangkarRef.current, indeks].sort((x, y) => x - y) as [
-          number,
-          number,
-        ];
-        for (let i = a; i <= b; i++) {
-          const r = rows[i];
-          if (r) baru.add(r.id);
-        }
-        return baru;
-      }
-      if (baru.has(id)) baru.delete(id);
-      else baru.add(id);
-      jangkarRef.current = indeks;
-      return baru;
-    });
-  }
+  }, [rows, idTerpilih, onKlikBaris, toggle]);
 
   async function jalankanMassal(ring: Ring, sertakanAnomali: boolean) {
     const ids = [...terpilih];

@@ -106,14 +106,6 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
 
   // Sinkronisasi dinamis dengan backend & dashboard (/broadcast)
   React.useEffect(() => {
-    try {
-      const cached = localStorage.getItem('elysia_landing_cms')
-      if (cached) {
-        const parsed = JSON.parse(cached)
-        if (parsed?.ticketing) setContent(parsed.ticketing)
-      }
-    } catch {}
-
     fetch('/api/broadcast/landing-sections')
       .then((r) => r.json())
       .then((json) => {
@@ -121,10 +113,12 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
           setContent(json.data.ticketing)
           try {
             localStorage.setItem('elysia_landing_cms', JSON.stringify(json.data))
-          } catch {}
+          } catch (error) {
+            console.warn('[LANDING_TICKETING_CACHE_WRITE]', error)
+          }
         }
       })
-      .catch(() => {})
+      .catch((error) => console.warn('[LANDING_TICKETING_FETCH]', error))
 
     function handleCmsUpdate() {
       try {
@@ -133,7 +127,9 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
           const parsed = JSON.parse(cached)
           if (parsed?.ticketing) setContent(parsed.ticketing)
         }
-      } catch {}
+      } catch (error) {
+        console.warn('[LANDING_TICKETING_CACHE_SYNC]', error)
+      }
     }
 
     window.addEventListener('storage', handleCmsUpdate)

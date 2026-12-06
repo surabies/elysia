@@ -287,7 +287,7 @@ function KapsulPeristiwaSistem({ e }: { e: EntriRiwayat }) {
   return (
     <div className="my-2.5 flex justify-center">
       <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full border border-border/70 bg-muted/45 px-3.5 py-1 text-[11px] font-medium text-muted-foreground shadow-2xs backdrop-blur-xs">
-        <Ikon className="size-3 text-foreground" />
+        {React.createElement(Ikon, { className: "size-3 text-foreground" })}
         <span className="font-semibold text-foreground">
           {LABEL_AKSI[e.aksi] ?? e.aksi}
         </span>
@@ -332,7 +332,7 @@ function EntriLinimasaAudit({ e }: { e: EntriRiwayat }) {
       )}
     >
       <div className="absolute top-0.5 left-0 flex size-5.5 items-center justify-center rounded-full border border-border/80 bg-background text-muted-foreground shadow-2xs">
-        <Ikon className="size-3" />
+        {React.createElement(Ikon, { className: "size-3" })}
       </div>
 
       <div className="group relative flex flex-col gap-2.5 rounded-xl border border-border/70 bg-card p-3.5 shadow-2xs transition-colors hover:border-border">

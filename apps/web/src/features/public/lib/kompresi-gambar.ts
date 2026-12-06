@@ -29,7 +29,7 @@ function gambarBertahap(
   let kanvas = document.createElement("canvas")
   kanvas.width = lebar
   kanvas.height = tinggi
-  let ctx = kanvas.getContext("2d")
+  const ctx = kanvas.getContext("2d")
   if (!ctx) return null
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = "high"
@@ -47,7 +47,6 @@ function gambarBertahap(
     c.imageSmoothingQuality = "high"
     c.drawImage(kanvas, 0, 0, lebarBaru, tinggiBaru)
     kanvas = berikut
-    ctx = c
     lebar = lebarBaru
     tinggi = tinggiBaru
   }

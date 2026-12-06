@@ -302,7 +302,7 @@ export default function DesignSystemShowcasePage() {
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Sinkronisasi terakhir:</span>
-                  <RelativeTimeCard date={new Date(Date.now() - 1000 * 60 * 12)} />
+                  <RelativeTimeCard date={new Date("2026-12-06T17:23:30+07:00")} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Sinkronisasi berjalan:</span>

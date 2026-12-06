@@ -37,12 +37,13 @@ export function AuditAnomaliView({
   const [search, setSearch] = React.useState("");
   const [offset, setOffset] = React.useState(0);
   const limit = 50;
+  const [initialPeriodeTerakhir, setInitialPeriodeTerakhir] =
+    React.useState(initialPeriode);
 
-  React.useEffect(() => {
-    if (initialPeriode && initialPeriode !== periode) {
+  if (initialPeriode && initialPeriode !== initialPeriodeTerakhir) {
+    setInitialPeriodeTerakhir(initialPeriode);
       setPeriode(initialPeriode);
-    }
-  }, [initialPeriode]);
+  }
 
   const periodeLabel = React.useMemo(() => {
     const found = availablePeriods.find((p) => p.thbl === periode);
@@ -103,7 +104,9 @@ export function AuditAnomaliView({
   }, [periode, filterKode, filterKategori, search, offset, limit]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   const kpi = data?.kpi ?? {

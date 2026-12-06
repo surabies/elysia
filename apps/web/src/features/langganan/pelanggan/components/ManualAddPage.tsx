@@ -34,7 +34,7 @@ export function ManualAddPage() {
   const [refreshTrigger, setRefreshTrigger] = React.useState(0);
 
   const [kpiData, setKpiData] = React.useState<RiwayatResponse['kpi'] | null>(null);
-  const [kpiLoading, setKpiLoading] = React.useState(false);
+  const [kpiLoading, setKpiLoading] = React.useState(true);
 
   const handleNotification = React.useCallback(
     (notif: { type: 'success' | 'error'; message: string } | null) => {
@@ -48,25 +48,33 @@ export function ManualAddPage() {
     []
   );
 
-  const fetchKpi = React.useCallback(async () => {
-    setKpiLoading(true);
-    try {
-      const kpi = await manualAddApi.getKpi(periode);
-      if (kpi) {
-        setKpiData(kpi);
-      }
-    } catch (err) {
-      console.error('Failed to fetch KPI manual add:', err);
-    } finally {
-      setKpiLoading(false);
-    }
-  }, [periode]);
-
   React.useEffect(() => {
-    void fetchKpi();
-  }, [fetchKpi, refreshTrigger]);
+    let active = true;
+    manualAddApi
+      .getKpi(periode)
+      .then((kpi) => {
+        if (active && kpi) setKpiData(kpi);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat ringkasan KPI manual add.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setKpiLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode, refreshTrigger]);
 
   const triggerRefresh = () => {
+    setKpiLoading(true);
     setRefreshTrigger((prev) => prev + 1);
   };
 
@@ -112,7 +120,13 @@ export function ManualAddPage() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Select value={periode} onValueChange={setPeriode}>
+            <Select
+              value={periode}
+              onValueChange={(nextPeriode) => {
+                setKpiLoading(true);
+                setPeriode(nextPeriode);
+              }}
+            >
               <SelectTrigger
                 size="sm"
                 aria-label="Pilih periode kerja"

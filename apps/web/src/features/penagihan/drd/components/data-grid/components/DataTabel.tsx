@@ -404,6 +404,9 @@ export function DataGrid({
   // menggantinya (mis. dropdown periode) tanpa membangun ulang grid — cukup
   // purge, blok diminta ulang dengan nilai terbaru.
   const extraRef = React.useRef(extraParams);
+  React.useEffect(() => {
+    extraRef.current = extraParams;
+  }, [extraParams]);
   const idTerpilihRef = React.useRef<string | null | undefined>(idTerpilih);
   // Sort terakhir yang dipakai grid — diikutkan saat ekspor supaya urutan
   // file Excel sama dengan yang terlihat di layar.
@@ -450,7 +453,6 @@ export function DataGrid({
   const pertama = React.useRef(true);
   React.useEffect(() => {
     paramsRef.current = { cari, filterNilai: filterNilaiAktif };
-    extraRef.current = extraParams;
     // Hanya berlaku di mode kartu: di layar lega urutan datang dari kepala
     // kolom, dan sisa pilihan dropdown ponsel akan jadi urutan "hantu" —
     // datanya terurut tanpa satu pun penanda di layar yang menjelaskannya.
@@ -467,9 +469,8 @@ export function DataGrid({
       apiRef.current?.purgeInfiniteCache();
     }, 350);
     return () => clearTimeout(t);
-    // extraSerial mewakili isi extraParams di deps (identitas objeknya
-    // berubah tiap render parent — pakai objeknya langsung akan purge
-    // terus-menerus, karena itu extraParams sengaja tidak masuk deps).
+    // extraSerial mewakili isi extraParams di deps tanpa mengandalkan
+    // identitas objek yang berubah pada setiap render parent.
   }, [cari, filterNilaiAktif, extraSerial, refreshKey, urutKartu, mobil, dataLokal]);
 
   // Sorot baris terpilih: nilai dibaca getRowClass lewat ref, redraw saat

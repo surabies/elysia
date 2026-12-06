@@ -8,6 +8,7 @@
 // 2. PenampilFoto: penampil dengan zoom, geser, putar, reset. Dipakai di
 //    lightbox (klik foto di panel, ada tombol Esc) dan tertanam di modal.
 import * as React from "react";
+import Image from "next/image";
 import {
   Add01Icon,
   ArrowReloadHorizontalIcon,
@@ -185,9 +186,12 @@ export function PenampilFoto({
           <p className="text-xs">Foto gagal dimuat.</p>
         </div>
       ) : (
-        <img
+        <Image
           src={url}
           alt={label}
+          fill
+          sizes="(max-width: 768px) 100vw, 75vw"
+          unoptimized
           draggable={false}
           onError={() => setGagal(true)}
           className="max-h-full max-w-full object-contain select-none pointer-events-none"
@@ -359,9 +363,12 @@ export function BingkaiPotret({
                 </span>
               </span>
             ) : (
-              <img
+              <Image
                 src={url}
                 alt={alt}
+                fill
+                sizes="(max-width: 768px) 100vw, 300px"
+                unoptimized
                 loading="lazy"
                 onError={() => setGagal(true)}
                 className="size-full object-cover rounded-[inherit] transition-transform duration-300 group-hover:scale-102"

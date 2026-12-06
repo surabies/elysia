@@ -25,7 +25,9 @@ function simpanDiikuti(id: string, ikuti: boolean) {
     if (ikuti) set.add(id)
     else set.delete(id)
     localStorage.setItem(STORAGE_DIKUTI_KEY, JSON.stringify(Array.from(set)))
-  } catch {}
+  } catch (error) {
+    console.warn("[PENGADUAN_FOLLOW_STORAGE]", error)
+  }
 }
 
 function petakanDbStatusKeFrontend(statusDb: string): StatusPengaduan {
@@ -413,7 +415,9 @@ export async function cariAlamat(lng: number, lat: number): Promise<string> {
       const json = await res.json()
       if (json.data?.alamat) return json.data.alamat
     }
-  } catch {}
+  } catch (error) {
+    console.warn("[GEOCODE_REVERSE_FAILED]", error)
+  }
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 }
 
@@ -428,7 +432,9 @@ export async function cariLokasi(teks: string): Promise<{ lng: number; lat: numb
         return { lng: hasil[0].lng, lat: hasil[0].lat }
       }
     }
-  } catch {}
+  } catch (error) {
+    console.warn("[GEOCODE_SEARCH_FAILED]", error)
+  }
   return null
 }
 
@@ -460,7 +466,9 @@ export async function ambilDaftarPetugas(): Promise<PetugasOption[]> {
         }))
       }
     }
-  } catch {}
+  } catch (error) {
+    console.warn("[PETUGAS_FETCH_FAILED]", error)
+  }
   return DAFTAR_PETUGAS_DEFAULT
 }
 

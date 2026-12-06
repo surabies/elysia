@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import {
   Radio,
   Plus,
@@ -58,8 +59,8 @@ export default function BroadcastDashboardPage() {
   const [isResetting, setIsResetting] = React.useState(false)
 
   // Fetch dari backend API
-  const muatDataDariBackend = React.useCallback(async () => {
-    setIsLoading(true)
+  const muatDataDariBackend = React.useCallback(async (tampilkanLoading = true) => {
+    if (tampilkanLoading) setIsLoading(true)
     try {
       const res = await fetch('/api/broadcast')
       if (res.ok) {
@@ -80,18 +81,23 @@ export default function BroadcastDashboardPage() {
   }, [])
 
   React.useEffect(() => {
-    // Sinkronkan cache lokal setelah mount (bebas hydration mismatch)
-    try {
-      const tersimpan = localStorage.getItem('elysia_broadcast_items')
-      if (tersimpan) {
-        const parsed = JSON.parse(tersimpan)
-        if (Array.isArray(parsed)) {
-          setDaftar(parsed)
+    let active = true
+    void fetch('/api/broadcast')
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Broadcast request failed with status ${res.status}`)
         }
-      }
-    } catch {}
-
-    muatDataDariBackend()
+        return res.json()
+      })
+      .then((json) => {
+        if (!active || !json.success || !Array.isArray(json.data)) return
+        setDaftar(json.data)
+        localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
+        window.dispatchEvent(new Event('elysia:broadcast-updated'))
+      })
+      .catch((err) => {
+        if (active) console.warn('[BROADCAST_FETCH_BACKEND_WARN]', err)
+      })
 
     function handleStorageChange() {
       try {
@@ -102,16 +108,19 @@ export default function BroadcastDashboardPage() {
             setDaftar(parsed)
           }
         }
-      } catch {}
+      } catch (error) {
+        console.warn('[BROADCAST_CACHE_SYNC]', error)
+      }
     }
 
     window.addEventListener('storage', handleStorageChange)
     window.addEventListener('elysia:broadcast-updated', handleStorageChange)
     return () => {
+      active = false
       window.removeEventListener('storage', handleStorageChange)
       window.removeEventListener('elysia:broadcast-updated', handleStorageChange)
     }
-  }, [muatDataDariBackend])
+  }, [])
 
   const toggleAktif = async (id: string) => {
     const baru = daftar.map((item) =>
@@ -270,7 +279,7 @@ export default function BroadcastDashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={muatDataDariBackend}
+            onClick={() => muatDataDariBackend()}
             title="Muat ulang dari server"
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
@@ -449,9 +458,12 @@ export default function BroadcastDashboardPage() {
                   <div className="flex items-start gap-4">
                     {item.gambarUtama ? (
                       <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-                        <img
+                        <Image
                           src={item.gambarUtama}
                           alt={item.judul}
+                          fill
+                          sizes="80px"
+                          unoptimized
                           className="h-full w-full object-cover object-center"
                         />
                         <span className="absolute bottom-0 inset-x-0 bg-background/90 text-[8px] font-bold text-center text-foreground py-0.5 uppercase tracking-wider border-t border-border">

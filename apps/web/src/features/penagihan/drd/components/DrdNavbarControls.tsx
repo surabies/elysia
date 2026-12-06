@@ -50,6 +50,23 @@ function pageHref(
   return `/laporan/lap-drd?${params.toString()}`;
 }
 
+function usePortalTarget(id: string) {
+  const subscribe = React.useCallback((onStoreChange: () => void) => {
+    if (typeof document === "undefined") return () => {};
+    const observer = new MutationObserver(onStoreChange);
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+    return () => observer.disconnect();
+  }, []);
+  const getSnapshot = React.useCallback(
+    () => (typeof document === "undefined" ? null : document.getElementById(id)),
+    [id],
+  );
+  return React.useSyncExternalStore(subscribe, getSnapshot, () => null);
+}
+
 export function DrdNavbarControls({
   period,
   periods,
@@ -61,20 +78,16 @@ export function DrdNavbarControls({
   totalPages,
   exportAction,
 }: DrdNavbarControlsProps) {
-  const [target, setTarget] = React.useState<HTMLElement | null>(null);
+  const target = usePortalTarget("drd-navbar-controls");
   const formRef = React.useRef<HTMLFormElement>(null);
   const searchTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
-  const [searchValue, setSearchValue] = React.useState(query);
+  const [searchState, setSearchState] = React.useState({
+    query,
+    value: query,
+  });
+  const searchValue = searchState.query === query ? searchState.value : query;
   const isSummary = tab === "ringkasan";
-
-  React.useEffect(() => {
-    setTarget(document.getElementById("drd-navbar-controls"));
-  }, []);
-
-  React.useEffect(() => {
-    setSearchValue(query);
-  }, [query]);
 
   React.useEffect(() => {
     if (isSummary || searchValue === query) return;
@@ -129,7 +142,9 @@ export function DrdNavbarControls({
               name="q"
               type="search"
               value={searchValue}
-              onChange={(event) => setSearchValue(event.target.value)}
+              onChange={(event) =>
+                setSearchState({ query, value: event.target.value })
+              }
               placeholder="Cari data..."
               aria-label="Cari data DRD"
               className="h-full px-2 py-0 text-xs text-foreground placeholder:text-muted-foreground"

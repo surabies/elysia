@@ -3,7 +3,6 @@
 
 'use client';
 
-import * as React from 'react';
 import { SlidersHorizontal, Info, RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,12 +25,6 @@ export function PengaturanAturanAnomaliHeader({
   onSearchChange,
   onRefresh,
 }: HeaderProps) {
-  const [mounted, setMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
-
   return (
     <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border">
       <div className="space-y-0.5">
@@ -50,7 +43,7 @@ export function PengaturanAturanAnomaliHeader({
       </div>
 
       <div className="flex items-center gap-2.5">
-        {mounted && !canEdit && (
+        {!canEdit && (
           <Badge variant="amber-subtle" className="text-label-11 gap-1">
             <Info className="size-3" />
             Mode Baca (Staf)

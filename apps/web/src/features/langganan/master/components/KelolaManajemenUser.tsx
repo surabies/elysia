@@ -507,8 +507,8 @@ export function KelolaManajemenUser({
   // Helper Badge Peran: Aksen dot, teks bersih, dan indikator Ring verifikator
   const renderRoleBadge = (userItem: UserManagementItem) => {
     const role = userItem.role;
-    let dotColor = 'bg-muted-foreground/60';
-    let label = role;
+    let dotColor: string;
+    let label: string;
 
     switch (role) {
       case 'SUPERADMIN':

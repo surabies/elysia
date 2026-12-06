@@ -103,7 +103,9 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }, [])
 
   React.useEffect(() => {
-    void muatJendela()
+    React.startTransition(() => {
+      void muatJendela()
+    })
   }, [muatJendela])
 
   React.useEffect(() => {
@@ -164,12 +166,14 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }, [pilihanPeriode])
 
   // Auto-search langsung jika ada nomorAwal dari URL/Landing Hero
+  const cariNomorAwal = React.useEffectEvent((nomor: string) => {
+    void cari(nomor, periodeOverride)
+  })
   React.useEffect(() => {
     const clean = (nomorAwal ?? "").replace(/\D/g, "")
     if (clean.length === 11) {
-      void cari(clean, periodeOverride)
+      React.startTransition(() => cariNomorAwal(clean))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nomorAwal])
 
   function ubahPeriode(nilai: string) {

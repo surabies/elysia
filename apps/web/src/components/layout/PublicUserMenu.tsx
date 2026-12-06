@@ -36,69 +36,74 @@ export interface PublicUserInfo {
 
 export function usePublicUserSession() {
   const { data: sessionData, isPending } = useSession()
-  const [userInfo, setUserInfo] = React.useState<PublicUserInfo | null>(null)
-  const [loadedId, setLoadedId] = React.useState<string | null>(null)
+  const [profile, setProfile] = React.useState<{
+    id: string
+    user: PublicUserInfo
+  } | null>(null)
 
   const sessionUser = sessionData?.user
+  const sessionId = sessionUser?.id
+  const sessionName = sessionUser?.name
+  const sessionEmail = sessionUser?.email
+  const sessionImage = sessionUser?.image
+  const sessionNolg = (sessionUser as { nolg?: string | null } | undefined)?.nolg ?? null
 
   React.useEffect(() => {
-    if (!sessionUser?.id) {
-      setUserInfo(null)
-      setLoadedId(null)
-      return
-    }
-    if (loadedId === sessionUser.id) return
+    if (!sessionId) return
 
     let active = true
+    const fallbackUser: PublicUserInfo = {
+      id: sessionId,
+      name: sessionName ?? "Pengguna",
+      email: sessionEmail ?? "",
+      image: sessionImage ?? null,
+      nolg: sessionNolg,
+      role: "USER",
+      roles: ["USER"],
+      isInternal: false,
+    }
+
     fetch("/api/me", { credentials: "include" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (!res.ok) throw new Error(`Gagal memuat profil (${res.status})`)
+        return res.json()
+      })
       .then((json) => {
         if (!active) return
         const u = json?.data?.user
         if (u) {
-          setUserInfo({
+          setProfile({ id: sessionId, user: {
             id: u.id,
-            name: u.name ?? sessionUser.name ?? "Pengguna",
-            email: u.email ?? sessionUser.email ?? "",
-            image: u.image ?? sessionUser.image ?? null,
+            name: u.name ?? sessionName ?? "Pengguna",
+            email: u.email ?? sessionEmail ?? "",
+            image: u.image ?? sessionImage ?? null,
             nolg: u.nolg ?? null,
             role: u.role ?? "USER",
             roles: Array.isArray(u.roles) ? u.roles : ["USER"],
             isInternal: Boolean(u.isInternal),
-          })
-          setLoadedId(sessionUser.id)
+          } })
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (!active) return
-        setUserInfo({
-          id: sessionUser.id,
-          name: sessionUser.name ?? "Pengguna",
-          email: sessionUser.email ?? "",
-          image: sessionUser.image ?? null,
-          nolg:
-            (sessionUser as { nolg?: string | null }).nolg ?? null,
-          role: "USER",
-          roles: ["USER"],
-          isInternal: false,
-        })
-        setLoadedId(sessionUser.id)
+        console.warn("[PUBLIC_PROFILE_FETCH]", error)
+        setProfile({ id: sessionId, user: fallbackUser })
       })
 
     return () => {
       active = false
     }
-  }, [sessionUser, loadedId])
+  }, [sessionId, sessionName, sessionEmail, sessionImage, sessionNolg])
 
-  const isAuthenticated = Boolean(sessionUser?.id)
+  const isAuthenticated = Boolean(sessionId)
 
-  const fallbackUser: PublicUserInfo | null = sessionUser?.id
+  const fallbackUser: PublicUserInfo | null = sessionId
     ? {
-        id: sessionUser.id,
-        name: sessionUser.name ?? "Pengguna",
-        email: sessionUser.email ?? "",
-        image: sessionUser.image ?? null,
-        nolg: (sessionUser as { nolg?: string | null }).nolg ?? null,
+        id: sessionId,
+        name: sessionName ?? "Pengguna",
+        email: sessionEmail ?? "",
+        image: sessionImage ?? null,
+        nolg: sessionNolg,
         role: "USER",
         roles: ["USER"],
         isInternal: false,
@@ -108,7 +113,7 @@ export function usePublicUserSession() {
   return {
     isAuthenticated,
     isPending,
-    user: userInfo ?? fallbackUser,
+    user: profile && profile.id === sessionId ? profile.user : fallbackUser,
   }
 }
 

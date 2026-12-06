@@ -60,6 +60,22 @@ interface StoredSessionState {
   tanggalJatuhTempo: string;
 }
 
+function subscribeSessionState(onStoreChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', onStoreChange);
+  return () => window.removeEventListener('storage', onStoreChange);
+}
+
+function getSessionStateSnapshot() {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(CLOSING_SESSION_STATE_KEY);
+  } catch (err) {
+    console.error('Gagal membaca sesi penutupan:', err);
+    return null;
+  }
+}
+
 function resolveInitialTab(initialTab?: string): ClosingConsoleTab {
   if (initialTab === 'stand-angkat') return 'stand-angkat';
   if (initialTab === 'perbandingan') return 'perbandingan';
@@ -74,14 +90,53 @@ export function useClosingWorkflow(
   const initialPeriode = getSharedClosingPeriode({ ssrSafe: true });
   const initialCachedBundle = getCachedClosingBundle(initialPeriode);
   const initialCachedPeriodeInfo = getCachedPeriodeInfo();
+  const sessionSnapshot = React.useSyncExternalStore(
+    subscribeSessionState,
+    getSessionStateSnapshot,
+    () => null,
+  );
+  const restoredSession = React.useMemo(() => {
+    if (!sessionSnapshot) return null;
+    try {
+      return JSON.parse(sessionSnapshot) as Partial<StoredSessionState>;
+    } catch (err) {
+      console.error('Gagal membaca sesi penutupan:', err);
+      return null;
+    }
+  }, [sessionSnapshot]);
 
   const [periode, setPeriodeState] = React.useState(initialPeriode);
   const [activeTab, setActiveTab] = React.useState<ClosingConsoleTab>(() =>
     resolveInitialTab(initialTab),
   );
-  const [activeWizardStep, setActiveWizardStep] =
+  const [activeWizardStepValue, setActiveWizardStepValue] =
     React.useState<ClosingWizardStep>(initialStep ?? 1);
-  const [reviewConfirmed, setReviewConfirmed] = React.useState(false);
+  const [wizardStepOverridden, setWizardStepOverridden] =
+    React.useState(Boolean(initialStep));
+  const activeWizardStep =
+    !wizardStepOverridden &&
+    !initialStep &&
+    restoredSession?.activeWizardStep &&
+    [1, 2, 3, 4].includes(restoredSession.activeWizardStep)
+      ? restoredSession.activeWizardStep
+      : activeWizardStepValue;
+  const setActiveWizardStep = React.useCallback((step: ClosingWizardStep) => {
+    setWizardStepOverridden(true);
+    setActiveWizardStepValue(step);
+  }, []);
+
+  const [reviewConfirmedValue, setReviewConfirmedValue] = React.useState(false);
+  const [reviewConfirmedOverridden, setReviewConfirmedOverridden] =
+    React.useState(false);
+  const reviewConfirmed =
+    !reviewConfirmedOverridden &&
+    typeof restoredSession?.reviewConfirmed === 'boolean'
+      ? restoredSession.reviewConfirmed
+      : reviewConfirmedValue;
+  const setReviewConfirmed = React.useCallback((confirmed: boolean) => {
+    setReviewConfirmedOverridden(true);
+    setReviewConfirmedValue(confirmed);
+  }, []);
   const [confirmPhraseInput, setConfirmPhraseInput] = React.useState('');
 
   const [daftarPeriode, setDaftarPeriode] = React.useState<PeriodeDaftarItem[]>(
@@ -112,9 +167,21 @@ export function useClosingWorkflow(
     React.useState<ActiveClosingDialog>(() =>
       initialTab === 'bulan-baru' ? 'bulan-baru' : null,
     );
-  const [tanggalJatuhTempo, setTanggalJatuhTempo] = React.useState(() =>
+  const [tanggalJatuhTempoValue, setTanggalJatuhTempoValue] = React.useState(() =>
     computeDefaultDueDate(initialPeriode),
   );
+  const [tanggalJatuhTempoOverridden, setTanggalJatuhTempoOverridden] =
+    React.useState(false);
+  const tanggalJatuhTempo =
+    !tanggalJatuhTempoOverridden &&
+    restoredSession?.tanggalJatuhTempo &&
+    isValidIsoCalendarDate(restoredSession.tanggalJatuhTempo)
+      ? restoredSession.tanggalJatuhTempo
+      : tanggalJatuhTempoValue;
+  const setTanggalJatuhTempo = React.useCallback((date: string) => {
+    setTanggalJatuhTempoOverridden(true);
+    setTanggalJatuhTempoValue(date);
+  }, []);
   const [targetBulanBaru, setTargetBulanBaru] = React.useState(() =>
     computeNextPeriode(initialPeriode),
   );
@@ -132,76 +199,67 @@ export function useClosingWorkflow(
   // Sinkronkan bila tab lain mengubah periode aktif di memori bersama
   React.useEffect(() => {
     return subscribeSharedClosingPeriode((nextPeriode) => {
-      setPeriodeState((prev) => {
-        if (prev === nextPeriode) return prev;
+      setPeriodeState((prev) => (prev === nextPeriode ? prev : nextPeriode));
+      if (restoredSession?.periode !== nextPeriode) {
         setTanggalJatuhTempo(computeDefaultDueDate(nextPeriode));
-        setTargetBulanBaru(computeNextPeriode(nextPeriode));
-        return nextPeriode;
-      });
+      }
+      setTargetBulanBaru(computeNextPeriode(nextPeriode));
+      setLoading(true);
+      setFeedback(null);
     });
-  }, []);
+  }, [restoredSession?.periode, setTanggalJatuhTempo]);
+
+  React.useEffect(() => {
+    if (!restoredSession) return;
+    if (restoredSession.periode && /^\d{6}$/.test(restoredSession.periode)) {
+      setSharedClosingPeriode(restoredSession.periode);
+    }
+    if (
+      !initialStep &&
+      restoredSession.activeWizardStep &&
+      [1, 2, 3, 4].includes(restoredSession.activeWizardStep)
+    ) {
+      hasRestoredSessionRef.current = true;
+    }
+  }, [restoredSession, initialStep]);
 
   // 1. Pulihkan sesi lokal & muat daftar periode kerja (deduplicated + cached)
   React.useEffect(() => {
     let cancelled = false;
-    const syncedPeriode = getSharedClosingPeriode();
-
-    try {
-      const savedSession = window.sessionStorage.getItem(
-        CLOSING_SESSION_STATE_KEY,
-      );
-      if (savedSession) {
-        const parsed = JSON.parse(savedSession) as Partial<StoredSessionState>;
-        if (parsed.periode && /^\d{6}$/.test(parsed.periode)) {
-          setSharedClosingPeriode(parsed.periode);
-          if (parsed.periode !== periode) {
-            setPeriodeState(parsed.periode);
-            setTargetBulanBaru(computeNextPeriode(parsed.periode));
-          }
-        }
-        if (
-          !initialStep &&
-          parsed.activeWizardStep &&
-          [1, 2, 3, 4].includes(parsed.activeWizardStep)
-        ) {
-          setActiveWizardStep(parsed.activeWizardStep);
-          hasRestoredSessionRef.current = true;
-        }
-        if (typeof parsed.reviewConfirmed === 'boolean') {
-          setReviewConfirmed(parsed.reviewConfirmed);
-        }
-        if (
-          parsed.tanggalJatuhTempo &&
-          isValidIsoCalendarDate(parsed.tanggalJatuhTempo)
-        ) {
-          setTanggalJatuhTempo(parsed.tanggalJatuhTempo);
-        } else if (syncedPeriode) {
-          setTanggalJatuhTempo(computeDefaultDueDate(syncedPeriode));
-        }
-      }
-    } catch {
-      // Abaikan jika storage diblokir browser
-    }
 
     fetchPeriodeKerjaInfo().then((info) => {
-      if (cancelled || !info) return;
+      if (cancelled) return;
+      if (!info) {
+        setFeedback(
+          buildOperatorErrorFeedback(
+            new Error('Informasi periode kerja tidak tersedia.'),
+            'Gagal Memuat Informasi Periode',
+          ),
+        );
+        return;
+      }
       if (info.daftarPeriode?.length) {
         setDaftarPeriode(info.daftarPeriode);
       }
       const activeShared = getSharedClosingPeriode();
-      if (activeShared && activeShared !== periode) {
+      if (activeShared) {
         setPeriodeState(activeShared);
-        setTanggalJatuhTempo(computeDefaultDueDate(activeShared));
-        setTargetBulanBaru(computeNextPeriode(activeShared));
+      }
+    }).catch((err: unknown) => {
+      if (!cancelled) {
+        setFeedback(
+          buildOperatorErrorFeedback(
+            err,
+            'Gagal Memuat Informasi Periode',
+          ),
+        );
       }
     });
 
     return () => {
       cancelled = true;
     };
-    // Hanya dijalankan saat mount awal
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTab, initialStep]);
+  }, []);
 
   // 2. Simpan progres lokal ke sessionStorage TANPA memicu re-fetch API!
   React.useEffect(() => {
@@ -216,8 +274,8 @@ export function useClosingWorkflow(
         CLOSING_SESSION_STATE_KEY,
         JSON.stringify(payload),
       );
-    } catch {
-      // Abaikan
+    } catch (err) {
+      console.error('Gagal menyimpan sesi penutupan:', err);
     }
   }, [periode, activeWizardStep, reviewConfirmed, tanggalJatuhTempo]);
 
@@ -290,12 +348,60 @@ export function useClosingWorkflow(
         }
       }
     },
-    [],
+    [setActiveWizardStep, setTanggalJatuhTempo],
   );
 
   React.useEffect(() => {
-    void fetchAndApplyBundle(periode);
-  }, [periode, fetchAndApplyBundle]);
+    let active = true;
+    fetchClosingBundle(periode)
+      .then((bundle) => {
+        if (!active) return;
+        setStages(bundle.stages);
+        setPratinjau(bundle.pratinjau);
+        setStandAngkatList(bundle.standAngkatList);
+        setPerbandingan(bundle.perbandingan);
+
+        if (bundle.pratinjau?.audit?.tanggalJatuhTempo) {
+          const savedIso = bundle.pratinjau.audit.tanggalJatuhTempo.slice(0, 10);
+          if (isValidIsoCalendarDate(savedIso)) setTanggalJatuhTempo(savedIso);
+        }
+
+        const evaluation = evaluateClosingWizardSteps({
+          stages: bundle.stages,
+          pratinjau: bundle.pratinjau,
+          standAngkatList: bundle.standAngkatList,
+          reviewConfirmed: reviewConfirmedRef.current,
+          tanggalJatuhTempo: tanggalJatuhTempoRef.current,
+        });
+        if (bundle.pratinjau?.status === 'TERKUNCI') {
+          setActiveWizardStep(4);
+        } else if (!hasRestoredSessionRef.current) {
+          setActiveWizardStep(evaluation.recommendedStep);
+          hasRestoredSessionRef.current = true;
+        }
+        setFeedback(null);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setFeedback(
+            buildOperatorErrorFeedback(
+              err,
+              'Gagal Memuat Data Periode Penagihan',
+            ),
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode, setActiveWizardStep, setTanggalJatuhTempo]);
 
   const loadClosingData = React.useCallback(async () => {
     await fetchAndApplyBundle(periode, { force: true });
@@ -346,7 +452,7 @@ export function useClosingWorkflow(
     } finally {
       setActionLoading(false);
     }
-  }, [actionLoading, periode, fetchAndApplyBundle]);
+  }, [actionLoading, periode, fetchAndApplyBundle, setActiveWizardStep]);
 
   const handleEksekusiClosing = React.useCallback(async () => {
     if (actionLoading) return;
@@ -375,6 +481,7 @@ export function useClosingWorkflow(
     tanggalJatuhTempo,
     pratinjau,
     fetchAndApplyBundle,
+    setActiveWizardStep,
   ]);
 
   const handleBukaBulanBaru = React.useCallback(async () => {
@@ -502,6 +609,8 @@ export function useClosingWorkflow(
   const handlePeriodeChange = React.useCallback((newPeriode: string) => {
     setSharedClosingPeriode(newPeriode);
     setPeriodeState(newPeriode);
+    setLoading(true);
+    setFeedback(null);
     setReviewConfirmed(false);
     setConfirmPhraseInput('');
     if (/^\d{6}$/.test(newPeriode)) {
@@ -509,7 +618,7 @@ export function useClosingWorkflow(
       setTargetBulanBaru(computeNextPeriode(newPeriode));
     }
     hasRestoredSessionRef.current = false;
-  }, []);
+  }, [setReviewConfirmed, setTanggalJatuhTempo]);
 
   return {
     periode,

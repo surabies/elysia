@@ -74,7 +74,9 @@ export function KpiInsentifPetugasTab({
   }, [selectedPeriod]);
 
   React.useEffect(() => {
-    void fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   // Kalkulasi Nominal Insentif per Petugas

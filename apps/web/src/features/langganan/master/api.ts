@@ -4,6 +4,8 @@
  * konsisten, dan strongly-typed.
  */
 
+import { getApiErrorMessage } from "@/lib/api-error";
+
 export const masterApi = {
   /** Pemetaan Petugas & Rute */
   pemetaan: {
@@ -11,7 +13,12 @@ export const masterApi = {
       const res = await fetch("/api/master/pemetaan-petugas");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat data pemetaan petugas dan rute");
+        throw new Error(
+          getApiErrorMessage(
+            json.error,
+            "Gagal memuat data pemetaan petugas dan rute"
+          )
+        );
       }
       return json.data;
     },
@@ -23,7 +30,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memperbarui penugasan rute");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memperbarui penugasan rute"));
       }
       return json;
     },
@@ -35,7 +42,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menyimpan nomor urut rute");
+        throw new Error(getApiErrorMessage(json.error, "Gagal menyimpan nomor urut rute"));
       }
       return json;
     },
@@ -47,7 +54,7 @@ export const masterApi = {
       const res = await fetch("/api/master/petugas");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat daftar petugas cater");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat daftar petugas cater"));
       }
       return json.data ?? [];
     },
@@ -59,7 +66,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menambah petugas baru");
+        throw new Error(getApiErrorMessage(json.error, "Gagal menambah petugas baru"));
       }
       return json.data;
     },
@@ -71,7 +78,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memperbarui data petugas");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memperbarui data petugas"));
       }
       return json.data;
     },
@@ -83,7 +90,7 @@ export const masterApi = {
       const res = await fetch("/api/master/pemetaan-petugas");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat daftar rute");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat daftar rute"));
       }
       return json.data?.rute ?? [];
     },
@@ -91,7 +98,7 @@ export const masterApi = {
       const res = await fetch(`/api/master/urut?ruteKode=${encodeURIComponent(ruteKode)}`);
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat urutan rute");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat urutan rute"));
       }
       return json.data?.items ?? [];
     },
@@ -103,7 +110,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menyimpan urutan pelanggan");
+        throw new Error(getApiErrorMessage(json.error, "Gagal menyimpan urutan pelanggan"));
       }
       return json;
     },
@@ -115,7 +122,7 @@ export const masterApi = {
       const res = await fetch("/api/master/kelainan");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat data kelainan meter");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat data kelainan meter"));
       }
       return json.data ?? [];
     },
@@ -136,7 +143,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menambah kode kelainan baru");
+        throw new Error(getApiErrorMessage(json.error, "Gagal menambah kode kelainan baru"));
       }
       return json.data;
     },
@@ -159,7 +166,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memperbarui kode kelainan");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memperbarui kode kelainan"));
       }
       return json.data;
     },
@@ -171,7 +178,7 @@ export const masterApi = {
       const res = await fetch("/api/master/users");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal mengambil daftar pengguna");
+        throw new Error(getApiErrorMessage(json.error, "Gagal mengambil daftar pengguna"));
       }
       return json.data ?? [];
     },
@@ -183,7 +190,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal membuat pengguna baru");
+        throw new Error(getApiErrorMessage(json.error, "Gagal membuat pengguna baru"));
       }
       return json.data;
     },
@@ -198,7 +205,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memperbarui peran pengguna");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memperbarui peran pengguna"));
       }
       return json.data;
     },
@@ -210,7 +217,7 @@ export const masterApi = {
       const res = await fetch("/api/master/otorisasi");
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat matriks hak akses");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat matriks hak akses"));
       }
       return json.data;
     },
@@ -222,7 +229,7 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menyimpan matriks hak akses");
+        throw new Error(getApiErrorMessage(json.error, "Gagal menyimpan matriks hak akses"));
       }
       return json;
     },
@@ -230,7 +237,7 @@ export const masterApi = {
       const res = await fetch(`/api/master/users/${encodeURIComponent(userId)}/hak-akses`);
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal memuat hak akses khusus pengguna");
+        throw new Error(getApiErrorMessage(json.error, "Gagal memuat hak akses khusus pengguna"));
       }
       return json.data ?? [];
     },
@@ -242,7 +249,12 @@ export const masterApi = {
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error || "Gagal menyimpan kustomisasi hak akses pengguna");
+        throw new Error(
+          getApiErrorMessage(
+            json.error,
+            "Gagal menyimpan kustomisasi hak akses pengguna"
+          )
+        );
       }
       return json;
     },

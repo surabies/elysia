@@ -220,13 +220,16 @@ export function MobileNavProvider({
   }, [setIsSearchOpen]);
 
   const [selectedCategory, setSelectedCategory] = React.useState<string>("all");
-  const [isFloatingBarHidden, setIsFloatingBarHidden] = React.useState(false);
-
-  // Otomatis reset visibilitas floating bar saat pindah rute
-  React.useEffect(() => {
-    setIsFloatingBarHidden(false);
-  }, [pathname]);
-
+  const [floatingBarState, setFloatingBarState] = React.useState({
+    pathname,
+    hidden: false,
+  });
+  const isFloatingBarHidden =
+    floatingBarState.pathname === pathname && floatingBarState.hidden;
+  const setIsFloatingBarHidden = React.useCallback(
+    (hidden: boolean) => setFloatingBarState({ pathname, hidden }),
+    [pathname],
+  );
   // Tutup dengan tombol Esc
   React.useEffect(() => {
     if (!isOpen && !isSearchOpen) return;
@@ -338,6 +341,7 @@ function MobileFloatingBar() {
 // ============================================================================
 
 function MobileMenuPanel() {
+  const router = useRouter();
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
   const { filteredNavGroups } = useRbac();
@@ -363,19 +367,19 @@ function MobileMenuPanel() {
       await clientSignOut({
         fetchOptions: {
           onSuccess: () => {
-            window.location.href = "/login";
+            router.push("/login");
           },
         },
       });
       if (onKeluar) {
         await onKeluar();
       }
-      window.location.href = "/login";
+      router.push("/login");
     } catch {
       if (onKeluar) {
         await onKeluar();
       }
-      window.location.href = "/login";
+      router.push("/login");
     } finally {
       setSigningOut(false);
     }

@@ -42,7 +42,7 @@ import { ModalGeotagging } from './ModalGeotagging';
 type GpsFilterTab = 'ALL' | 'TANPA_GPS' | 'BER_GPS';
 
 export function GeotaggingPelangganView() {
-  const [loading, setLoading] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [debouncedQuery, setDebouncedQuery] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<GpsFilterTab>('TANPA_GPS');
@@ -76,7 +76,14 @@ export function GeotaggingPelangganView() {
 
   // Muat opsi rute sekali saat inisialisasi
   React.useEffect(() => {
-    pelangganApi.getRuteList().then(setRuteOptions).catch(() => {});
+    pelangganApi
+      .getRuteList()
+      .then(setRuteOptions)
+      .catch((err: unknown) =>
+        toast.error(
+          err instanceof Error ? err.message : 'Gagal memuat daftar rute.'
+        )
+      );
   }, []);
 
   // Fetch data
@@ -104,8 +111,38 @@ export function GeotaggingPelangganView() {
   }, [debouncedQuery, statusFilter, ruteFilter, pagination.page, pagination.limit]);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    pelangganApi
+      .getDaftarGps({
+        q: debouncedQuery,
+        status: statusFilter,
+        ruteKode: ruteFilter,
+        page: pagination.page,
+        limit: pagination.limit,
+      })
+      .then((res) => {
+        if (!active || !res.success) return;
+        setItems(res.items);
+        setKpiStats(res.kpi);
+        setPagination(res.pagination);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat data koordinat pelanggan'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [debouncedQuery, statusFilter, ruteFilter, pagination.page, pagination.limit]);
 
   const handleOpenModal = (pelanggan: PelangganGpsItem) => {
     setSelectedPelanggan(pelanggan);

@@ -55,7 +55,14 @@ export interface PbpkPasangBaruDialogProps {
   ) => Promise<boolean>;
 }
 
-export function PbpkPasangBaruDialog({
+export function PbpkPasangBaruDialog(props: PbpkPasangBaruDialogProps) {
+  const sessionKey = props.open
+    ? `${props.periodeAktif}:${JSON.stringify(props.initialItem ?? null)}`
+    : 'closed';
+  return <PbpkPasangBaruDialogContent key={sessionKey} {...props} />;
+}
+
+function PbpkPasangBaruDialogContent({
   open,
   onOpenChange,
   periodeAktif,
@@ -68,34 +75,42 @@ export function PbpkPasangBaruDialog({
 }: PbpkPasangBaruDialogProps) {
   const nextPeriode = computeNextPeriode(periodeAktif);
   const isEditingExisting = Boolean(initialItem);
+  const defaultTarif = initialItem?.tarifKode || masterTarif[0]?.kode || '2A2';
+  const defaultRute = initialItem?.ruteKode || masterRute[0]?.kode || 'CD104';
 
   // Tab mode pemilihan tipe mutasi: PB vs PK
-  const [tipeMutasi, setTipeMutasi] = React.useState<'PB' | 'PK'>('PB');
+  const [tipeMutasi, setTipeMutasi] = React.useState<'PB' | 'PK'>(
+    initialItem?.mutasian === 'PK' ? 'PK' : 'PB',
+  );
 
   // Common: Target Periode DPM
   const [targetPeriode, setTargetPeriode] = React.useState(periodeAktif);
 
   // Form state: Pasang Baru (PB)
-  const [nolg, setNolg] = React.useState('');
-  const [nama, setNama] = React.useState('');
-  const [alamat, setAlamat] = React.useState('');
-  const [tarifKode, setTarifKode] = React.useState('2A2');
-  const [ruteKode, setRuteKode] = React.useState('CD104');
-  const [noMeter, setNoMeter] = React.useState('');
-  const [noTelp, setNoTelp] = React.useState('');
+  const [nolg, setNolg] = React.useState(initialItem?.nolg ?? '');
+  const [nama, setNama] = React.useState(initialItem?.nama ?? '');
+  const [alamat, setAlamat] = React.useState(
+    initialItem?.alamat === 'Alamat Terdata LapDataMeter'
+      ? ''
+      : initialItem?.alamat ?? '',
+  );
+  const [tarifKode, setTarifKode] = React.useState(defaultTarif);
+  const [ruteKode, setRuteKode] = React.useState(defaultRute);
+  const [noMeter, setNoMeter] = React.useState(initialItem?.noMeter ?? '');
+  const [noTelp, setNoTelp] = React.useState(initialItem?.noTelp ?? '');
 
   // Form state: Pemasangan Kembali (PK)
-  const [pkNolg, setPkNolg] = React.useState('');
+  const [pkNolg, setPkNolg] = React.useState(initialItem?.nolg ?? '');
   const [pkFoundPelanggan, setPkFoundPelanggan] =
     React.useState<PelangganPkPreview | null>(null);
   const [pkSearching, setPkSearching] = React.useState(false);
   const [pkSearchError, setPkSearchError] = React.useState<string | null>(null);
-  const [pkTarifBaru, setPkTarifBaru] = React.useState('2A2');
-  const [pkNoMeterBaru, setPkNoMeterBaru] = React.useState('');
+  const [pkTarifBaru, setPkTarifBaru] = React.useState(defaultTarif);
+  const [pkNoMeterBaru, setPkNoMeterBaru] = React.useState(
+    initialItem?.noMeter ?? '',
+  );
   const [pkNomorSk, setPkNomorSk] = React.useState('');
   const [pkAlasan, setPkAlasan] = React.useState('');
-
-  const initializedDialogSessionRef = React.useRef<string | null>(null);
 
   // Handler auto-fetch pelanggan lama untuk PK
   const fetchPkArchiveByNolg = React.useCallback(async (rawInput: string) => {
@@ -128,62 +143,32 @@ export function PbpkPasangBaruDialog({
     fetchPkArchiveByNolg(targetNolgToSearch ?? pkNolg);
 
   React.useEffect(() => {
-    if (!open) {
-      initializedDialogSessionRef.current = null;
-      return;
-    }
+    if (!open || initialItem?.mutasian !== 'PK') return;
 
-    const sessionKey = initialItem ? `edit:${initialItem.nolg}` : `create:${periodeAktif}`;
-    if (initializedDialogSessionRef.current === sessionKey) {
-      return;
-    }
-    initializedDialogSessionRef.current = sessionKey;
+    let active = true;
+    fetchPelangganUntukPk(initialItem.nolg)
+      .then((data) => {
+        if (!active) return;
+        setPkFoundPelanggan(data);
+        if (data.tarifKode) setPkTarifBaru(data.tarifKode);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setPkFoundPelanggan(null);
+        setPkSearchError(
+          err instanceof Error && err.message
+            ? err.message
+            : `Pelanggan dengan NOLG ${initialItem.nolg} tidak ditemukan dalam database.`,
+        );
+      })
+      .finally(() => {
+        if (active) setPkSearching(false);
+      });
 
-    if (initialItem) {
-      const isPk = initialItem.mutasian === 'PK';
-      setTipeMutasi(isPk ? 'PK' : 'PB');
-      setTargetPeriode(periodeAktif);
-      setNolg(initialItem.nolg);
-      setNama(initialItem.nama);
-      setAlamat(
-        initialItem.alamat === 'Alamat Terdata LapDataMeter'
-          ? ''
-          : initialItem.alamat,
-      );
-      setTarifKode(initialItem.tarifKode || masterTarif[0]?.kode || '2A2');
-      setRuteKode(initialItem.ruteKode || masterRute[0]?.kode || 'CD104');
-      setNoMeter(initialItem.noMeter || '');
-      setNoTelp(initialItem.noTelp || '');
-
-      setPkNolg(initialItem.nolg);
-      setPkTarifBaru(initialItem.tarifKode || masterTarif[0]?.kode || '2A2');
-      setPkNoMeterBaru(initialItem.noMeter || '');
-      setPkFoundPelanggan(null);
-      setPkSearchError(null);
-
-      if (isPk) {
-        void fetchPkArchiveByNolg(initialItem.nolg);
-      }
-    } else {
-      setTipeMutasi('PB');
-      setTargetPeriode(periodeAktif);
-      setNolg('');
-      setNama('');
-      setAlamat('');
-      setTarifKode(masterTarif[0]?.kode || '2A2');
-      setRuteKode(masterRute[0]?.kode || 'CD104');
-      setNoMeter('');
-      setNoTelp('');
-
-      setPkNolg('');
-      setPkFoundPelanggan(null);
-      setPkSearchError(null);
-      setPkTarifBaru(masterTarif[0]?.kode || '2A2');
-      setPkNoMeterBaru('');
-      setPkNomorSk('');
-      setPkAlasan('');
-    }
-  }, [open, initialItem, periodeAktif, masterRute, masterTarif, fetchPkArchiveByNolg]);
+    return () => {
+      active = false;
+    };
+  }, [open, initialItem]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

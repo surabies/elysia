@@ -29,6 +29,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PERIODE_TERKUNCI_KANTOR } from '@/config/periode';
 import { useAvailablePeriods } from '@/hooks/use-available-periods';
+import { toast } from 'sonner';
 import type {
   LaporanStandAwalAkhirResult,
   StandAwalAkhirItem,
@@ -60,8 +61,35 @@ export function LaporanStandAwalAkhir() {
   }, [periode, limit]);
 
   React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    fetch(`/api/cater/laporan/stand-awal-akhir?thbl=${periode}&limit=${limit}`)
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          throw new Error(json.error || 'Gagal memuat laporan stand awal akhir.');
+        }
+        return json;
+      })
+      .then((json) => {
+        if (active && json.data) setData(json.data);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat laporan stand awal akhir.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode, limit]);
 
   const filteredItems = React.useMemo(() => {
     if (!data?.items) return [];

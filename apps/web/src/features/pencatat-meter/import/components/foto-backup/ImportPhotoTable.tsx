@@ -2,6 +2,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { Check, CheckCircle2, Eye } from "lucide-react";
 import { Badge, Button, Checkbox } from "@cater/ui";
 import { cn } from "@/lib/utils";
@@ -64,9 +65,12 @@ function PhotoCell({ group, meta, compact, onOpenPreview }: PhotoCellProps) {
           tone.border,
         )}
       >
-        <img
+        <Image
           src={foto.url}
           alt={meta.altText}
+          fill
+          sizes={compact ? "44px" : "48px"}
+          unoptimized
           className="h-full w-full object-cover"
         />
         <span className="absolute inset-0 flex items-center justify-center bg-foreground/40 opacity-0 transition-opacity group-hover:opacity-100">

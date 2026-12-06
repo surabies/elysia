@@ -4,6 +4,7 @@
 'use client';
 
 import * as React from 'react';
+import Image from 'next/image';
 import {
   Camera,
   Trash2,
@@ -112,9 +113,12 @@ export function TabProfilAkun({
               <div className="relative group/avatar">
                 <div className="size-18 sm:size-20 rounded-full border-2 border-border/80 overflow-hidden bg-muted/60 flex items-center justify-center shrink-0 shadow-xs relative">
                   {fotoProfil ? (
-                    <img
+                    <Image
                       src={fotoProfil}
                       alt="Foto Profil"
+                      fill
+                      sizes="80px"
+                      unoptimized
                       className="size-full object-cover transition-opacity duration-300"
                     />
                   ) : (

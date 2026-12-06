@@ -41,10 +41,17 @@ export function PindahRuteDialog({
   const [opsi, setOpsi] = useState<OpsiItem[]>([]);
   const [ruteBaru, setRuteBaru] = useState("");
   const [menyimpan, setMenyimpan] = useState(false);
+  const [openTerakhir, setOpenTerakhir] = useState(open);
+
+  if (open && !openTerakhir) {
+    setOpenTerakhir(true);
+    setRuteBaru("");
+  } else if (openTerakhir !== open) {
+    setOpenTerakhir(open);
+  }
 
   useEffect(() => {
     if (!open) return;
-    setRuteBaru("");
     ruteApi
       .getRuteTujuan(ruteAsal)
       .then(setOpsi)

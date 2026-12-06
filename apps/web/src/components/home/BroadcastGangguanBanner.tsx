@@ -29,16 +29,6 @@ export function BroadcastGangguanBanner({
     React.useState<BroadcastGangguanItem[]>(daftarBroadcast);
 
   React.useEffect(() => {
-    try {
-      const tersimpan = localStorage.getItem("elysia_broadcast_items");
-      if (tersimpan) {
-        const parsed = JSON.parse(tersimpan);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setDaftar(parsed);
-        }
-      }
-    } catch {}
-
     fetch("/api/broadcast/public")
       .then((r) => r.json())
       .then((json) => {
@@ -46,7 +36,7 @@ export function BroadcastGangguanBanner({
           setDaftar(json.data);
         }
       })
-      .catch(() => {});
+      .catch((error) => console.warn("[BROADCAST_PUBLIC_FETCH]", error));
   }, []);
 
   React.useEffect(() => {
@@ -59,7 +49,9 @@ export function BroadcastGangguanBanner({
             setDaftar(parsed);
           }
         }
-      } catch {}
+      } catch (error) {
+        console.warn("[BROADCAST_CACHE_SYNC]", error)
+      }
     }
     window.addEventListener("storage", handleStorageChange);
     window.addEventListener("elysia:broadcast-updated", handleStorageChange);

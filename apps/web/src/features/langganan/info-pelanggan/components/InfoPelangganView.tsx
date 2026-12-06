@@ -5,7 +5,7 @@
 // → grafik + rincian → foto lapangan → lokasi. Halaman ini tanpa navbar/sidebar
 // bawaan, sehingga pita judul membawa tombol Kembali.
 // Pita judul: biru (chart-1) di tema terang, kartu gelap di tema gelap.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,42 +25,42 @@ import { useInfoPelanggan } from "../hooks/use-info-pelanggan";
 
 const HALAMAN_ASAL = "/pelanggan";
 
+function subscribeToNavigationSnapshot() {
+  return () => {};
+}
+
+function getIsReloadNavigation() {
+  if (typeof window === "undefined") return false;
+  const navigasi = performance.getEntriesByType("navigation")[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  if (navigasi?.type !== "reload") return false;
+  return new URL(navigasi.name, window.location.origin).pathname === window.location.pathname;
+}
+
 export function InfoPelangganView() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const [modeQuery, setModeQuery] = useState<"awal" | "aktif" | "reset">("awal");
-  const sudahInisialisasi = useRef(false);
-  const nomorUrl = sp.get("no") ?? "";
-  const periodeUrl = sp.get("periode") ?? "";
-  const nomor = modeQuery === "aktif" ? nomorUrl : "";
-  const periode = modeQuery === "aktif" ? periodeUrl : "";
+  const isReloadNavigation = useSyncExternalStore(
+    subscribeToNavigationSnapshot,
+    getIsReloadNavigation,
+    () => false,
+  );
+  const nomor = isReloadNavigation ? "" : sp.get("no") ?? "";
+  const periode = isReloadNavigation ? "" : sp.get("periode") ?? "";
 
   const { status, data, galat } = useInfoPelanggan(nomor, periode);
 
   useEffect(() => {
-    if (sudahInisialisasi.current) return;
-    sudahInisialisasi.current = true;
-
-    const navigasi = performance.getEntriesByType("navigation")[0] as
-      | PerformanceNavigationTiming
-      | undefined;
-    const pathDokumen = navigasi
-      ? new URL(navigasi.name, window.location.origin).pathname
-      : "";
-    if (navigasi?.type === "reload" && pathDokumen === pathname) {
+    if (isReloadNavigation) {
       router.replace(pathname, { scroll: false });
-      setModeQuery("reset");
-      return;
     }
-
-    setModeQuery("aktif");
-  }, [pathname, router]);
+  }, [isReloadNavigation, pathname, router]);
 
   function cari(n: string, p: string) {
     const q = new URLSearchParams({ no: n });
     if (p) q.set("periode", p);
-    setModeQuery("aktif");
     router.replace(`${pathname}?${q}`);
   }
 

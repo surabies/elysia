@@ -90,7 +90,9 @@ export function MonitoringProgresWilayah({
   }, [periode]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
   const filteredWilayah = React.useMemo(() => {

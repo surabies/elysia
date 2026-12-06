@@ -90,7 +90,7 @@ export function calculateKpiProgress(
 ): number | null {
   if (value === null || isNaN(value)) return null
 
-  let raw = 0
+  let raw: number
   if (direction === "higher") {
     const diff = target - baseline
     if (diff === 0) return 100

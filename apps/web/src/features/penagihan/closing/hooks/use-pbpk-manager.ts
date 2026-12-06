@@ -34,44 +34,62 @@ export function usePbpkManager() {
   const [daftarPeriode, setDaftarPeriode] = React.useState<PeriodeDaftarItem[]>(
     () => initialCachedInfo?.daftarPeriode ?? [],
   );
-  const [data, setData] = React.useState<PbpkData | null>(
+  const [storedData, setData] = React.useState<PbpkData | null>(
     () => initialCachedData,
   );
-  const [loading, setLoading] = React.useState(() => !initialCachedData);
+  const [loadingState, setLoading] = React.useState(() => !initialCachedData);
   const [refreshing, setRefreshing] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
   const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [showPbDialog, setShowPbDialog] = React.useState(false);
   const latestFetchSeqRef = React.useRef(0);
+  const data =
+    storedData?.periode === periode
+      ? storedData
+      : getCachedPbpkData(periode);
+  const loading = loadingState && !data;
 
   React.useEffect(() => {
     return subscribeSharedClosingPeriode((next) => {
       setPeriodeState((prev) => (prev === next ? prev : next));
+      setLoading(true);
+      setFeedback(null);
     });
   }, []);
 
   React.useEffect(() => {
     let cancelled = false;
-    const synced = getSharedClosingPeriode();
-    if (synced && synced !== periode) {
-      setPeriodeState(synced);
-    }
-
     fetchPeriodeKerjaInfo().then((info) => {
-      if (cancelled || !info) return;
+      if (cancelled) return;
+      if (!info) {
+        setFeedback({
+          type: 'error',
+          message: 'Gagal memuat informasi periode kerja.',
+        });
+        return;
+      }
       if (info.daftarPeriode?.length) {
         setDaftarPeriode(info.daftarPeriode);
       }
       const activeShared = getSharedClosingPeriode();
-      if (activeShared && activeShared !== periode) {
+      if (activeShared) {
         setPeriodeState(activeShared);
+      }
+    }).catch((err: unknown) => {
+      if (!cancelled) {
+        setFeedback({
+          type: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat informasi periode kerja.',
+        });
       }
     });
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchAndApply = React.useCallback(
@@ -116,8 +134,34 @@ export function usePbpkManager() {
   );
 
   React.useEffect(() => {
-    void fetchAndApply(periode);
-  }, [periode, fetchAndApply]);
+    let active = true;
+    fetchPbpkData(periode)
+      .then((result) => {
+        if (active) {
+          setData(result);
+          setFeedback(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setFeedback({
+            type: 'error',
+            message:
+              err instanceof Error ? err.message : 'Gagal memuat data PBPK.',
+          });
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [periode]);
 
   const loadData = React.useCallback(async () => {
     setFeedback(null);
@@ -127,6 +171,8 @@ export function usePbpkManager() {
   const setPeriode = React.useCallback((next: string) => {
     setSharedClosingPeriode(next);
     setPeriodeState(next);
+    setLoading(true);
+    setFeedback(null);
   }, []);
 
   const handleSimpanPasangBaru = React.useCallback(

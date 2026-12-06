@@ -34,9 +34,11 @@ export function FormCari({
     setN(nomor);
   }
 
-  React.useEffect(() => {
+  const [periodeSebelum, setPeriodeSebelum] = React.useState(periode);
+  if (periode !== periodeSebelum) {
+    setPeriodeSebelum(periode);
     setP(periode || periodeBulanLalu());
-  }, [periode]);
+  }
 
   function kirim(e: React.FormEvent) {
     e.preventDefault();

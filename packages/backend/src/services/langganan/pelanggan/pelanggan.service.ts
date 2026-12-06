@@ -3,7 +3,7 @@
  * Lapisan: 2. Service Layer (Orkestrasi Drizzle ORM & Query)
  */
 
-import { eq, and, or, ilike, desc, isNull, sql } from 'drizzle-orm';
+import { eq, and, or, ilike, desc, isNull, ne, sql } from 'drizzle-orm';
 import {
   db,
   pelanggan,
@@ -12,8 +12,10 @@ import {
   golonganTarif,
   waterMeter,
   petugasCater,
+  ruteCater,
   sambungKembaliPelanggan,
 } from '@cater/db';
+import { sinkronkanRuteDpmSemuaPeriode } from '../../pencatat-meter/rute/rute-dpm-sync.service';
 
 export class PelangganService {
   /**
@@ -536,77 +538,145 @@ export class PelangganService {
       fotoBuktiUrl,
     } = input;
 
-    const [cust] = await db
-      .select()
-      .from(pelanggan)
-      .where(eq(pelanggan.nolg, nolg));
+    return db.transaction(async (tx) => {
+      const [cust] = await tx
+        .select()
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, nolg))
+        .for('update');
 
-    if (!cust) {
-      throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
-    }
-
-    const updateFields: any = {
-      updatedAt: new Date(),
-    };
-
-    if (nama && nama.trim()) updateFields.nama = nama.trim();
-    if (noHp && noHp.trim()) updateFields.noTelp = noHp.trim();
-    if (alamat && alamat.trim()) updateFields.alamat = alamat.trim();
-    if (rt !== undefined) updateFields.rt = rt ? rt.trim() : null;
-    if (rw !== undefined) updateFields.rw = rw ? rw.trim() : null;
-    if (status && status.trim()) updateFields.status = status.trim();
-
-    // Mutasi Wilayah / Rute Baru
-    if (ruteKodeBaru && ruteKodeBaru.trim()) {
-      updateFields.ruteKode = ruteKodeBaru.trim();
-      if (noUrutRuteBaru !== undefined && noUrutRuteBaru !== null) {
-        updateFields.noUrutRute = Number(noUrutRuteBaru);
+      if (!cust) {
+        throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
       }
-    }
 
-    if (lat !== undefined && lng !== undefined) {
-      if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
-        updateFields.titikLokasi = sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)`;
-      } else {
-        updateFields.titikLokasi = null;
+      const updateFields: any = {
+        updatedAt: new Date(),
+      };
+
+      if (nama && nama.trim()) updateFields.nama = nama.trim();
+      if (noHp && noHp.trim()) updateFields.noTelp = noHp.trim();
+      if (alamat && alamat.trim()) updateFields.alamat = alamat.trim();
+      if (rt !== undefined) updateFields.rt = rt ? rt.trim() : null;
+      if (rw !== undefined) updateFields.rw = rw ? rw.trim() : null;
+      if (status && status.trim()) updateFields.status = status.trim();
+
+      let actualRuteBaru = '';
+      if (ruteKodeBaru && ruteKodeBaru.trim()) {
+        actualRuteBaru = ruteKodeBaru.trim().toUpperCase();
+        const [targetRute] = await tx
+          .select({ kode: ruteCater.kode })
+          .from(ruteCater)
+          .where(and(eq(ruteCater.kode, actualRuteBaru), eq(ruteCater.aktif, true)))
+          .for('update');
+        if (!targetRute) {
+          throw new Error(`Rute tujuan ${actualRuteBaru} tidak ditemukan atau sudah diarsipkan.`);
+        }
+
+        const [maxOrder] = await tx
+          .select({ value: sql<number>`coalesce(max(${pelanggan.noUrutRute}), 0)::int` })
+          .from(pelanggan)
+          .where(eq(pelanggan.ruteKode, actualRuteBaru));
+        const sameRoute = cust.ruteKode === actualRuteBaru;
+        const requestedOrder = noUrutRuteBaru ?? (maxOrder?.value ?? 0) + 1;
+        if (!Number.isInteger(requestedOrder) || requestedOrder < 1) {
+          throw new Error('Nomor urut rute harus berupa bilangan bulat positif.');
+        }
+        const actualOrder = Math.min(
+          requestedOrder,
+          Math.max(1, (maxOrder?.value ?? 0) + (sameRoute ? 0 : 1))
+        );
+        const oldOrder = cust.noUrutRute || 1;
+
+        if (sameRoute) {
+          if (oldOrder < actualOrder) {
+            await tx
+              .update(pelanggan)
+              .set({ noUrutRute: sql`${pelanggan.noUrutRute} - 1`, updatedAt: new Date() })
+              .where(and(
+                eq(pelanggan.ruteKode, actualRuteBaru),
+                ne(pelanggan.nolg, nolg),
+                sql`${pelanggan.noUrutRute} > ${oldOrder}`,
+                sql`${pelanggan.noUrutRute} <= ${actualOrder}`
+              ));
+          } else if (oldOrder > actualOrder) {
+            await tx
+              .update(pelanggan)
+              .set({ noUrutRute: sql`${pelanggan.noUrutRute} + 1`, updatedAt: new Date() })
+              .where(and(
+                eq(pelanggan.ruteKode, actualRuteBaru),
+                ne(pelanggan.nolg, nolg),
+                sql`${pelanggan.noUrutRute} >= ${actualOrder}`,
+                sql`${pelanggan.noUrutRute} < ${oldOrder}`
+              ));
+          }
+        } else {
+          if (cust.ruteKode) {
+            await tx
+              .update(pelanggan)
+              .set({ noUrutRute: sql`${pelanggan.noUrutRute} - 1`, updatedAt: new Date() })
+              .where(and(
+                eq(pelanggan.ruteKode, cust.ruteKode),
+                sql`${pelanggan.noUrutRute} > ${oldOrder}`
+              ));
+          }
+          await tx
+            .update(pelanggan)
+            .set({ noUrutRute: sql`${pelanggan.noUrutRute} + 1`, updatedAt: new Date() })
+            .where(and(
+              eq(pelanggan.ruteKode, actualRuteBaru),
+              sql`${pelanggan.noUrutRute} >= ${actualOrder}`
+            ));
+        }
+
+        updateFields.ruteKode = actualRuteBaru;
+        updateFields.noUrutRute = actualOrder;
       }
-    }
 
-    // Konstruksi Berita Acara & Log Dokumen Valid ke catatanVerifikasi
-    const nowIso = new Date().toISOString().slice(0, 10);
-    const existing = cust.catatanVerifikasi ? `${cust.catatanVerifikasi}\n` : '';
-    let logLine = '';
+      if (lat !== undefined && lng !== undefined) {
+        if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
+          updateFields.titikLokasi = sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)`;
+        } else {
+          updateFields.titikLokasi = null;
+        }
+      }
 
-    if (tahapPemutusan === 'ORDER_LANGGANAN') {
-      logLine = `[ORDER PEMUTUSAN ${nowIso}] Tipe: ${tipePemutusan || 'Sementara'} | Alasan: ${alasanPemutusan || 'Permohonan Pelanggan'} | KTP: ${nikKtp ?? '-'} | Dokumen Permohonan: ${noDokumen ?? 'Bermaterai'} (${lampiranUrl ?? 'Terlampir'}) | Admin: ${operatorNama} | Status: Menunggu Eksekusi Fisik Zona Distribusi`;
-    } else if (tahapPemutusan === 'EKSEKUSI_ZONA') {
-      logLine = `[EKSEKUSI FISIK DISTRIBUSI ${nowIso}] Tgl Eksekusi: ${tglEksekusi || nowIso} | Stand Angkat Akhir: ${standAngkat ?? 0} m³ | No. Segel/Meter: ${noSegel ?? '-'} | Teknisi Lapangan: ${petugasEksekusi ?? 'Petugas Distribusi'} | Bukti Foto: ${fotoBuktiUrl ?? 'Terkonfirmasi'} | Status: Menunggu Verifikasi & Pengesahan Manager Langganan`;
-    } else if (tahapPemutusan === 'PENGESAHAN_MANAGER') {
-      logLine = `[PENGESAHAN PEMUTUSAN ${nowIso}] Status Resmi Master: ${status || 'CABUT METER'} | Disahkan Oleh: Manager Langganan (${operatorNama}) | Tindakan: Sambungan Resmi Dinonaktifkan`;
-    } else if (ruteKodeBaru && ruteKodeBaru.trim() && ruteKodeBaru.trim() !== cust.ruteKode) {
-      // Log Mutasi Wilayah / Rute Pelayanan Lain
-      logLine = `[MUTASI WILAYAH ${nowIso}] Pindah Wilayah/Rute: ${cust.ruteKode ?? '-'} ➔ ${ruteKodeBaru.trim()} | Urutan: ${noUrutRuteBaru ?? '-'} | SK/BA: ${noSuratMutasiWilayah ?? 'BA-MUTASI-WILAYAH'} | Alasan: ${alasanMutasiWilayah ?? 'Pemekaran / Penataan Wilayah'} | Admin: ${operatorNama}${catatan ? ` | Catatan: ${catatan.trim()}` : ''}`;
-    } else if (nama && nama.trim() && nama.trim() !== cust.nama) {
-      // Log Balik Nama dengan Bukti Dokumen Valid
-      logLine = `[BALIK NAMA ${nowIso}] Pemilik Lama: ${cust.nama} ➔ Pemilik Baru: ${nama.trim()} | NIK: ${nikKtp ?? '-'} | HP: ${noHp ?? '-'} | Dokumen Bukti: ${jenisDokumen ?? 'Bukti Kepemilikan'} No: ${noDokumen ?? '-'} | Berkas: ${lampiranUrl ?? 'Terverifikasi Fisik'} | Petugas: ${operatorNama}${catatan ? ` | Catatan: ${catatan.trim()}` : ''}`;
-    } else if (catatan && catatan.trim()) {
-      logLine = `[MUTASI DATA ${nowIso}] ${catatan.trim()} | Petugas: ${operatorNama}`;
-    }
+      const nowIso = new Date().toISOString().slice(0, 10);
+      const existing = cust.catatanVerifikasi ? `${cust.catatanVerifikasi}\n` : '';
+      let logLine = '';
 
-    if (logLine) {
-      updateFields.catatanVerifikasi = `${existing}${logLine}`;
-    }
+      if (tahapPemutusan === 'ORDER_LANGGANAN') {
+        logLine = `[ORDER PEMUTUSAN ${nowIso}] Tipe: ${tipePemutusan || 'Sementara'} | Alasan: ${alasanPemutusan || 'Permohonan Pelanggan'} | KTP: ${nikKtp ?? '-'} | Dokumen Permohonan: ${noDokumen ?? 'Bermaterai'} (${lampiranUrl ?? 'Terlampir'}) | Admin: ${operatorNama} | Status: Menunggu Eksekusi Fisik Zona Distribusi`;
+      } else if (tahapPemutusan === 'EKSEKUSI_ZONA') {
+        logLine = `[EKSEKUSI FISIK DISTRIBUSI ${nowIso}] Tgl Eksekusi: ${tglEksekusi || nowIso} | Stand Angkat Akhir: ${standAngkat ?? 0} m³ | No. Segel/Meter: ${noSegel ?? '-'} | Teknisi Lapangan: ${petugasEksekusi ?? 'Petugas Distribusi'} | Bukti Foto: ${fotoBuktiUrl ?? 'Terkonfirmasi'} | Status: Menunggu Verifikasi & Pengesahan Manager Langganan`;
+      } else if (tahapPemutusan === 'PENGESAHAN_MANAGER') {
+        logLine = `[PENGESAHAN PEMUTUSAN ${nowIso}] Status Resmi Master: ${status || 'CABUT METER'} | Disahkan Oleh: Manager Langganan (${operatorNama}) | Tindakan: Sambungan Resmi Dinonaktifkan`;
+      } else if (actualRuteBaru && actualRuteBaru !== cust.ruteKode) {
+        logLine = `[MUTASI WILAYAH ${nowIso}] Pindah Wilayah/Rute: ${cust.ruteKode ?? '-'} ➔ ${actualRuteBaru} | Urutan: ${updateFields.noUrutRute} | SK/BA: ${noSuratMutasiWilayah ?? 'BA-MUTASI-WILAYAH'} | Alasan: ${alasanMutasiWilayah ?? 'Pemekaran / Penataan Wilayah'} | Admin: ${operatorNama}${catatan ? ` | Catatan: ${catatan.trim()}` : ''}`;
+      } else if (nama && nama.trim() && nama.trim() !== cust.nama) {
+        logLine = `[BALIK NAMA ${nowIso}] Pemilik Lama: ${cust.nama} ➔ Pemilik Baru: ${nama.trim()} | NIK: ${nikKtp ?? '-'} | HP: ${noHp ?? '-'} | Dokumen Bukti: ${jenisDokumen ?? 'Bukti Kepemilikan'} No: ${noDokumen ?? '-'} | Berkas: ${lampiranUrl ?? 'Terverifikasi Fisik'} | Petugas: ${operatorNama}${catatan ? ` | Catatan: ${catatan.trim()}` : ''}`;
+      } else if (catatan && catatan.trim()) {
+        logLine = `[MUTASI DATA ${nowIso}] ${catatan.trim()} | Petugas: ${operatorNama}`;
+      }
 
-    await db
-      .update(pelanggan)
-      .set(updateFields)
-      .where(eq(pelanggan.nolg, nolg));
+      if (logLine) {
+        updateFields.catatanVerifikasi = `${existing}${logLine}`;
+      }
 
-    return {
-      nolg,
-      message: 'Data mutasi dan berkas administrasi pelanggan berhasil disimpan.',
-      statusSambungan: updateFields.status ?? cust.status,
-    };
+      await tx
+        .update(pelanggan)
+        .set(updateFields)
+        .where(eq(pelanggan.nolg, nolg));
+
+      if (actualRuteBaru) {
+        await sinkronkanRuteDpmSemuaPeriode(tx, nolg, actualRuteBaru, updateFields.noUrutRute);
+      }
+
+      return {
+        nolg,
+        message: 'Data mutasi dan berkas administrasi pelanggan berhasil disimpan.',
+        statusSambungan: updateFields.status ?? cust.status,
+      };
+    });
   }
 
   /**

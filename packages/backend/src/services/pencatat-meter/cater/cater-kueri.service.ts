@@ -44,7 +44,8 @@ export class CaterKueriService {
 
     const [ruteCount] = await db
       .select({ count: sql<number>`count(*)::int` })
-      .from(ruteCater);
+      .from(ruteCater)
+      .where(eq(ruteCater.aktif, true));
 
     const [petugasCount] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -112,6 +113,7 @@ export class CaterKueriService {
       })
       .from(ruteCater)
       .leftJoin(pelanggan, eq(ruteCater.kode, pelanggan.ruteKode))
+      .where(eq(ruteCater.aktif, true))
       .groupBy(ruteCater.kode, ruteCater.seksiKode, ruteCater.seksiNama, ruteCater.pencatatDefault)
       .limit(limit)
       .offset(offset);

@@ -170,7 +170,10 @@ export class CaterProgresService {
     const ruteSlMap = new Map(ruteStats.map((r) => [r.ruteKode ?? '', r.count]));
 
     // Ambil penugasan rute default dari master ruteCater (case-insensitive & trimmed)
-    const masterRutes = await db.select().from(ruteCater);
+    const masterRutes = await db
+      .select()
+      .from(ruteCater)
+      .where(eq(ruteCater.aktif, true));
     const petugasDefaultRuteMap = new Map<string, string[]>();
     for (const mr of masterRutes) {
       if (mr.pencatatDefault && mr.kode) {

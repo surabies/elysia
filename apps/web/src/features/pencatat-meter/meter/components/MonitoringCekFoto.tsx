@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Image from 'next/image';
 import {
   Camera,
   CheckCircle2,
@@ -86,16 +87,16 @@ export function MonitoringCekFoto() {
   }, [periode, kondisiFilter, search]);
 
   React.useEffect(() => {
-    fetchData();
+    React.startTransition(() => {
+      void fetchData();
+    });
   }, [fetchData]);
 
-  // Reset zoom on select
-  React.useEffect(() => {
-    if (selectedFoto) {
-      setZoomLevel(1);
-      setRotation(0);
-    }
-  }, [selectedFoto]);
+  const bukaFoto = (foto: CekFotoItem) => {
+    setZoomLevel(1);
+    setRotation(0);
+    setSelectedFoto(foto);
+  };
 
   return (
     <PageContainer className="space-y-6">
@@ -286,13 +287,16 @@ export function MonitoringCekFoto() {
               <Card
                 key={item.id}
                 className="group relative overflow-hidden rounded-lg border-border bg-card transition-colors hover:border-(--ds-gray-500) cursor-pointer flex flex-col justify-between"
-                onClick={() => setSelectedFoto(item)}
+                onClick={() => bukaFoto(item)}
               >
                 {/* Photo Container */}
                 <div className="relative aspect-4/3 w-full overflow-hidden bg-(--ds-gray-100)">
-                  <img
+                  <Image
                     src={photoSrc}
                     alt={`Meter ${item.nolg}`}
+                    fill
+                    sizes="(max-width: 768px) 100vw, 33vw"
+                    unoptimized
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 opacity-80" />
@@ -383,10 +387,10 @@ export function MonitoringCekFoto() {
                 <TableRow
                   key={row.id}
                   className="cursor-pointer"
-                  onClick={() => setSelectedFoto(row)}
+                  onClick={() => bukaFoto(row)}
                 >
                   <TableCell className="p-2">
-                    <img
+                    <Image
                       src={resolveFotoUrl({
                         realUrl: row.fotoMeterUrl,
                         nolg: row.nolg,
@@ -396,6 +400,9 @@ export function MonitoringCekFoto() {
                         nama: row.nama ?? undefined,
                       })}
                       alt=""
+                      width={40}
+                      height={40}
+                      unoptimized
                       className="size-10 rounded-md object-cover border border-border"
                     />
                   </TableCell>
@@ -436,7 +443,7 @@ export function MonitoringCekFoto() {
                       size="icon-xs"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedFoto(row);
+                        bukaFoto(row);
                       }}
                     >
                       <Eye className="size-3.5 text-muted-foreground" />
@@ -535,11 +542,14 @@ export function MonitoringCekFoto() {
                     </button>
                   </div>
 
-                  <div className="overflow-hidden flex items-center justify-center w-full h-full p-4 pt-14">
+                  <div className="relative overflow-hidden flex items-center justify-center w-full h-full p-4 pt-14">
                     {activePhotoUrl ? (
-                      <img
+                      <Image
                         src={activePhotoUrl}
                         alt={`Foto ${activeTabFoto}`}
+                        fill
+                        sizes="100vw"
+                        unoptimized
                         style={{
                           transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                           transition: 'transform 0.2s ease',

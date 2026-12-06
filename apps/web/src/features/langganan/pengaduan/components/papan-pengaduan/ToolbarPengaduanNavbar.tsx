@@ -84,18 +84,7 @@ export function ToolbarPengaduanNavbar({
 }: ToolbarPengaduanNavbarProps) {
   const filterSchema = React.useMemo(() => buatSkemaFilterPengaduan(), []);
 
-  const [filterQuery, setFilterQuery] = React.useState<FilterQuery>(() =>
-    filterPengaduanToQuery(filterState)
-  );
-
-  React.useEffect(() => {
-    setFilterQuery(filterPengaduanToQuery(filterState));
-  }, [
-    filterState.status,
-    filterState.prioritas,
-    filterState.jenis,
-    filterState.slaMelanggar,
-  ]);
+  const filterQuery: FilterQuery = filterPengaduanToQuery(filterState);
 
   return (
     <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
@@ -128,7 +117,6 @@ export function ToolbarPengaduanNavbar({
             fields={filterSchema}
             query={filterQuery}
             onQueryChange={(nextQuery) => {
-              setFilterQuery(nextQuery);
               const nextState = queryToFilterPengaduan(nextQuery);
               onFilterStateChange(nextState);
             }}

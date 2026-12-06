@@ -3,7 +3,7 @@
 import { LayoutDashboard, LogOut, Menu, X } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { PillButton } from "@/components/shared/PillButton"
 import { usePwa } from "@/components/pwa/PwaProvider"
@@ -58,7 +58,13 @@ export function MobileMenu({
     }
   }
 
-  const close = () => setOpen(false)
+  const close = useCallback(() => {
+    if (isControlled) {
+      onOpenChange?.(false)
+    } else {
+      setUncontrolledOpen(false)
+    }
+  }, [isControlled, onOpenChange])
 
   useEffect(() => {
     if (!open) return
@@ -67,7 +73,7 @@ export function MobileMenu({
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [open])
+  }, [close, open])
 
   return (
     <>

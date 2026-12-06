@@ -18,8 +18,8 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
 
   const isLengkap = nomorLangganan.length === 11
 
-  async function cari(targetNomor?: string) {
-    const nomor = (targetNomor ?? nomorLangganan).trim()
+  const cari = React.useCallback(async (targetNomor: string) => {
+    const nomor = targetNomor.trim()
     if (nomor.length !== 11) {
       setPesanError("Nomor langganan harus 11 digit.")
       return
@@ -37,14 +37,15 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
     } finally {
       setPending(false)
     }
-  }
+  }, [])
 
   React.useEffect(() => {
     if (nomorAwal && nomorAwal.trim().length === 11) {
-      void cari(nomorAwal.trim())
+      React.startTransition(() => {
+        void cari(nomorAwal.trim())
+      })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nomorAwal])
+  }, [nomorAwal, cari])
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -96,7 +97,7 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
                 onChange={(e) =>
                   setNomorLangganan(e.target.value.replace(/\D/g, "").slice(0, 11))
                 }
-                onKeyDown={(e) => e.key === "Enter" && cari()}
+                onKeyDown={(e) => e.key === "Enter" && cari(nomorLangganan)}
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="00401700010"
@@ -117,7 +118,7 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
               )}
             </div>
             <TombolUtama
-              onClick={() => void cari()}
+              onClick={() => void cari(nomorLangganan)}
               disabled={pending || !isLengkap}
               size="lg"
               className="android-pressable shrink-0 h-11 px-3.5 sm:px-6 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-all"

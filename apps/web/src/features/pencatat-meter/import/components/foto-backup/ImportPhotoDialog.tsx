@@ -1,5 +1,6 @@
 // features/dashboard/import/components/foto-backup/ImportPhotoDialog.tsx
 import * as React from "react";
+import Image from "next/image";
 import { Copy, ExternalLink } from "lucide-react";
 import {
   Badge,
@@ -80,11 +81,16 @@ export function ImportPhotoDialog({
 
         <div className="flex min-h-75 flex-col items-center justify-center bg-muted p-4">
           {currentPhoto ? (
-            <img
-              src={currentPhoto.url}
-              alt={currentPhoto.fileName}
-              className="max-h-85 w-auto rounded-lg border border-border object-contain"
-            />
+            <div className="relative h-85 w-full max-w-full">
+              <Image
+                src={currentPhoto.url}
+                alt={currentPhoto.fileName}
+                fill
+                sizes="(max-width: 768px) 100vw, 85vw"
+                unoptimized
+                className="rounded-lg border border-border object-contain"
+              />
+            </div>
           ) : (
             <p className="text-copy-14 text-muted-foreground">
               Berkas foto untuk jenis ini belum diunggah.

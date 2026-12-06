@@ -184,30 +184,25 @@ export function SelStandAkhirEditable({
   const [meterBaruMB, setMeterBaruMB] = React.useState("");
   const inputMeterBaruRef = React.useRef<HTMLInputElement>(null);
 
-  // Jika sel Ket Catat baru saja memilih "MB", langsung buka Popover MB di sel ini.
-  React.useEffect(() => {
-    if (dipaksaMB && bisa) {
-      setTanpaAngkatMB(Boolean(row.mbTanpaStandAngkat));
-      setAngkatMB(
-        row.standAngkatLama != null ? String(row.standAngkatLama) : "",
-      );
-      setMeterBaruMB(
-        row.standMeterBaru != null
-          ? String(row.standMeterBaru)
-          : row.standAkhir != null
-            ? String(row.standAkhir)
-            : "",
-      );
-      setBukaPopoverMB(true);
-    }
-  }, [
-    dipaksaMB,
-    bisa,
-    row.standAngkatLama,
-    row.mbTanpaStandAngkat,
-    row.standAkhir,
-    row.standMeterBaru,
-  ]);
+  const autoMBKey = dipaksaMB && bisa
+    ? `${row.standAngkatLama}:${row.mbTanpaStandAngkat}:${row.standAkhir}:${row.standMeterBaru}`
+    : null;
+  const [autoMBKeyTerakhir, setAutoMBKeyTerakhir] = React.useState<string | null>(null);
+  if (autoMBKey && autoMBKey !== autoMBKeyTerakhir) {
+    setAutoMBKeyTerakhir(autoMBKey);
+    setTanpaAngkatMB(Boolean(row.mbTanpaStandAngkat));
+    setAngkatMB(row.standAngkatLama != null ? String(row.standAngkatLama) : "");
+    setMeterBaruMB(
+      row.standMeterBaru != null
+        ? String(row.standMeterBaru)
+        : row.standAkhir != null
+          ? String(row.standAkhir)
+          : "",
+    );
+    setBukaPopoverMB(true);
+  } else if (!autoMBKey && autoMBKeyTerakhir !== null) {
+    setAutoMBKeyTerakhir(null);
+  }
 
   function bukaEditor(nilaiAwalOverride?: string) {
     if (!bisa) return;
@@ -672,14 +667,24 @@ export function SelStandRevisiEditable({
         ? String(row.standAwal)
         : "";
 
+  const [autoFokusKey, setAutoFokusKey] = React.useState<string | null>(null);
+  const nextAutoFokusKey =
+    dimintaFokus && bisa ? `${baris.id}:${nilaiDefault}` : null;
+  if (nextAutoFokusKey && nextAutoFokusKey !== autoFokusKey) {
+    setAutoFokusKey(nextAutoFokusKey);
+    setNilai(nilaiDefault);
+    setSedangEdit(true);
+  } else if (!nextAutoFokusKey && autoFokusKey !== null) {
+    setAutoFokusKey(null);
+  }
+
+  const setBarisFokusRevisi = edit?.onSetBarisFokusRevisi;
   React.useEffect(() => {
     if (dimintaFokus && bisa) {
       batalRef.current = false;
-      setNilai(nilaiDefault);
-      setSedangEdit(true);
-      edit?.onSetBarisFokusRevisi?.(null);
+      setBarisFokusRevisi?.(null);
     }
-  }, [dimintaFokus, bisa, nilaiDefault, edit]);
+  }, [dimintaFokus, bisa, nilaiDefault, setBarisFokusRevisi]);
 
   function bukaEditor(nilaiAwalOverride?: string) {
     if (!bisa) return;

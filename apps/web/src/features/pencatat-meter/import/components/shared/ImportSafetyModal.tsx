@@ -56,14 +56,14 @@ export function ImportSafetyModal({
 }: ImportSafetyModalProps) {
   const [selectedMode, setSelectedMode] = React.useState<ImportMode>("SKIP_EXISTING");
   const [confirmKeyword, setConfirmKeyword] = React.useState("");
-
-  // Reset state tiap kali modal dibuka
-  React.useEffect(() => {
-    if (isOpen) {
-      setSelectedMode("SKIP_EXISTING");
-      setConfirmKeyword("");
-    }
-  }, [isOpen]);
+  const [isOpenTerakhir, setIsOpenTerakhir] = React.useState(isOpen);
+  if (isOpen && !isOpenTerakhir) {
+    setIsOpenTerakhir(isOpen);
+    setSelectedMode("SKIP_EXISTING");
+    setConfirmKeyword("");
+  } else if (isOpenTerakhir !== isOpen) {
+    setIsOpenTerakhir(isOpen);
+  }
 
   if (!preflightInfo) return null;
 
