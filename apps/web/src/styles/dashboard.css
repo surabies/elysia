@@ -3,6 +3,55 @@
    Khusus untuk halaman operasional / internal (Dashboard, Verifikasi, AG Grid, dsb)
    ========================================================================== */
 
+.dashboard-route-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dashboard-route-progress__bar {
+  display: block;
+  width: 32%;
+  height: 100%;
+  background-color: var(--highlight);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--highlight) 35%, transparent);
+  animation: dashboard-route-progress 1.1s ease-in-out 120ms infinite;
+}
+
+@keyframes dashboard-route-progress {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+
+  12%,
+  82% {
+    opacity: 0.85;
+  }
+
+  100% {
+    transform: translateX(360%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-route-progress__bar {
+    width: 100%;
+    transform: none;
+    animation: dashboard-route-progress-reduced 120ms ease 120ms both;
+  }
+
+  @keyframes dashboard-route-progress-reduced {
+    to {
+      opacity: 0.65;
+    }
+  }
+}
+
 /* Glide Data Grid Overlay Editor: Ukuran persis seperti lebar sel & rata kanan */
 #portal .gdg-style {
   box-sizing: border-box !important;
