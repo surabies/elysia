@@ -1,1 +1,1 @@
-ALTER TABLE "rute_cater" ADD COLUMN "aktif" boolean DEFAULT true NOT NULL;
+ALTER TABLE "rute_cater" ADD COLUMN IF NOT EXISTS "aktif" boolean DEFAULT true NOT NULL;
