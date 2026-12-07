@@ -124,8 +124,7 @@ export function VerifikasiMandiri({
     }
   }, [headerTerbuka])
   const [panelTerbuka, setPanelTerbuka] = React.useState(defaultPanelOpen)
-  const togglePanel = React.useCallback(() => {
-    const next = !panelTerbuka
+  const setPanelTerbukaPersist = React.useCallback((next: boolean) => {
     setPanelTerbuka(next)
     try {
       localStorage.setItem(PANEL_OPEN_STORAGE_KEY, String(next))
@@ -133,7 +132,28 @@ export function VerifikasiMandiri({
     } catch (error) {
       console.warn("Gagal menyimpan preferensi panel verifikasi", error)
     }
-  }, [panelTerbuka])
+  }, [])
+  const togglePanel = React.useCallback(() => {
+    setPanelTerbukaPersist(!panelTerbuka)
+  }, [panelTerbuka, setPanelTerbukaPersist])
+  const sinkronUrlPelanggan = React.useCallback((nolg: string | null | undefined) => {
+    try {
+      const url = new URL(window.location.href)
+      if (nolg && nolg.trim().length > 0) {
+        url.searchParams.set("pelanggan", nolg.trim())
+      } else {
+        url.searchParams.delete("pelanggan")
+      }
+      window.history.replaceState(null, "", url.toString())
+    } catch {
+      // Abaikan jika history API tidak tersedia
+    }
+  }, [])
+  const tutupPanelDetail = React.useCallback(() => {
+    setIdTerpilih(null)
+    setPanelTerbukaPersist(false)
+    sinkronUrlPelanggan(null)
+  }, [setPanelTerbukaPersist, sinkronUrlPelanggan])
   const onBarisDimuat = React.useCallback((ada: boolean) => {
     setBarisDimuat(true)
     setAdaBaris(ada)
@@ -421,6 +441,7 @@ export function VerifikasiMandiri({
                 aksi={aksi}
                 onTutupAksi={() => setAksi(null)}
                 onSelesai={() => setRefreshKey((k) => k + 1)}
+                onTutup={tutupPanelDetail}
               />
             ) : (
               <PanelMemuat />
@@ -545,7 +566,13 @@ export function VerifikasiMandiri({
               refreshKey={refreshKey}
               idTerpilih={idTerpilih}
               onRowsLoaded={onBarisDimuat}
-              onKlikBaris={(row) => setIdTerpilih(row.id)}
+              onKlikBaris={(row) => {
+                setIdTerpilih(row.id)
+                if (!panelTerbuka) setPanelTerbukaPersist(true)
+                sinkronUrlPelanggan(
+                  row.nomorLangganan ?? row.pelanggan?.nomorLangganan ?? null
+                )
+              }}
               onKlikKanan={(row, posisi) => {
                 setIdTerpilih(row.id)
                 setAksi(null)

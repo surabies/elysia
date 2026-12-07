@@ -109,6 +109,12 @@ const pengaduanRoutes = new Elysia()
     return { success: true, data };
   })
 
+  // 2b. Peta Spasial Pengaduan Operator (sinkron penuh dengan daftar /pengaduan)
+  .get('/peta', async () => {
+    const data = await pengaduanService.getPengaduanPetaOperator();
+    return { success: true, data };
+  })
+
   // 3. Penugasan Petugas Lapangan (Legacy endpoint)
   .post(
     '/tugaskan',

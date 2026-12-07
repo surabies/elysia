@@ -289,18 +289,24 @@ const FALLBACK_PENGADUAN: Pengaduan[] = [
 ]
 
 /** Mengambil daftar pengaduan aktif dari server dan database PostgreSQL */
-export async function ambilDaftarPengaduan(): Promise<Pengaduan[]> {
+export async function ambilDaftarPengaduan(
+  isOperator = false
+): Promise<Pengaduan[]> {
   const diikutiSet = getDaftarDiikuti()
+  const endpoint = isOperator
+    ? "/api/v1/pengaduan/peta"
+    : "/api/public/pengaduan/peta"
   try {
-    const res = await fetch("/api/public/pengaduan/peta", {
+    const res = await fetch(endpoint, {
       headers: { Accept: "application/json" },
+      credentials: isOperator ? "include" : "same-origin",
       cache: "no-store",
     })
 
     if (res.ok) {
       const json = await res.json()
       const data = json.data
-      if (Array.isArray(data) && data.length > 0) {
+      if (Array.isArray(data) && (data.length > 0 || isOperator)) {
         return data.map((item: RawPengaduanDb) => ({
           id: item.id,
           nomor: item.nomorTiket || item.id,
@@ -341,7 +347,11 @@ export async function ambilDaftarPengaduan(): Promise<Pengaduan[]> {
     console.warn("Gagal memuat pengaduan dari server, menggunakan data cadangan:", err)
   }
 
-  // Fallback jika database belum ada aduan berkoordinat
+  if (isOperator) {
+    return []
+  }
+
+  // Fallback jika database belum ada aduan berkoordinat (mode publik)
   return FALLBACK_PENGADUAN.map((p) => ({
     ...p,
     diikuti: diikutiSet.has(p.id),

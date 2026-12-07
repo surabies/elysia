@@ -34,6 +34,7 @@ import { FotoSebelumnya } from "../foto/FotoSebelumnya";
 import { PetaLokasi } from "../PetaLokasi";
 import { ModalMandiri } from "../modal/ModalMandiri";
 import { resolveFotoUrl } from "@/lib/foto-resolver";
+import { DetailDenganRiwayat } from "../riwayat-pelanggan/detail-dengan-riwayat";
 
 export type AksiMandiri = "verify" | "tolak";
 
@@ -44,6 +45,7 @@ export function PanelMandiri({
   aksi,
   onTutupAksi,
   onSelesai,
+  onTutup,
 }: {
   id: string | null;
   refreshKey: number;
@@ -52,6 +54,7 @@ export function PanelMandiri({
   aksi: AksiMandiri | null;
   onTutupAksi: () => void;
   onSelesai: () => void;
+  onTutup?: () => void;
 }) {
   const [detail, setDetail] = React.useState<LaporanMandiriDetail | null>(null);
   const [detailId, setDetailId] = React.useState<string | null>(null);
@@ -208,7 +211,8 @@ export function PanelMandiri({
   const pakai = pemakaianCatat ?? detail.pemakaian ?? detail.pembacaan?.pemakaianRiil ?? null;
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2.5 p-3 overflow-x-hidden" aria-busy={memuatDetail}>
+    <DetailDenganRiwayat nolg={detail.nomorLangganan} onTutup={onTutup}>
+      <div className="flex w-full min-w-0 flex-col gap-2.5 p-3 overflow-x-hidden" aria-busy={memuatDetail}>
       {galat && (
         <p role="alert" className="text-label-12 text-destructive break-words">
           {galat}
@@ -306,6 +310,7 @@ export function PanelMandiri({
           }}
         />
       )}
-    </div>
+      </div>
+    </DetailDenganRiwayat>
   );
 }

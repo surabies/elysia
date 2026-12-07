@@ -79,7 +79,7 @@ export function PetaPengaduanView({
   useEffect(() => {
     // Hanya ambil data antrean tiket jika berstatus internal operator
     if (isOperator && (!dataAwal || dataAwal.length === 0)) {
-      ambilDaftarPengaduan().then(setData)
+      ambilDaftarPengaduan(true).then(setData)
     }
   }, [dataAwal, isOperator])
 

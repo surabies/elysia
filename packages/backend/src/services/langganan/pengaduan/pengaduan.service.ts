@@ -886,6 +886,115 @@ export class PengaduanService {
   }
 
   /**
+   * 6b. Peta Spasial Pengaduan Operator Internal (Sinkron penuh dengan /pengaduan)
+   * Mengembalikan data lengkap (judul, deskripsi, alamat, pelapor, petugas, dan riwayat penuh)
+   * tanpa pembulatan koordinat maupun filter jenis publik.
+   */
+  async getPengaduanPetaOperator() {
+    try {
+      const rows = await db
+        .select({
+          id: pengaduan.id,
+          nomorTiket: pengaduan.nomorTiket,
+          jenis: pengaduan.jenis,
+          judul: pengaduan.judul,
+          deskripsi: pengaduan.deskripsi,
+          alamatKejadian: pengaduan.alamatKejadian,
+          status: pengaduan.status,
+          prioritas: pengaduan.prioritas,
+          pelapor: pengaduan.pelapor,
+          kontakPelapor: pengaduan.kontakPelapor,
+          fotoUrl: pengaduan.fotoUrl,
+          targetSelesaiAt: pengaduan.targetSelesaiAt,
+          koordinat: pengaduan.koordinat,
+          pelangganLokasi: pelanggan.titikLokasi,
+          petugasNama: user.name,
+          createdAt: pengaduan.createdAt,
+        })
+        .from(pengaduan)
+        .leftJoin(user, eq(pengaduan.ditugaskanKeId, user.id))
+        .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+        .orderBy(desc(pengaduan.createdAt))
+        .limit(300);
+
+      const pengaduanIds = rows.map((r) => r.id);
+      const riwayatMap = new Map<
+        string,
+        Array<{
+          id: string;
+          aksi: string;
+          statusKe: string | null;
+          statusDari: string | null;
+          catatan: string | null;
+          olehNama: string | null;
+          createdAt: Date;
+        }>
+      >();
+
+      if (pengaduanIds.length > 0) {
+        const rwList = await db
+          .select({
+            id: riwayatPengaduan.id,
+            pengaduanId: riwayatPengaduan.pengaduanId,
+            aksi: riwayatPengaduan.aksi,
+            statusKe: riwayatPengaduan.statusKe,
+            statusDari: riwayatPengaduan.statusDari,
+            catatan: riwayatPengaduan.catatan,
+            olehNama: user.name,
+            createdAt: riwayatPengaduan.createdAt,
+          })
+          .from(riwayatPengaduan)
+          .leftJoin(user, eq(riwayatPengaduan.petugasId, user.id))
+          .where(inArray(riwayatPengaduan.pengaduanId, pengaduanIds))
+          .orderBy(desc(riwayatPengaduan.createdAt));
+
+        for (const rw of rwList) {
+          const arr = riwayatMap.get(rw.pengaduanId) ?? [];
+          arr.push(rw);
+          riwayatMap.set(rw.pengaduanId, arr);
+        }
+      }
+
+      return rows.map((r) => {
+        const geo =
+          (r.koordinat as { x: number; y: number } | null) ??
+          (r.pelangganLokasi as { x: number; y: number } | null);
+        const lng =
+          geo && typeof geo.x === 'number' && Number.isFinite(geo.x)
+            ? geo.x
+            : 107.6191;
+        const lat =
+          geo && typeof geo.y === 'number' && Number.isFinite(geo.y)
+            ? geo.y
+            : -6.9175;
+
+        return {
+          id: r.id,
+          nomorTiket: r.nomorTiket,
+          jenis: r.jenis,
+          judul: r.judul || LABEL_JENIS_PENGADUAN[r.jenis] || r.jenis,
+          deskripsi: r.deskripsi || r.judul || '',
+          alamatKejadian: r.alamatKejadian || 'Lokasi kejadian, Kota Bandung',
+          status: r.status,
+          prioritas: r.prioritas,
+          pelapor: r.pelapor || 'Warga',
+          kontakPelapor: r.kontakPelapor,
+          fotoUrl: r.fotoUrl,
+          targetSelesaiAt: r.targetSelesaiAt,
+          petugasNama: r.petugasNama,
+          lng,
+          lat,
+          createdAt: r.createdAt,
+          riwayat: riwayatMap.get(r.id) ?? [],
+        };
+      });
+    } catch (err) {
+      console.warn('[GET_PENGADUAN_PETA_OPERATOR_ERR]', err);
+      return [];
+    }
+  }
+
+  /**
    * 7. Statistik Ringkasan Antrean Pengaduan (Dashboard Desk) (B11)
    * Agregasi SQL murni di database (GROUP BY / COUNT FILTER) tanpa memuat baris ke memori
    */

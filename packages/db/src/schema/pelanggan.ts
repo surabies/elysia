@@ -1,6 +1,6 @@
 import { pgTable, varchar, text, boolean, integer, timestamp, index, geometry } from 'drizzle-orm/pg-core';
 import { golonganTarif } from './tarif';
-import { kelurahan, ruteCater } from './wilayah';
+import { kelurahan, ruteCater, zonaDistribusi } from './wilayah';
 import { waterMeter } from './meter';
 
 // Master Data Pelanggan PDAM
@@ -20,6 +20,14 @@ export const pelanggan = pgTable(
     tarifKode: varchar('tarif_kode', { length: 10 }).references(() => golonganTarif.kode),
     kelurahanKode: varchar('kelurahan_kode', { length: 10 }).references(() => kelurahan.kode),
     ruteKode: varchar('rute_kode', { length: 20 }).references(() => ruteCater.kode),
+    zonaKode: varchar('zona_kode', { length: 20 }).references(() => zonaDistribusi.kode),
+    dmaKode: varchar('dma_kode', { length: 20 }),
+    wilseksiKode: varchar('wilseksi_kode', { length: 20 }),
+    wilseksiNama: varchar('wilseksi_nama', { length: 100 }),
+    durasiGilir: integer('durasi_gilir'),
+    jamGilirStart: varchar('jam_gilir_start', { length: 10 }),
+    jamGilirEnd: varchar('jam_gilir_end', { length: 10 }),
+    waktuGilir: varchar('waktu_gilir', { length: 50 }),
     noUrutRute: integer('no_urut_rute').default(0),
     noMeter: varchar('no_meter', { length: 50 }).references(() => waterMeter.noMeter),
     noMeterAsli: varchar('no_meter_asli', { length: 50 }),

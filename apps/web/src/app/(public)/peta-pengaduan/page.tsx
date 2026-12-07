@@ -56,7 +56,7 @@ export default async function PetaPengaduanPage({ searchParams }: PageProps) {
     titikPelangganFC(10000).catch(() => null),
     // Ambil data antrean tiket aduan dan riwayat tindakan HANYA jika viewer adalah operator internal
     isOperator
-      ? pengaduanService.getPengaduanPetaPublik().catch(() => [])
+      ? pengaduanService.getPengaduanPetaOperator().catch(() => [])
       : Promise.resolve([]),
   ])
 

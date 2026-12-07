@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { auth as betterAuthInstance } from '../auth';
@@ -8,8 +9,10 @@ import { eq } from 'drizzle-orm';
  * Server-side Auth Session Resolver
  * Kompatibel dengan Next.js App Router (Server Components & Server Actions)
  * Menjembatani Better Auth & Drizzle userRoles ke UI/UX Layout & Navigation.
+ * Dibungkus React.cache() agar pemanggilan berulang di Layout + Page dalam satu
+ * request hanya mengeksekusi getSession & query userRoles satu kali.
  */
-export async function auth() {
+export const auth = cache(async function auth() {
   try {
     const headerList = await headers();
     const sessionData = await betterAuthInstance.api.getSession({
@@ -55,7 +58,7 @@ export async function auth() {
     console.error('[AUTH_RESOLVER_ERROR]', err);
     return null;
   }
-}
+});
 
 /**
  * Server-side SignOut Action

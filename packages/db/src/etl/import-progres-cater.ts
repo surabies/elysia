@@ -61,9 +61,15 @@ interface ParsedCsvRow {
   pencatat: string | null;
   wildistkode: string | null;
   wildistnama: string | null;
+  wilseksikode: string | null;
+  wilseksinama: string | null;
   zonakode: string | null;
   zonanama: string | null;
   dmakode: string | null;
+  durasiGilir: number | null;
+  jamGilirStart: string | null;
+  jamGilirEnd: string | null;
+  waktuGilir: string | null;
   ismbr: boolean;
   kdMerkMeter: string | null;
   ukMeter: string;
@@ -250,10 +256,20 @@ export async function importProgresCater(
     const wildistkode =
       wildistkodeRaw && wildistkodeRaw !== "-" ? wildistkodeRaw : null;
     const wildistnama = cols[35]?.trim() || null;
+    const wilseksikodeRaw = cols[36]?.trim() || "";
+    const wilseksikode =
+      wilseksikodeRaw && wilseksikodeRaw !== "-" ? wilseksikodeRaw : null;
+    const wilseksinama = cols[37]?.trim() || null;
     const zonakode = cols[38]?.trim() || null;
     const zonanama = cols[39]?.trim() || null;
     const dmakodeRaw = cols[79]?.trim() || "";
     const dmakode = dmakodeRaw && dmakodeRaw !== "-" ? dmakodeRaw : null;
+    const durasiRaw = cols[61]?.trim() || "";
+    const durasiParsed = durasiRaw ? parseInt(durasiRaw, 10) : NaN;
+    const durasiGilir = Number.isFinite(durasiParsed) ? durasiParsed : null;
+    const jamGilirStart = cols[62]?.trim() || null;
+    const jamGilirEnd = cols[63]?.trim() || null;
+    const waktuGilir = cols[64]?.trim() || null;
 
     const ismbr = cols[47]?.trim()?.toLowerCase() === "t";
     const kdMerkMeter = cols[48]?.trim() ? cols[48].trim().toUpperCase() : null;
@@ -320,9 +336,15 @@ export async function importProgresCater(
       pencatat,
       wildistkode,
       wildistnama,
+      wilseksikode,
+      wilseksinama,
       zonakode,
       zonanama,
       dmakode,
+      durasiGilir,
+      jamGilirStart,
+      jamGilirEnd,
+      waktuGilir,
       ismbr,
       kdMerkMeter,
       ukMeter,
@@ -630,6 +652,14 @@ export async function importProgresCater(
       tarifKode: r.trp,
       kelurahanKode: r.kdkel?.trim() ? r.kdkel.trim().toUpperCase() : (r.ruteKode && r.ruteKode.length >= 3 ? r.ruteKode.slice(0, 3).toUpperCase() : null),
       ruteKode: r.ruteKode || null,
+      zonaKode: r.zonakode || null,
+      dmaKode: r.dmakode || null,
+      wilseksiKode: r.wilseksikode || null,
+      wilseksiNama: r.wilseksinama || null,
+      durasiGilir: r.durasiGilir,
+      jamGilirStart: r.jamGilirStart,
+      jamGilirEnd: r.jamGilirEnd,
+      waktuGilir: r.waktuGilir,
       noUrutRute: noUrut,
       noMeter: validNoMeter,
       noMeterAsli: r.noMeterRaw || null,
@@ -899,6 +929,14 @@ export async function importProgresCater(
           tarifKode: sql`EXCLUDED.tarif_kode`,
           kelurahanKode: sql`EXCLUDED.kelurahan_kode`,
           ruteKode: sql`EXCLUDED.rute_kode`,
+          zonaKode: sql`EXCLUDED.zona_kode`,
+          dmaKode: sql`EXCLUDED.dma_kode`,
+          wilseksiKode: sql`EXCLUDED.wilseksi_kode`,
+          wilseksiNama: sql`EXCLUDED.wilseksi_nama`,
+          durasiGilir: sql`EXCLUDED.durasi_gilir`,
+          jamGilirStart: sql`EXCLUDED.jam_gilir_start`,
+          jamGilirEnd: sql`EXCLUDED.jam_gilir_end`,
+          waktuGilir: sql`EXCLUDED.waktu_gilir`,
           // Jangan menimpa no_urut_rute jika sudah > 0 di database (hasil ubahan aplikasi)
           noUrutRute: sql`CASE WHEN ${pelanggan.noUrutRute} > 0 THEN ${pelanggan.noUrutRute} ELSE EXCLUDED.no_urut_rute END`,
           noMeter: sql`EXCLUDED.no_meter`,

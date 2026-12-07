@@ -26,7 +26,6 @@ import {
   KELAS_TEKS_BANTUAN,
   KELAS_TEKS_META,
 } from "../../lib/tema-verifikasi";
-import { HistoriPemakaian } from "../HistoriPemakaian";
 import type { PembacaanPanelRingkas } from "../../types";
 
 /// Judul bagian untuk modal (bukan seksi lipat).
@@ -153,8 +152,6 @@ export function RingkasanPelanggan({
   nomor,
   kondisi,
   alamat,
-  pembacaan,
-  pelangganId,
   peringatan,
   catatanPembacaan,
 }: {
@@ -177,14 +174,10 @@ export function RingkasanPelanggan({
           alamat={alamat}
         />
         {peringatan}
-        {pembacaan && (
-          <div className="flex flex-col rounded-md bg-muted/40 p-2">
-            <HistoriPemakaian
-              pelangganId={pelangganId}
-              terkini={pembacaan}
-              catatan={catatanPembacaan}
-            />
-          </div>
+        {catatanPembacaan && (
+          <p className="text-label-12 text-muted-foreground">
+            {catatanPembacaan}
+          </p>
         )}
       </div>
     </Seksi>

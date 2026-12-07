@@ -31,6 +31,7 @@ import { PetaLokasi } from "../PetaLokasi";
 import { TEKS_RING } from "../../lib/warna-tahap";
 import { tentukanHasilPembacaan } from "../../lib/hasil-pembacaan";
 import { resolveFotoUrl } from "@/lib/foto-resolver";
+import { DetailDenganRiwayat } from "../riwayat-pelanggan/detail-dengan-riwayat";
 
 /// Baris progres ring V1/V2/V3 — penampil murni. Warna per ring SAMA dengan
 /// kolom Ring di tabel, dan ketiganya diperlakukan setara.
@@ -99,10 +100,12 @@ export function PanelLapangan({
   id,
   refreshKey,
   onLoadingChange,
+  onTutup,
 }: {
   id: string | null;
   refreshKey: number;
   onLoadingChange: (loading: boolean) => void;
+  onTutup?: () => void;
 }) {
   const [detail, setDetail] = React.useState<LaporanHarianDetail | null>(null);
   const [galat, setGalat] = React.useState<string | null>(null);
@@ -179,7 +182,8 @@ export function PanelLapangan({
   const pembacaan = tentukanHasilPembacaan(detail);
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-2.5 p-3 overflow-x-hidden" aria-busy={memuat}>
+    <DetailDenganRiwayat nolg={detail.nomorLangganan} onTutup={onTutup}>
+      <div className="flex w-full min-w-0 flex-col gap-2.5 p-3 overflow-x-hidden" aria-busy={memuat}>
       {galat && (
         <p role="alert" className="text-label-12 text-destructive break-words">
           {galat}
@@ -306,6 +310,7 @@ export function PanelLapangan({
           Catatan verifikasi: “{detail.catatanVerif}”
         </p>
       )}
-    </div>
+      </div>
+    </DetailDenganRiwayat>
   );
 }

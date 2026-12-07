@@ -3,6 +3,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@keyframes skeleton-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 /* ==========================================================================
    Vercel Geist Design System (Tailwind v4 Theme Tokens)
    Colors, Typography, Fonts, Materials, and Radii

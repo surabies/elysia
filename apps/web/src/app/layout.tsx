@@ -6,6 +6,7 @@ import { fontBody, fontDisplay } from '@/lib/fonts';
 import { ThemeProvider } from '@/components/PenyediaTema';
 import { Toaster } from '@/components/ui/sonner';
 import { LandingShell } from '@/components/layout/LandingShell';
+import { NavigationProgress } from '@/components/layout/NavigationProgress';
 import { PwaProvider } from '@/components/pwa/PwaProvider';
 import '@glideapps/glide-data-grid/dist/index.css';
 import './globals.css';
@@ -72,6 +73,7 @@ try{if(location.hostname==="localhost"||location.hostname==="127.0.0.1"){if("ser
           enableSystem
           disableTransitionOnChange
         >
+          <NavigationProgress />
           <PwaProvider>
             <LandingShell>{children}</LandingShell>
           </PwaProvider>

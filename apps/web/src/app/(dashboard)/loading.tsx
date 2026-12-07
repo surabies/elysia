@@ -8,7 +8,7 @@ export default function DashboardLoading() {
   return (
     <div
       aria-busy="true"
-      className="mx-auto w-full max-w-[1600px] space-y-6 p-4 md:p-6"
+      className="dashboard-loading-delay mx-auto w-full max-w-[1600px] space-y-6 p-4 md:p-6"
     >
       <span role="status" className="sr-only">
         Memuat halaman

@@ -6,12 +6,19 @@ import {
   caterVerifikasiLog,
   daftarCatat,
   db,
+  golonganTarif,
+  kecamatan,
+  kelurahan,
   masterKondisiCatat,
   pelanggan,
   periodePenagihan,
   rekeningDrd,
+  riwayatPemakaianHistoris,
+  ruteCater,
   waterMeter,
   waterMeterMutasi,
+  wilayahAdministrasi,
+  zonaDistribusi,
   type AppRole,
 } from "@cater/db";
 import { authPlugin } from "@cater/backend/plugins/auth";
@@ -1882,6 +1889,289 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         kondisiCatat: t.Optional(t.String()),
         alasanManual: t.String({ minLength: 1 }),
       }),
+    },
+  )
+  .get(
+    "/pelanggan/:nolg/riwayat",
+    async ({ params, set }) => {
+      try {
+        const nolg = params.nolg.trim();
+        const [cust] = await db
+          .select({
+            nolg: pelanggan.nolg,
+            nprs: pelanggan.nprs,
+            nama: pelanggan.nama,
+            status: pelanggan.status,
+            isMbr: pelanggan.isMbr,
+            noTelp: pelanggan.noTelp,
+            tarifKode: pelanggan.tarifKode,
+            tarifNama: golonganTarif.nama,
+            alamat: pelanggan.alamat,
+            rt: pelanggan.rt,
+            rw: pelanggan.rw,
+            kelurahanNama: kelurahan.nama,
+            kecamatanNama: kecamatan.nama,
+            wilayahKode: wilayahAdministrasi.kode,
+            wilayahNama: wilayahAdministrasi.nama,
+            wilseksiKode: pelanggan.wilseksiKode,
+            wilseksiNama: pelanggan.wilseksiNama,
+            zonaKode: pelanggan.zonaKode,
+            zonaNama: zonaDistribusi.nama,
+            wildistNama: zonaDistribusi.wildistNama,
+            pelangganDmaKode: pelanggan.dmaKode,
+            zonaDmaKode: zonaDistribusi.dmaKode,
+            ruteKode: pelanggan.ruteKode,
+            seksiKode: ruteCater.seksiKode,
+            seksiNama: ruteCater.seksiNama,
+            durasiGilir: pelanggan.durasiGilir,
+            jamGilirStart: pelanggan.jamGilirStart,
+            jamGilirEnd: pelanggan.jamGilirEnd,
+            waktuGilir: pelanggan.waktuGilir,
+            noMeter: pelanggan.noMeter,
+            merkMeter: pelanggan.merkMeter,
+            ukuranMeter: pelanggan.ukuranMeter,
+            tglPasangMeter: pelanggan.tglPasangMeter,
+            meterMerk: waterMeter.merk,
+            meterNoSegel: waterMeter.noSegel,
+            meterTglPasang: waterMeter.tglPasang,
+            meterUmurTahun: waterMeter.umurTahun,
+            meterUmurBulan: waterMeter.umurBulan,
+          })
+          .from(pelanggan)
+          .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
+          .leftJoin(kelurahan, eq(pelanggan.kelurahanKode, kelurahan.kode))
+          .leftJoin(kecamatan, eq(kelurahan.kecamatanKode, kecamatan.kode))
+          .leftJoin(
+            wilayahAdministrasi,
+            eq(kecamatan.wiladmKode, wilayahAdministrasi.kode),
+          )
+          .leftJoin(zonaDistribusi, eq(pelanggan.zonaKode, zonaDistribusi.kode))
+          .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
+          .leftJoin(waterMeter, eq(pelanggan.noMeter, waterMeter.noMeter))
+          .where(eq(pelanggan.nolg, nolg))
+          .limit(1);
+
+        if (!cust) {
+          set.status = 404;
+          return {
+            success: false,
+            error: {
+              code: "NOT_FOUND",
+              message: `Pelanggan ${nolg} tidak ditemukan.`,
+            },
+          };
+        }
+
+        const [latestMutasi] = await db
+          .select({
+            tglGanti: waterMeterMutasi.tglGanti,
+            standAngkat: waterMeterMutasi.standAngkat,
+          })
+          .from(waterMeterMutasi)
+          .where(eq(waterMeterMutasi.nolg, nolg))
+          .orderBy(desc(waterMeterMutasi.tglGanti))
+          .limit(1);
+
+        const [bacaRows, historisRows, drdRows] = await Promise.all([
+          db
+            .select({
+              thbl: caterBacaMeter.thbl,
+              stml: caterBacaMeter.stml,
+              stma: caterBacaMeter.stma,
+              stmlRevisi: caterBacaMeter.stmlRevisi,
+              stmaRevisi: caterBacaMeter.stmaRevisi,
+              pakaiM3: caterBacaMeter.pakaiM3,
+              pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
+              ketCatat: caterBacaMeter.ketCatat,
+              ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
+              tmss: caterBacaMeter.tmss,
+              sumberCatat: caterBacaMeter.sumberCatat,
+            })
+            .from(caterBacaMeter)
+            .where(eq(caterBacaMeter.nolg, nolg))
+            .orderBy(desc(caterBacaMeter.thbl))
+            .limit(24),
+          db
+            .select({
+              periode: riwayatPemakaianHistoris.periode,
+              standAwal: riwayatPemakaianHistoris.standAwal,
+              standAkhir: riwayatPemakaianHistoris.standAkhir,
+              pakaiM3: riwayatPemakaianHistoris.pakaiM3,
+              kodeKondisi: riwayatPemakaianHistoris.kodeKondisi,
+              namaKondisi: riwayatPemakaianHistoris.namaKondisi,
+              sumber: riwayatPemakaianHistoris.sumber,
+            })
+            .from(riwayatPemakaianHistoris)
+            .where(eq(riwayatPemakaianHistoris.nolg, nolg))
+            .orderBy(desc(riwayatPemakaianHistoris.periode))
+            .limit(24),
+          db
+            .select({
+              thbl: rekeningDrd.thbl,
+              pakaiM3: rekeningDrd.pakaiM3,
+              totalTagihan: rekeningDrd.totalTagihan,
+              statusLunas: rekeningDrd.statusLunas,
+              updatedAt: rekeningDrd.updatedAt,
+            })
+            .from(rekeningDrd)
+            .where(eq(rekeningDrd.nolg, nolg))
+            .orderBy(desc(rekeningDrd.thbl))
+            .limit(24),
+        ]);
+
+        const drdByThbl = new Map(drdRows.map((d) => [d.thbl, d]));
+        const mergedByThbl = new Map<
+          string,
+          {
+            thbl: string;
+            standAwal: number | null;
+            standAkhir: number | null;
+            pemakaianM3: number | null;
+            keteranganCatat: string | null;
+            harga: number | null;
+            statusLunas: boolean | null;
+            tglBayar: string | null;
+            kas: string | null;
+            lkt: string | null;
+          }
+        >();
+
+        for (const row of historisRows) {
+          const drd = drdByThbl.get(row.periode);
+          mergedByThbl.set(row.periode, {
+            thbl: row.periode,
+            standAwal: Number(row.standAwal),
+            standAkhir: Number(row.standAkhir),
+            pemakaianM3: Number(row.pakaiM3),
+            keteranganCatat:
+              row.namaKondisi && row.namaKondisi !== "-"
+                ? row.namaKondisi
+                : row.kodeKondisi && row.kodeKondisi !== "-"
+                  ? row.kodeKondisi
+                  : row.sumber,
+            harga: drd ? Number(drd.totalTagihan) : null,
+            statusLunas: drd ? drd.statusLunas : null,
+            tglBayar: null,
+            kas: null,
+            lkt: null,
+          });
+        }
+
+        for (const row of bacaRows) {
+          const drd = drdByThbl.get(row.thbl);
+          const standAwal = Number(row.stmlRevisi ?? row.stml);
+          const standAkhir = Number(row.stmaRevisi ?? row.stma);
+          const pemakaianM3 = Number(row.pakaiM3Revisi ?? row.pakaiM3);
+          mergedByThbl.set(row.thbl, {
+            thbl: row.thbl,
+            standAwal: Number.isFinite(standAwal) ? standAwal : null,
+            standAkhir: Number.isFinite(standAkhir) ? standAkhir : null,
+            pemakaianM3: Number.isFinite(pemakaianM3) ? pemakaianM3 : null,
+            keteranganCatat:
+              row.ketCatatRevisi ?? row.ketCatat ?? row.sumberCatat ?? null,
+            harga: drd ? Number(drd.totalTagihan) : null,
+            statusLunas: drd ? drd.statusLunas : null,
+            tglBayar: null,
+            kas: null,
+            lkt: null,
+          });
+        }
+
+        for (const drd of drdRows) {
+          if (!mergedByThbl.has(drd.thbl)) {
+            mergedByThbl.set(drd.thbl, {
+              thbl: drd.thbl,
+              standAwal: null,
+              standAkhir: null,
+              pemakaianM3: drd.pakaiM3 != null ? Number(drd.pakaiM3) : null,
+              keteranganCatat: null,
+              harga: Number(drd.totalTagihan),
+              statusLunas: drd.statusLunas,
+              tglBayar: null,
+              kas: null,
+              lkt: null,
+            });
+          }
+        }
+
+        const riwayat = Array.from(mergedByThbl.values()).sort((a, b) =>
+          b.thbl.localeCompare(a.thbl),
+        );
+
+        const tglLangganan = cust.meterTglPasang ?? cust.tglPasangMeter;
+        const durasiJamGilir =
+          cust.durasiGilir != null
+            ? cust.jamGilirStart && cust.jamGilirEnd
+              ? `${cust.durasiGilir} jam (${cust.jamGilirStart}–${cust.jamGilirEnd})`
+              : `${cust.durasiGilir} jam`
+            : cust.waktuGilir ?? null;
+        const umurMeter =
+          cust.meterUmurTahun != null || cust.meterUmurBulan != null
+            ? `${cust.meterUmurTahun ?? 0} thn ${cust.meterUmurBulan ?? 0} bln`
+            : null;
+
+        return {
+          success: true,
+          data: {
+            profil: {
+              nolg: cust.nolg,
+              nprs: cust.nprs,
+              nama: cust.nama,
+              status: cust.status,
+              isMbr: cust.isMbr,
+              noTelp: cust.noTelp,
+              tarifKode: cust.tarifKode,
+              tarifNama: cust.tarifNama,
+              alamat: cust.alamat,
+              rt: cust.rt,
+              rw: cust.rw,
+              kelurahan: cust.kelurahanNama,
+              kecamatan: cust.kecamatanNama,
+              wilayahPelayanan:
+                cust.wildistNama ?? cust.wilayahNama ?? cust.seksiNama ?? null,
+              wilayahSeksi: cust.wilseksiNama ?? cust.seksiNama ?? null,
+              zona: cust.zonaNama ?? cust.zonaKode ?? null,
+              dma: cust.pelangganDmaKode ?? cust.zonaDmaKode ?? null,
+              kodeWilayah:
+                cust.wilseksiKode ?? cust.wilayahKode ?? cust.seksiKode ?? null,
+              kodeRute: cust.ruteKode,
+              durasiJamGilir,
+              merkMeter: cust.meterMerk ?? cust.merkMeter ?? null,
+              ukuranMeter: cust.ukuranMeter ?? null,
+              umurMeter,
+              noMeter: cust.noMeter,
+              noSegel: cust.meterNoSegel ?? null,
+              lockCable: null,
+              tglLangganan: tglLangganan ? tglLangganan.toISOString() : null,
+              tglGantiMeter: latestMutasi?.tglGanti
+                ? latestMutasi.tglGanti.toISOString()
+                : null,
+              tglTutup: null,
+              tglCabut: null,
+              tglTera: null,
+              qn: null,
+              qt: null,
+              qmin: null,
+              standAngkat: latestMutasi?.standAngkat ?? null,
+            },
+            riwayat,
+            generatedAt: new Date().toISOString(),
+          },
+        };
+      } catch (error) {
+        set.status = 500;
+        return {
+          success: false,
+          error: {
+            code: "CUSTOMER_HISTORY_FAILED",
+            message: errorMessage(error),
+          },
+        };
+      }
+    },
+    {
+      requireRole: READ_ROLES,
+      params: t.Object({ nolg: t.String({ minLength: 1 }) }),
     },
   );
 
