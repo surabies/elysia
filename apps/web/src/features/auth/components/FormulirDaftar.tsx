@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { signUp } from "@/lib/auth-client"
+import { startNavigationProgress } from "@/components/layout/NavigationProgress"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,14 +57,15 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
       password: parsed.data.password,
       callbackURL: "/",
     })
-    setPending(false)
 
     if (hasil?.error) {
+      setPending(false)
       setPesanError(hasil.error.message || "Pendaftaran gagal. Coba lagi.")
       return
     }
 
     // Pelanggan selalu diarahkan ke beranda publik setelah mendaftar.
+    startNavigationProgress("/")
     router.push("/")
     router.refresh()
   }

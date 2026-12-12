@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { TriangleAlert } from "lucide-react"
 import { loginSchema } from "../lib/auth-schema"
+import { startNavigationProgress } from "@/components/layout/NavigationProgress"
 
 export function CredentialsForm({ callbackUrl }: { callbackUrl: string }) {
   const router = useRouter()
@@ -54,6 +55,7 @@ export function CredentialsForm({ callbackUrl }: { callbackUrl: string }) {
     }
 
     setPending(true)
+    let succeeded = false
     try {
       const hasil = await signIn.email({
         email: parsed.data.identifier,
@@ -83,6 +85,8 @@ export function CredentialsForm({ callbackUrl }: { callbackUrl: string }) {
         targetUrl = "/"
       }
 
+      succeeded = true
+      startNavigationProgress(targetUrl)
       router.push(targetUrl)
       router.refresh()
     } catch (err: unknown) {
@@ -92,7 +96,9 @@ export function CredentialsForm({ callbackUrl }: { callbackUrl: string }) {
           : "Gagal terhubung ke server autentikasi. Silakan periksa koneksi internet Anda."
       setPesanError(errorMsg)
     } finally {
-      setPending(false)
+      if (!succeeded) {
+        setPending(false)
+      }
     }
   }
 

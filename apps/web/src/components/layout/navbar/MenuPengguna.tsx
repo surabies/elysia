@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
+import { startNavigationProgress } from "../NavigationProgress"
 import { signOut as clientSignOut, useSession } from "@/lib/auth-client"
 
 function inisial(nama: string | null, email: string): string {
@@ -114,21 +115,17 @@ export function UserMenu({
     if (isLoggingOut) return
     setIsLoggingOut(true)
     try {
-      await clientSignOut({
-        fetchOptions: {
-          onSuccess: () => {
-            router.push("/login")
-          },
-        },
-      })
+      await clientSignOut()
       if (onKeluar) {
         await onKeluar()
       }
+      startNavigationProgress("/login")
       router.push("/login")
     } catch {
       if (onKeluar) {
         await onKeluar()
       }
+      startNavigationProgress("/login")
       router.push("/login")
     }
   }, [isLoggingOut, onKeluar, router])

@@ -1,58 +1,64 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-function Placeholder({ className }: { className: string }) {
-  return <Skeleton className={`motion-reduce:animate-none ${className}`} />;
-}
+const ROW_WIDTHS = [
+  { primary: "w-44", secondary: "w-28", meta: "w-20" },
+  { primary: "w-56", secondary: "w-36", meta: "w-16" },
+  { primary: "w-40", secondary: "w-32", meta: "w-24" },
+  { primary: "w-52", secondary: "w-24", meta: "w-20" },
+  { primary: "w-48", secondary: "w-36", meta: "w-16" },
+  { primary: "w-36", secondary: "w-28", meta: "w-24" },
+] as const;
 
 export default function DashboardLoading() {
   return (
     <div
       aria-busy="true"
-      className="dashboard-loading-delay mx-auto w-full max-w-[1600px] space-y-6 p-4 md:p-6"
+      className="dashboard-loading-delay mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-5 p-4 md:p-6"
     >
       <span role="status" className="sr-only">
-        Memuat halaman
+        Memuat ruang kerja
       </span>
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Header Ruang Kerja Minimalis */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-2">
-          <Placeholder className="h-7 w-48" />
-          <Placeholder className="h-4 w-72 max-w-[80vw]" />
+          <Skeleton className="h-6 w-44 rounded-md" />
+          <Skeleton className="h-3.5 w-68 max-w-[75vw] rounded-md" />
         </div>
-        <div className="flex gap-2">
-          <Placeholder className="h-9 w-24" />
-          <Placeholder className="h-9 w-9" />
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-8 w-24 rounded-lg" />
+          <Skeleton className="h-8 w-28 rounded-lg" />
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <div
-            key={index}
-            className="space-y-3 rounded-lg border border-border p-4"
-          >
-            <Placeholder className="h-4 w-28" />
-            <Placeholder className="h-7 w-20" />
-            <Placeholder className="h-3 w-36 max-w-full" />
+      {/* Bingkai Permukaan Utama (Netral & Proporsional untuk Tabel, Analitik, maupun Form) */}
+      <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card/55">
+        {/* Strip Kontrol / Filter Halus */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-8 w-52 max-w-[55vw] rounded-lg" />
+            <Skeleton className="hidden h-8 w-24 rounded-lg sm:block" />
           </div>
-        ))}
-      </div>
-
-      <div className="space-y-4 rounded-lg border border-border p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-2">
-            <Placeholder className="h-5 w-40" />
-            <Placeholder className="h-3 w-56 max-w-[70vw]" />
-          </div>
-          <Placeholder className="h-9 w-32" />
+          <Skeleton className="h-7 w-20 rounded-md" />
         </div>
 
-        <div className="space-y-3 pt-2">
-          {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="flex items-center gap-3">
-              <Placeholder className="size-8 shrink-0 rounded-full" />
-              <Placeholder className="h-4 w-1/3" />
-              <Placeholder className="ml-auto h-4 w-20" />
+        {/* Baris Arsitektural Tenang Tanpa Avatar Palsu */}
+        <div className="divide-y divide-border/45 px-4">
+          {ROW_WIDTHS.map((row, index) => (
+            <div
+              key={index}
+              className="flex items-center justify-between gap-4 py-3.5"
+            >
+              <div className="flex min-w-0 items-center gap-4">
+                <Skeleton className="h-3.5 w-14 shrink-0 rounded" />
+                <Skeleton
+                  className={`h-3.5 ${row.primary} max-w-[42vw] rounded`}
+                />
+                <Skeleton
+                  className={`hidden h-3 ${row.secondary} rounded md:block`}
+                />
+              </div>
+              <Skeleton className={`h-3.5 ${row.meta} shrink-0 rounded`} />
             </div>
           ))}
         </div>

@@ -5,6 +5,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { startNavigationProgress } from "@/components/layout/NavigationProgress"
 import { cn } from "@/lib/utils"
 import { searchDocs } from "@/lib/data-pencarian"
 import { useRbac } from "@/components/layout/shell/RbacContext"
@@ -77,6 +78,7 @@ export function SearchDialog({
 
   // Tahap 7: buka halaman tujuan lalu tutup dialog
   const goTo = (href: string) => {
+    startNavigationProgress(href)
     router.push(href)
     onClose()
   }

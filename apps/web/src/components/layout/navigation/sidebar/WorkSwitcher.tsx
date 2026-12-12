@@ -19,6 +19,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { startNavigationProgress } from "@/components/layout/NavigationProgress";
 import {
   Building2,
   Gauge,
@@ -202,6 +203,7 @@ export function WorkSwitcher({ className }: { className?: string } = {}) {
         if (found) {
           event.preventDefault();
           setOpen(false);
+          startNavigationProgress(found.href);
           router.push(found.href);
         }
       }

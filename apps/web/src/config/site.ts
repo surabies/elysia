@@ -57,15 +57,24 @@ export const siteConfig = {
 } as const
 
 export const downloadAppLink: NavLink = {
-  label: "UNDUH APP",
+  label: "Unduh App",
   href: "/#unduh-app",
+}
+
+export const authNavLink: NavLink = {
+  label: "Masuk",
+  href: "/login",
+}
+
+export const registerNavLink: NavLink = {
+  label: "Daftar",
+  href: "/daftar",
 }
 
 export const mainNavLinks: NavLink[] = [
   { label: "Cek Tagihan", href: "/cek-tagihan" },
   { label: "Lapor Meter", href: "/lapor-meter" },
   { label: "Pengaduan", href: "/pengaduan-air" },
-  { label: "Masuk/Daftar", href: "/login" },
 ]
 
 export const footerNavGroups: FooterNavGroup[] = [

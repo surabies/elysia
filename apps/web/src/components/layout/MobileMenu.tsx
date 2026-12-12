@@ -1,49 +1,60 @@
 "use client"
 
-import { LayoutDashboard, LogOut, Menu, X } from "lucide-react"
+import {
+  ArrowRight,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  Smartphone,
+  X,
+} from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
 
-import { PillButton } from "@/components/shared/PillButton"
 import { usePwa } from "@/components/pwa/PwaProvider"
 import { Badge } from "@/components/ui/badge"
 import { GeistAvatar } from "@/components/layout/navigation/sidebar/lib/GeistAvatar"
-import type { PublicUserInfo } from "@/components/layout/PublicUserMenu"
-import { downloadAppLink, mainNavLinks } from "@/config/site"
+import {
+  clearPublicUserProfileCache,
+  getPublicUserInitials,
+  type PublicUserInfo,
+} from "@/components/layout/PublicUserMenu"
+import {
+  authNavLink,
+  downloadAppLink,
+  mainNavLinks,
+  registerNavLink,
+} from "@/config/site"
 import { signOut } from "@/lib/auth-client"
+import { startNavigationProgress } from "@/components/layout/NavigationProgress"
 import { cn } from "@/lib/utils"
 
 interface MobileMenuProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   isAuthenticated?: boolean
+  isPending?: boolean
+  isProfileLoading?: boolean
   user?: PublicUserInfo | null
 }
 
-function getInitials(name: string, email: string): string {
-  const source = name.trim() || email
-  const parts = source.split(/[\s@.]+/).filter(Boolean)
-  return (parts[0]?.[0] ?? "U").concat(parts[1]?.[0] ?? "").toUpperCase()
-}
-
 /**
- * Menu layar kecil (< md): panel putih jatuh dari header dengan latar gelap.
+ * Menu layar kecil (< md): panel melayang jatuh dari header dengan latar gelap.
  * Dirender di dalam <header> (fixed), sehingga panel & overlay mengikuti header.
  */
 export function MobileMenu({
   open: controlledOpen,
   onOpenChange,
   isAuthenticated = false,
+  isPending = false,
+  isProfileLoading = false,
   user = null,
 }: MobileMenuProps = {}) {
+  const pathname = usePathname() ?? "/"
   const router = useRouter()
   const [signingOut, setSigningOut] = useState(false)
-  const visibleLinks = isAuthenticated
-    ? mainNavLinks.filter(
-        (link) => link.href !== "/login" && link.href !== "/daftar"
-      )
-    : mainNavLinks
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
   const open = isControlled ? controlledOpen : uncontrolledOpen
@@ -85,7 +96,7 @@ export function MobileMenu({
         data-open={open}
         onClick={() => setOpen(!open)}
         className={cn(
-          "android-pressable flex size-8.5 items-center justify-center rounded-xl border transition-all duration-200 outline-none md:hidden cursor-pointer",
+          "android-pressable flex size-8.5 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 outline-none md:hidden cursor-pointer",
           open
             ? "border-primary/40 bg-primary/10 text-primary shadow-2xs"
             : "border-border/80 bg-muted/65 text-foreground hover:bg-muted"
@@ -107,16 +118,34 @@ export function MobileMenu({
           />
           <div
             id="mobile-menu"
-            className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 p-3 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
+            className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 p-3.5 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
           >
-            {isAuthenticated && user ? (
-              <div className="mb-2 flex items-center gap-3 border-b border-border pb-3">
-                <GeistAvatar
-                  src={user.image}
-                  alt={user.name}
-                  initials={getInitials(user.name, user.email)}
-                  size={36}
-                />
+            {/* Header Kartu Akun saat Login / Skeleton saat Memuat */}
+            {isPending ? (
+              <div
+                aria-hidden="true"
+                className="mb-2.5 flex items-center gap-3 border-b border-border/80 pb-3"
+              >
+                <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+                  <div className="h-2.5 w-36 animate-pulse rounded bg-muted/70" />
+                </div>
+              </div>
+            ) : isAuthenticated && user ? (
+              <div className="mb-2.5 flex items-center gap-3 border-b border-border/80 pb-3">
+                <div className="relative shrink-0">
+                  <GeistAvatar
+                    src={user.image}
+                    alt={user.name}
+                    initials={getPublicUserInitials(user.name, user.email)}
+                    size={38}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-0 bottom-0 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card"
+                  />
+                </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-foreground">
                     {user.name}
@@ -124,14 +153,23 @@ export function MobileMenu({
                   <p className="truncate text-xs text-muted-foreground">
                     {user.email}
                   </p>
-                  {user.isInternal ? (
-                    <Badge variant="secondary" className="mt-1 text-[10px]">
-                      {user.role.replace(/_/g, " ")}
+                  {isProfileLoading ? (
+                    <span
+                      aria-hidden="true"
+                      className="mt-1 inline-block h-4 w-24 animate-pulse rounded-md bg-muted"
+                    />
+                  ) : user.isInternal ? (
+                    <Badge
+                      variant="secondary"
+                      className="mt-1 gap-1 text-[10px]"
+                    >
+                      <ShieldCheck className="size-2.5 text-primary" />
+                      <span>{user.role.replace(/_/g, " ")}</span>
                     </Badge>
                   ) : user.nolg ? (
                     <Badge
                       variant="outline"
-                      className="mt-1 text-[10px] font-mono"
+                      className="mt-1 font-mono text-[10px]"
                     >
                       No. Pelanggan: {user.nolg}
                     </Badge>
@@ -144,37 +182,59 @@ export function MobileMenu({
               </div>
             ) : null}
 
+            {/* Daftar Navigasi Utama */}
             <ul>
-              {isAuthenticated && user?.isInternal ? (
-                <li className="border-b border-border">
+              {isAuthenticated && !isProfileLoading && user?.isInternal ? (
+                <li className="border-b border-border/80">
                   <Link
                     href="/dashboard"
                     onClick={close}
-                    className="flex items-center gap-2 py-3 text-label-14 font-medium text-foreground hover:text-primary transition-colors"
+                    className="flex items-center justify-between py-3 text-label-14 font-semibold text-foreground transition-colors hover:text-primary"
                   >
-                    <LayoutDashboard className="size-4" />
-                    <span>Dashboard Operasional</span>
+                    <span className="flex items-center gap-2">
+                      <LayoutDashboard className="size-4 text-primary" />
+                      <span>Dashboard Operasional</span>
+                    </span>
+                    <ArrowRight className="size-4 text-muted-foreground" />
                   </Link>
                 </li>
               ) : null}
 
-              {visibleLinks.map((link) => (
-                <li
-                  key={link.href}
-                  className="border-b border-border last:border-b-0"
-                >
-                  <Link
-                    href={link.href}
-                    onClick={close}
-                    className="block py-3 text-label-14 font-medium text-foreground hover:text-primary transition-colors"
+              {mainNavLinks.map((link) => {
+                const isActive =
+                  pathname === link.href ||
+                  pathname.startsWith(`${link.href}/`)
+
+                return (
+                  <li
+                    key={link.href}
+                    className="border-b border-border/80 last:border-b-0"
                   >
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
+                    <Link
+                      href={link.href}
+                      onClick={close}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex items-center justify-between py-3 text-label-14 transition-colors",
+                        isActive
+                          ? "font-semibold text-[#0070f3] dark:text-sky-400"
+                          : "font-medium text-foreground hover:text-primary"
+                      )}
+                    >
+                      <span>{link.label}</span>
+                      {isActive ? (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 rounded-full bg-current"
+                        />
+                      ) : null}
+                    </Link>
+                  </li>
+                )
+              })}
 
               {isAuthenticated && user ? (
-                <li className="border-t border-border">
+                <li className="border-t border-border/80">
                   <button
                     type="button"
                     disabled={signingOut}
@@ -182,33 +242,62 @@ export function MobileMenu({
                       if (signingOut) return
                       setSigningOut(true)
                       try {
+                        clearPublicUserProfileCache()
                         await signOut()
                         close()
+                        startNavigationProgress("/")
                         router.push("/")
                         router.refresh()
                       } finally {
                         setSigningOut(false)
                       }
                     }}
-                    className="flex w-full items-center gap-2 py-3 text-left text-label-14 font-medium text-destructive hover:opacity-80 transition-opacity cursor-pointer"
+                    className="flex w-full items-center justify-between py-3 text-left text-label-14 font-medium text-destructive transition-opacity hover:opacity-80 cursor-pointer"
                   >
+                    <span>{signingOut ? "Mengakhiri sesi…" : "Keluar"}</span>
                     <LogOut className="size-4" />
-                    <span>{signingOut ? "Keluar…" : "Keluar"}</span>
                   </button>
                 </li>
               ) : null}
             </ul>
 
-            <PillButton
-              type="button"
-              onClick={() => {
-                close()
-                promptInstall()
-              }}
-              className="mt-3 h-9 w-full cursor-pointer"
-            >
-              {isInstalled ? "BUKA APP" : downloadAppLink.label}
-            </PillButton>
+            {/* Zona Aksi Bawah (Autentikasi & Unduh Aplikasi) */}
+            <div className="mt-3 flex flex-col gap-2 border-t border-border/80 pt-3">
+              {!isPending && !isAuthenticated ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href={authNavLink.href}
+                    onClick={close}
+                    className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-label-13 font-medium text-background shadow-xs transition-opacity hover:opacity-90"
+                  >
+                    <span>{authNavLink.label}</span>
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href={registerNavLink.href}
+                    onClick={close}
+                    className="inline-flex h-9.5 items-center justify-center rounded-full border border-border bg-background px-4 text-label-13 font-medium text-foreground transition-colors hover:bg-muted"
+                  >
+                    {registerNavLink.label}
+                  </Link>
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => {
+                  close()
+                  promptInstall()
+                }}
+                className="inline-flex h-9.5 w-full items-center justify-center gap-2 rounded-full border border-border/85 bg-muted/55 px-4 text-label-13 font-medium text-foreground transition-colors hover:bg-muted cursor-pointer"
+              >
+                <Smartphone
+                  className="size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span>{isInstalled ? "Buka App" : downloadAppLink.label}</span>
+              </button>
+            </div>
           </div>
         </>
       ) : null}

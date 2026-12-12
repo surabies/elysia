@@ -5,15 +5,15 @@ import { motion, useScroll, useSpring } from 'motion/react'
 export function ScrollProgressBar() {
   const { scrollYProgress } = useScroll()
   const scaleX = useSpring(scrollYProgress, {
-    stiffness: 120,
-    damping: 30,
+    stiffness: 140,
+    damping: 32,
     restDelta: 0.001,
   })
 
   return (
     <motion.div
       style={{ scaleX }}
-      className="fixed top-0 left-0 right-0 h-[2.5px] bg-gradient-to-r from-cyan-400 via-primary to-blue-600 origin-left z-60 pointer-events-none"
+      className="pointer-events-none fixed inset-x-0 top-0 z-60 h-[2px] origin-left bg-linear-to-r from-[#0070f3]/75 via-[#0070f3] to-sky-400 transition-opacity duration-150 [[data-navigating=true]_&]:opacity-0"
       aria-hidden="true"
     />
   )
