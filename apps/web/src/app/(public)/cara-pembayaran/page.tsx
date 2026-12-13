@@ -1,27 +1,26 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import {
+  ArrowRight,
   Building2,
-  Calendar,
-  CheckCircle2,
-  CreditCard,
+  CalendarClock,
   QrCode,
-  Receipt,
   Search,
   Smartphone,
   Store,
 } from "lucide-react"
-import {
-  Bagian,
-  HalamanInfo,
-} from "@/components/shared/HalamanInfo"
+import { Bagian, HalamanInfo } from "@/components/shared/HalamanInfo"
 import { RUTE } from "@/config/site"
 import {
   pengaturanService,
   DEFAULT_CARA_PEMBAYARAN,
 } from "@/server/services/pengaturan/pengaturan.service"
 
-export const metadata: Metadata = { title: "Cara Pembayaran Tagihan Rekening Air" }
+export const metadata: Metadata = {
+  title: "Saluran & Cara Pembayaran",
+  description:
+    "Panduan langkah pelunasan rekening air minum serta daftar bank, QRIS, dompet digital, dan gerai ritel resmi PERUMDA Tirtawening Kota Bandung.",
+}
 export const dynamic = "force-dynamic"
 
 export default async function CaraPembayaranPage() {
@@ -30,16 +29,11 @@ export default async function CaraPembayaranPage() {
     DEFAULT_CARA_PEMBAYARAN
   )
 
-  const ikonKanal = [
-    Smartphone,
-    QrCode,
-    Store,
-    Building2,
-  ]
+  const ikonKanal = [Smartphone, QrCode, Store, Building2]
 
   return (
     <HalamanInfo
-      judul={data.judul || "Cara Pembayaran Tagihan Rekening Air"}
+      judul={data.judul || "Saluran & Cara Pembayaran"}
       deskripsi={
         data.deskripsi ||
         "Panduan langkah pembayaran tagihan air minum dan daftar mitra perbankan serta saluran digital resmi yang terverifikasi."
@@ -47,38 +41,38 @@ export default async function CaraPembayaranPage() {
       actions={
         <Link
           href={RUTE.cekTagihan}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background hover:bg-foreground/90 transition-all shadow-xs hover:scale-102"
+          className="android-pressable inline-flex h-9 items-center gap-1.5 rounded-xl bg-foreground px-4 text-xs font-semibold text-background shadow-2xs transition-opacity hover:opacity-90 md:rounded-lg"
         >
           <Search className="size-3.5" />
           <span>Cek Tagihan Saya</span>
         </Link>
       }
     >
-      {/* 1. LANGKAH PEMBAYARAN: STEPPER CARDS */}
+      {/* 1. LANGKAH PEMBAYARAN: 3 KARTU ARSITEKTURAL */}
       <Bagian
         judul="Tahapan Pembayaran Mudah"
-        subjudul="Tiga langkah sederhana melunasi rekening pemakaian air minum bulanan Anda."
+        subjudul="Tiga langkah ringkas melunasi rekening pemakaian air minum bulanan Anda."
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 sm:gap-4">
           {data.langkah.map((l, i) => (
             <div
               key={i}
-              className="motion-card-interactive gradient-card-subtle group relative flex flex-col justify-between rounded-xl border border-border p-5 shadow-xs"
+              className="flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-colors hover:border-foreground/20 sm:p-5"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="flex size-7 items-center justify-center rounded-full bg-primary font-mono text-xs font-bold text-primary-foreground transition-transform duration-200 group-hover:scale-110">
+                  <span className="flex size-7 items-center justify-center rounded-full border border-border/85 bg-muted/60 font-mono text-xs font-semibold text-foreground">
                     0{i + 1}
                   </span>
-                  <span className="text-[10px] font-mono text-muted-foreground uppercase">
+                  <span className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
                     Tahap {i + 1}
                   </span>
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-foreground transition-colors group-hover:text-primary">
+                  <h3 className="text-sm font-semibold tracking-tight text-foreground">
                     {l.judul}
                   </h3>
-                  <p className="mt-1.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
                     {l.isi}
                   </p>
                 </div>
@@ -91,32 +85,38 @@ export default async function CaraPembayaranPage() {
       {/* 2. KANAL PEMBAYARAN RESMI */}
       <Bagian
         judul="Kanal &amp; Mitra Pembayaran Terverifikasi"
-        subjudul="Pilih saluran perbankan, dompet digital, atau gerai ritel terdekat yang paling nyaman bagi Anda."
+        subjudul="Pilih saluran perbankan, QRIS, dompet digital, atau gerai ritel terdekat yang paling nyaman bagi Anda."
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
           {data.kanal.map((k, i) => {
             const Icon = ikonKanal[i % ikonKanal.length]
             return (
               <div
                 key={i}
-                className="motion-card-interactive gradient-card-subtle group flex flex-col justify-between rounded-xl border border-border p-5 shadow-xs"
+                className="flex flex-col justify-between rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-colors hover:border-foreground/20 sm:p-5"
               >
                 <div className="space-y-3">
-                  <div className="flex size-9 items-center justify-center rounded-lg bg-muted text-primary transition-all duration-200 group-hover:scale-110 group-hover:bg-primary/10">
-                    <Icon className="size-5" />
+                  <div className="flex items-center justify-between">
+                    <span className="flex size-8.5 items-center justify-center rounded-lg border border-border/75 bg-muted/60 text-foreground/85">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="rounded-md border border-border/75 bg-background/75 px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                      Mitra Resmi
+                    </span>
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-foreground transition-colors group-hover:text-primary">
+                    <h3 className="text-sm font-semibold tracking-tight text-foreground">
                       {k.nama}
                     </h3>
-                    <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                       {k.deskripsi}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-border/50 text-[11px] font-mono text-muted-foreground">
-                  Format: 11 Digit Nomor Langganan
+                <div className="mt-4 border-t border-border/70 pt-3 font-mono text-[11px] text-muted-foreground">
+                  ID Bayar: <strong className="text-foreground">11 Digit</strong>{" "}
+                  No. Langganan
                 </div>
               </div>
             )
@@ -125,21 +125,31 @@ export default async function CaraPembayaranPage() {
       </Bagian>
 
       {/* 3. ATURAN JATUH TEMPO & DENDA */}
-      {data.catatanDenda && (
-        <div className="motion-card-interactive group rounded-xl border border-amber-200/80 bg-amber-50/50 p-5 dark:border-amber-900/40 dark:bg-amber-950/20">
-          <div className="flex items-start gap-3">
-            <Calendar className="size-5 shrink-0 text-amber-700 dark:text-amber-400 mt-0.5 transition-transform duration-200 group-hover:scale-110" />
+      {data.catatanDenda ? (
+        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:flex-row sm:items-center sm:p-5">
+          <div className="flex items-start gap-3.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+              <CalendarClock className="size-4.5" />
+            </span>
             <div className="space-y-1">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                Ketentuan Batas Pembayaran Rekening
-              </h4>
-              <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed">
+              <h3 className="text-xs font-semibold tracking-tight text-foreground sm:text-sm">
+                Ketentuan Batas Waktu Pembayaran Rekening
+              </h3>
+              <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
                 {data.catatanDenda}
               </p>
             </div>
           </div>
+
+          <Link
+            href={RUTE.tarifAir}
+            className="android-pressable inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border/85 bg-background/80 px-3.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-muted/60 md:rounded-lg"
+          >
+            <span>Lihat Struktur Tarif</span>
+            <ArrowRight className="size-3.5" />
+          </Link>
         </div>
-      )}
+      ) : null}
     </HalamanInfo>
   )
 }

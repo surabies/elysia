@@ -10,35 +10,42 @@ export function HalamanInfo({
 }: {
   judul: string
   deskripsi: string
-  badge?: string // Tetap dipertahankan di interface tipe agar backward-compatible tapi tidak dirender
+  badge?: string
   actions?: ReactNode
   children: ReactNode
   className?: string
 }) {
   return (
-    <div className={cn("mx-auto w-full max-w-360 px-4 lg:px-12 pt-8 sm:pt-10 lg:pt-12 pb-20 sm:pb-24", className)}>
-      {/* Enterprise Header Banner dengan Motion Masuk yang Mulus */}
-      <header className="border-b border-border/80 pb-6 sm:pb-8 animate-content-fade-up">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-3xl space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl leading-tight">
-              {judul}
-            </h1>
-            <p className="text-sm text-muted-foreground sm:text-base leading-relaxed">
-              {deskripsi}
-            </p>
-          </div>
-
-          {actions && (
-            <div className="flex shrink-0 items-center gap-2 pt-2 md:pt-0">
-              {actions}
+    <div
+      className={cn(
+        "w-full bg-transparent font-sans text-foreground",
+        className
+      )}
+    >
+      {/* Editorial Header — Menyatu penuh dengan kanvas LandingShell tanpa garis pemotong */}
+      <section className="relative">
+        <div className="mx-auto w-full max-w-360 px-4 pt-4 pb-2 sm:px-6 sm:pt-8 sm:pb-4 lg:px-12 lg:pt-11 lg:pb-6">
+          <div className="flex flex-col gap-3.5 md:flex-row md:items-end md:justify-between">
+            <div className="max-w-3xl">
+              <h1 className="fluid-page-title font-bold tracking-tight text-balance text-foreground">
+                {judul}
+              </h1>
+              <p className="fluid-body mt-1.5 max-w-2xl text-muted-foreground sm:mt-2.5">
+                {deskripsi}
+              </p>
             </div>
-          )}
-        </div>
-      </header>
 
-      {/* Main Content Area dengan Staggered Entrance Motion */}
-      <div className="mt-8 sm:mt-10 space-y-10 sm:space-y-12 animate-content-fade-up animation-delay-100">
+            {actions ? (
+              <div className="flex shrink-0 flex-wrap items-center gap-2 pt-0.5 md:pt-0">
+                {actions}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content Area — Geometri dan ritme selaras dengan HalamanPublik & Landing */}
+      <div className="mx-auto w-full max-w-360 space-y-6 px-3.5 pt-2 pb-7 sm:space-y-8 sm:px-6 sm:pt-3 sm:pb-12 lg:space-y-10 lg:px-12 lg:pt-4 lg:pb-16">
         {children}
       </div>
     </div>
@@ -59,26 +66,28 @@ export function Bagian({
   children: ReactNode
 }) {
   return (
-    <section className={cn("space-y-4", className)}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/40 pb-2.5">
-        <div>
-          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
+    <section className={cn("space-y-3.5 sm:space-y-4", className)}>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="max-w-2xl">
+          <h2 className="text-base font-bold tracking-tight text-foreground sm:text-xl">
             {judul}
           </h2>
-          {subjudul && (
-            <p className="text-xs text-muted-foreground mt-0.5">{subjudul}</p>
-          )}
+          {subjudul ? (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+              {subjudul}
+            </p>
+          ) : null}
         </div>
-        {actions && <div className="shrink-0">{actions}</div>}
+        {actions ? <div className="shrink-0">{actions}</div> : null}
       </div>
-      <div className="pt-1">{children}</div>
+      <div>{children}</div>
     </section>
   )
 }
 
 export function KontenContoh({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4 text-xs sm:text-sm text-muted-foreground transition-colors hover:border-primary/50">
+    <div className="rounded-2xl border border-dashed border-border/80 bg-card/75 p-4 text-xs text-muted-foreground sm:text-sm">
       {children}
     </div>
   )

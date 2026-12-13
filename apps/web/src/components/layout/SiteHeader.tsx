@@ -122,25 +122,15 @@ export function SiteHeader() {
               <span>{isInstalled ? "Buka App" : downloadAppLink.label}</span>
             </button>
 
-            {/* 5. Slot Identitas Akun — Jangkar Paling Kanan di Desktop & Pintasan Langsung di Mobile */}
+            {/* 5. Slot Identitas Akun — Tampil di Desktop (md+); di Mobile disembunyikan agar header tetap ringkas */}
             {isPending ? (
-              <>
-                <PublicAuthSkeleton variant="desktop" />
-                <PublicAuthSkeleton variant="mobile" />
-              </>
+              <PublicAuthSkeleton variant="desktop" />
             ) : isAuthenticated && user ? (
-              <>
-                <PublicUserMenu
-                  user={user}
-                  isProfileLoading={isProfileLoading}
-                  variant="desktop"
-                />
-                <PublicUserMenu
-                  user={user}
-                  isProfileLoading={isProfileLoading}
-                  variant="mobile"
-                />
-              </>
+              <PublicUserMenu
+                user={user}
+                isProfileLoading={isProfileLoading}
+                variant="desktop"
+              />
             ) : (
               <>
                 {/* Desktop: Primary Pill CTA "Masuk" */}

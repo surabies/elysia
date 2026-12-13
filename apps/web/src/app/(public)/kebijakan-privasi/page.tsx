@@ -1,43 +1,65 @@
 import type { Metadata } from "next"
-import {
-  Bagian,
-  HalamanInfo,
-} from "@/components/shared/HalamanInfo"
+import { Lock, ShieldCheck, UserCheck } from "lucide-react"
+import { HalamanInfo } from "@/components/shared/HalamanInfo"
 
-export const metadata: Metadata = { title: "Kebijakan Privasi" }
+export const metadata: Metadata = {
+  title: "Kebijakan Privasi",
+  description:
+    "Komitmen PERUMDA Tirtawening Kota Bandung dalam melindungi data pribadi dan privasi pelanggan pada portal layanan digital.",
+}
+
+const PASAL_PRIVASI = [
+  {
+    judul: "Pengumpulan Data Pelanggan",
+    icon: UserCheck,
+    isi: "Kami mengumpulkan informasi yang Anda sampaikan secara sukarela saat menggunakan layanan digital ini, meliputi nama lengkap, 11 digit nomor langganan, nomor telepon/WhatsApp, alamat email, titik koordinat lokasi pengaduan, serta foto angka stand meter mandiri.",
+  },
+  {
+    judul: "Penggunaan Informasi Operasional",
+    icon: ShieldCheck,
+    isi: "Informasi yang dikumpulkan hanya digunakan untuk verifikasi pencatatan meter, perhitungan rekening air bulanan, tindak lanjut pengaduan teknis oleh petugas reaksi cepat, serta pengiriman pemberitahuan status layanan. Data pelanggan tidak diperjualbelikan atau dibagikan kepada pihak ketiga di luar penyelenggaraan layanan resmi.",
+  },
+  {
+    judul: "Perlindungan & Keamanan Data",
+    icon: Lock,
+    isi: "Seluruh transmisi data dilindungi enkripsi HTTPS/TLS modern, penyamaran identitas proporsional pada pengecekan publik, serta pembatasan hak akses kepegawaian berbasis peran (Role-Based Access Control) yang tercatat dalam log audit.",
+  },
+] as const
 
 export default function KebijakanPrivasiPage() {
   return (
     <HalamanInfo
       judul="Kebijakan Privasi"
-      deskripsi="Komitmen PERUMDA Tirtawening Kota Bandung dalam melindungi data pribadi dan privasi pelanggan."
+      deskripsi="Komitmen PERUMDA Tirtawening Kota Bandung dalam melindungi keamanan data pribadi dan kerahasiaan informasi sambungan pelanggan."
     >
-      <Bagian judul="Pengumpulan data">
-        <p className="text-muted-foreground leading-relaxed">
-          Kami mengumpulkan informasi yang Anda berikan secara sukarela saat
-          menggunakan portal ini, termasuk nama lengkap, nomor langganan, nomor
-          telepon/WhatsApp, alamat email, alamat lokasi kejadian gangguan, koordinat
-          spasial, serta foto angka meter mandiri.
-        </p>
-      </Bagian>
-
-      <Bagian judul="Penggunaan informasi">
-        <p className="text-muted-foreground leading-relaxed">
-          Informasi yang dikumpulkan hanya digunakan untuk verifikasi pencatatan
-          meter, perhitungan tagihan air bulanan, tindak lanjut pengaduan teknis
-          oleh petugas reaksi cepat, serta pengiriman notifikasi status pelayanan.
-          Data Anda tidak akan diperjualbelikan atau dibagikan kepada pihak ketiga di
-          luar kepentingan operasional resmi.
-        </p>
-      </Bagian>
-
-      <Bagian judul="Keamanan data">
-        <p className="text-muted-foreground leading-relaxed">
-          Seluruh transmisi data dienkripsi menggunakan protokol HTTPS/TLS modern.
-          Akses terhadap data pelanggan dibatasi secara ketat berdasarkan peran
-          kepegawaian resmi (Role-Based Access Control) dan diaudit secara berkala.
-        </p>
-      </Bagian>
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
+        {PASAL_PRIVASI.map((pasal, idx) => {
+          const Icon = pasal.icon
+          return (
+            <section
+              key={pasal.judul}
+              className="space-y-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-6"
+            >
+              <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/75 bg-muted/60 text-foreground/85">
+                    <Icon className="size-4" />
+                  </span>
+                  <h2 className="text-sm font-semibold tracking-tight text-foreground">
+                    {pasal.judul}
+                  </h2>
+                </div>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  0{idx + 1}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
+                {pasal.isi}
+              </p>
+            </section>
+          )
+        })}
+      </div>
     </HalamanInfo>
   )
 }

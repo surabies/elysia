@@ -5,20 +5,22 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
+  Moon,
   ShieldCheck,
   Smartphone,
+  Sun,
   X,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { useCallback, useEffect, useState } from "react"
+import { useTheme } from "next-themes"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
 import { usePwa } from "@/components/pwa/PwaProvider"
 import { Badge } from "@/components/ui/badge"
-import { GeistAvatar } from "@/components/layout/navigation/sidebar/lib/GeistAvatar"
 import {
   clearPublicUserProfileCache,
-  getPublicUserInitials,
   type PublicUserInfo,
 } from "@/components/layout/PublicUserMenu"
 import {
@@ -44,6 +46,8 @@ interface MobileMenuProps {
  * Menu layar kecil (< md): panel melayang jatuh dari header dengan latar gelap.
  * Dirender di dalam <header> (fixed), sehingga panel & overlay mengikuti header.
  */
+const emptySubscribe = () => () => {}
+
 export function MobileMenu({
   open: controlledOpen,
   onOpenChange,
@@ -54,6 +58,13 @@ export function MobileMenu({
 }: MobileMenuProps = {}) {
   const pathname = usePathname() ?? "/"
   const router = useRouter()
+  const isHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  )
+  const { theme, setTheme } = useTheme()
+  const activeTheme = isHydrated ? (theme ?? "system") : "system"
   const [signingOut, setSigningOut] = useState(false)
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
@@ -120,65 +131,59 @@ export function MobileMenu({
             id="mobile-menu"
             className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 p-3.5 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
           >
-            {/* Header Kartu Akun saat Login / Skeleton saat Memuat */}
+            {/* Header Identitas Akun Ringkas Tanpa Avatar di Mobile */}
             {isPending ? (
               <div
                 aria-hidden="true"
-                className="mb-2.5 flex items-center gap-3 border-b border-border/80 pb-3"
+                className="mb-2 space-y-1.5 border-b border-border/80 pb-2.5"
               >
-                <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted" />
-                <div className="flex-1 space-y-1.5">
-                  <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
-                  <div className="h-2.5 w-36 animate-pulse rounded bg-muted/70" />
-                </div>
+                <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+                <div className="h-2.5 w-36 animate-pulse rounded bg-muted/70" />
               </div>
             ) : isAuthenticated && user ? (
-              <div className="mb-2.5 flex items-center gap-3 border-b border-border/80 pb-3">
-                <div className="relative shrink-0">
-                  <GeistAvatar
-                    src={user.image}
-                    alt={user.name}
-                    initials={getPublicUserInitials(user.name, user.email)}
-                    size={38}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-0 bottom-0 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card"
-                  />
-                </div>
+              <div className="mb-2 flex items-center justify-between gap-2.5 border-b border-border/80 pb-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {user.name}
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {user.email}
-                  </p>
-                  {isProfileLoading ? (
+                  <div className="flex items-center gap-1.5">
                     <span
                       aria-hidden="true"
-                      className="mt-1 inline-block h-4 w-24 animate-pulse rounded-md bg-muted"
+                      className="size-1.5 shrink-0 rounded-full bg-emerald-500"
                     />
-                  ) : user.isInternal ? (
-                    <Badge
-                      variant="secondary"
-                      className="mt-1 gap-1 text-[10px]"
-                    >
-                      <ShieldCheck className="size-2.5 text-primary" />
-                      <span>{user.role.replace(/_/g, " ")}</span>
-                    </Badge>
-                  ) : user.nolg ? (
-                    <Badge
-                      variant="outline"
-                      className="mt-1 font-mono text-[10px]"
-                    >
-                      No. Pelanggan: {user.nolg}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="mt-1 text-[10px]">
-                      Pelanggan
-                    </Badge>
-                  )}
+                    <p className="truncate text-xs font-semibold text-foreground">
+                      {user.name}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                    {user.email}
+                  </p>
                 </div>
+                {isProfileLoading ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-4.5 w-20 shrink-0 animate-pulse rounded-md bg-muted"
+                  />
+                ) : user.isInternal ? (
+                  <Badge
+                    variant="secondary"
+                    className="shrink-0 gap-1 px-1.5 text-[10px]"
+                  >
+                    <ShieldCheck className="size-2.5 text-primary" />
+                    <span>{user.role.replace(/_/g, " ")}</span>
+                  </Badge>
+                ) : user.nolg ? (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 px-1.5 font-mono text-[10px]"
+                  >
+                    {user.nolg}
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 px-1.5 text-[10px]"
+                  >
+                    Pelanggan
+                  </Badge>
+                )}
               </div>
             ) : null}
 
@@ -261,8 +266,43 @@ export function MobileMenu({
               ) : null}
             </ul>
 
-            {/* Zona Aksi Bawah (Autentikasi & Unduh Aplikasi) */}
-            <div className="mt-3 flex flex-col gap-2 border-t border-border/80 pt-3">
+            {/* Zona Aksi Bawah (Tema, Autentikasi & Unduh Aplikasi) */}
+            <div className="mt-2.5 flex flex-col gap-2 border-t border-border/80 pt-2.5">
+              <div className="flex items-center justify-between rounded-xl border border-border/75 bg-background/70 px-3 py-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Tema Tampilan
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Pilih tema tampilan"
+                  className="flex h-6.5 shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-muted/50 p-0.5"
+                >
+                  {[
+                    { value: "system", label: "Sistem", Icon: Monitor },
+                    { value: "light", label: "Terang", Icon: Sun },
+                    { value: "dark", label: "Gelap", Icon: Moon },
+                  ].map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-label={`Tema ${label.toLowerCase()}`}
+                      aria-checked={activeTheme === value}
+                      title={label}
+                      onClick={() => setTheme(value)}
+                      className={cn(
+                        "inline-flex size-5.5 items-center justify-center rounded-full transition-colors cursor-pointer",
+                        activeTheme === value
+                          ? "bg-background text-foreground shadow-2xs ring-1 ring-border"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Icon className="size-3" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {!isPending && !isAuthenticated ? (
                 <div className="grid grid-cols-2 gap-2">
                   <Link
