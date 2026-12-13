@@ -129,72 +129,69 @@ export function MobileMenu({
           />
           <div
             id="mobile-menu"
-            className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 p-3.5 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
+            className="animate-content-fade-up absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-border/90 bg-card/98 px-4 pt-1 pb-3.5 text-foreground shadow-2xl backdrop-blur-xl md:hidden"
           >
-            {/* Header Identitas Akun Ringkas Tanpa Avatar di Mobile */}
-            {isPending ? (
-              <div
-                aria-hidden="true"
-                className="mb-2 space-y-1.5 border-b border-border/80 pb-2.5"
-              >
-                <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
-                <div className="h-2.5 w-36 animate-pulse rounded bg-muted/70" />
-              </div>
-            ) : isAuthenticated && user ? (
-              <div className="mb-2 flex items-center justify-between gap-2.5 border-b border-border/80 pb-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      className="size-1.5 shrink-0 rounded-full bg-emerald-500"
-                    />
-                    <p className="truncate text-xs font-semibold text-foreground">
-                      {user.name}
+            {/* Daftar Baris Menu Seragam (Tinggi & Garis Pembatas Konsisten) */}
+            <div className="divide-y divide-border/80">
+              {/* Header Identitas Akun Ringkas Tanpa Avatar di Mobile */}
+              {isPending ? (
+                <div aria-hidden="true" className="space-y-1.5 py-3">
+                  <div className="h-3.5 w-28 animate-pulse rounded bg-muted" />
+                  <div className="h-2.5 w-36 animate-pulse rounded bg-muted/70" />
+                </div>
+              ) : isAuthenticated && user ? (
+                <div className="flex items-center justify-between gap-2.5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                      />
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {user.name}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {user.email}
                     </p>
                   </div>
-                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                    {user.email}
-                  </p>
+                  {isProfileLoading ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-4.5 w-20 shrink-0 animate-pulse rounded-md bg-muted"
+                    />
+                  ) : user.isInternal ? (
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 gap-1 px-1.5 text-[10px]"
+                    >
+                      <ShieldCheck className="size-2.5 text-primary" />
+                      <span>{user.role.replace(/_/g, " ")}</span>
+                    </Badge>
+                  ) : user.nolg ? (
+                    <Badge
+                      variant="outline"
+                      className="shrink-0 px-1.5 font-mono text-[10px]"
+                    >
+                      {user.nolg}
+                    </Badge>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className="shrink-0 px-1.5 text-[10px]"
+                    >
+                      Pelanggan
+                    </Badge>
+                  )}
                 </div>
-                {isProfileLoading ? (
-                  <span
-                    aria-hidden="true"
-                    className="h-4.5 w-20 shrink-0 animate-pulse rounded-md bg-muted"
-                  />
-                ) : user.isInternal ? (
-                  <Badge
-                    variant="secondary"
-                    className="shrink-0 gap-1 px-1.5 text-[10px]"
-                  >
-                    <ShieldCheck className="size-2.5 text-primary" />
-                    <span>{user.role.replace(/_/g, " ")}</span>
-                  </Badge>
-                ) : user.nolg ? (
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 px-1.5 font-mono text-[10px]"
-                  >
-                    {user.nolg}
-                  </Badge>
-                ) : (
-                  <Badge
-                    variant="outline"
-                    className="shrink-0 px-1.5 text-[10px]"
-                  >
-                    Pelanggan
-                  </Badge>
-                )}
-              </div>
-            ) : null}
+              ) : null}
 
-            {/* Daftar Navigasi Utama */}
-            <ul>
               {isAuthenticated && !isProfileLoading && user?.isInternal ? (
-                <li className="border-b border-border/80">
+                <div>
                   <Link
                     href="/dashboard"
                     onClick={close}
-                    className="flex items-center justify-between py-3 text-label-14 font-semibold text-foreground transition-colors hover:text-primary"
+                    className="flex h-11 items-center justify-between text-label-14 font-semibold text-foreground transition-colors hover:text-primary"
                   >
                     <span className="flex items-center gap-2">
                       <LayoutDashboard className="size-4 text-primary" />
@@ -202,7 +199,7 @@ export function MobileMenu({
                     </span>
                     <ArrowRight className="size-4 text-muted-foreground" />
                   </Link>
-                </li>
+                </div>
               ) : null}
 
               {mainNavLinks.map((link) => {
@@ -211,16 +208,13 @@ export function MobileMenu({
                   pathname.startsWith(`${link.href}/`)
 
                 return (
-                  <li
-                    key={link.href}
-                    className="border-b border-border/80 last:border-b-0"
-                  >
+                  <div key={link.href}>
                     <Link
                       href={link.href}
                       onClick={close}
                       aria-current={isActive ? "page" : undefined}
                       className={cn(
-                        "flex items-center justify-between py-3 text-label-14 transition-colors",
+                        "flex h-11 items-center justify-between text-label-14 transition-colors",
                         isActive
                           ? "font-semibold text-[#0070f3] dark:text-sky-400"
                           : "font-medium text-foreground hover:text-primary"
@@ -234,12 +228,48 @@ export function MobileMenu({
                         />
                       ) : null}
                     </Link>
-                  </li>
+                  </div>
                 )
               })}
 
+              {/* Baris Tema Tampilan — Sejajar penuh tanpa kotak border rounded */}
+              <div className="flex h-11 items-center justify-between">
+                <span className="text-label-14 font-medium text-foreground">
+                  Tema Tampilan
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Pilih tema tampilan"
+                  className="flex h-7 shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-muted/50 p-0.5"
+                >
+                  {[
+                    { value: "system", label: "Sistem", Icon: Monitor },
+                    { value: "light", label: "Terang", Icon: Sun },
+                    { value: "dark", label: "Gelap", Icon: Moon },
+                  ].map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-label={`Tema ${label.toLowerCase()}`}
+                      aria-checked={activeTheme === value}
+                      title={label}
+                      onClick={() => setTheme(value)}
+                      className={cn(
+                        "inline-flex size-6 items-center justify-center rounded-full transition-colors cursor-pointer",
+                        activeTheme === value
+                          ? "bg-background text-foreground shadow-2xs ring-1 ring-border"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {isAuthenticated && user ? (
-                <li className="border-t border-border/80">
+                <div>
                   <button
                     type="button"
                     disabled={signingOut}
@@ -257,52 +287,17 @@ export function MobileMenu({
                         setSigningOut(false)
                       }
                     }}
-                    className="flex w-full items-center justify-between py-3 text-left text-label-14 font-medium text-destructive transition-opacity hover:opacity-80 cursor-pointer"
+                    className="flex h-11 w-full items-center justify-between text-left text-label-14 font-medium text-destructive transition-opacity hover:opacity-80 cursor-pointer"
                   >
                     <span>{signingOut ? "Mengakhiri sesi…" : "Keluar"}</span>
                     <LogOut className="size-4" />
                   </button>
-                </li>
-              ) : null}
-            </ul>
-
-            {/* Zona Aksi Bawah (Tema, Autentikasi & Unduh Aplikasi) */}
-            <div className="mt-2.5 flex flex-col gap-2 border-t border-border/80 pt-2.5">
-              <div className="flex items-center justify-between rounded-xl border border-border/75 bg-background/70 px-3 py-1.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Tema Tampilan
-                </span>
-                <div
-                  role="radiogroup"
-                  aria-label="Pilih tema tampilan"
-                  className="flex h-6.5 shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-muted/50 p-0.5"
-                >
-                  {[
-                    { value: "system", label: "Sistem", Icon: Monitor },
-                    { value: "light", label: "Terang", Icon: Sun },
-                    { value: "dark", label: "Gelap", Icon: Moon },
-                  ].map(({ value, label, Icon }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-label={`Tema ${label.toLowerCase()}`}
-                      aria-checked={activeTheme === value}
-                      title={label}
-                      onClick={() => setTheme(value)}
-                      className={cn(
-                        "inline-flex size-5.5 items-center justify-center rounded-full transition-colors cursor-pointer",
-                        activeTheme === value
-                          ? "bg-background text-foreground shadow-2xs ring-1 ring-border"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <Icon className="size-3" />
-                    </button>
-                  ))}
                 </div>
-              </div>
+              ) : null}
+            </div>
 
+            {/* Zona Aksi Bawah (Autentikasi & Unduh Aplikasi) */}
+            <div className="flex flex-col gap-2 border-t border-border/80 pt-3">
               {!isPending && !isAuthenticated ? (
                 <div className="grid grid-cols-2 gap-2">
                   <Link

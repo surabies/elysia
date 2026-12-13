@@ -132,28 +132,17 @@ export function SiteHeader() {
                 variant="desktop"
               />
             ) : (
-              <>
-                {/* Desktop: Primary Pill CTA "Masuk" */}
-                <Link
-                  href={authNavLink.href}
-                  className="hidden h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-4 text-label-13 font-medium whitespace-nowrap text-background shadow-xs transition-all duration-150 hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex animate-in fade-in zoom-in-95"
-                >
-                  <span>{authNavLink.label}</span>
-                  <ArrowRight
-                    className="size-3.5 shrink-0 opacity-80"
-                    aria-hidden="true"
-                  />
-                </Link>
-
-                {/* Mobile: Tombol Masuk Ringkas Sebelah Hamburger */}
-                <Link
-                  href={authNavLink.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="android-pressable inline-flex h-8.5 shrink-0 items-center justify-center rounded-xl bg-foreground px-3 text-xs font-medium whitespace-nowrap text-background shadow-2xs transition-all duration-150 hover:opacity-90 active:scale-[0.98] md:hidden animate-in fade-in zoom-in-95"
-                >
-                  {authNavLink.label}
-                </Link>
-              </>
+              /* Desktop: Primary Pill CTA "Masuk" (di Mobile disembunyikan agar header ringkas; akses Masuk tersedia di menu Hamburger) */
+              <Link
+                href={authNavLink.href}
+                className="hidden h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-4 text-label-13 font-medium whitespace-nowrap text-background shadow-xs transition-all duration-150 hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex animate-in fade-in zoom-in-95"
+              >
+                <span>{authNavLink.label}</span>
+                <ArrowRight
+                  className="size-3.5 shrink-0 opacity-80"
+                  aria-hidden="true"
+                />
+              </Link>
             )}
 
             {/* 6. Hamburger Menu (< md) */}
