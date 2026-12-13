@@ -1,7 +1,8 @@
 {
   "expo": {
-    "name": "Cater Petugas",
+    "name": "Tirtawening Petugas",
     "slug": "cater-petugas",
+    "scheme": "tirtawening-petugas",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
