@@ -22,7 +22,12 @@
     "db:seed:accounts": "bun --filter \"@cater/db\" db:seed:accounts",
     "db:seed:area-layanan": "bun --filter \"@cater/db\" db:seed:area-layanan",
     "db:seed:pengaduan": "bun --filter \"@cater/db\" db:seed:pengaduan",
-    "cater:import": "bun packages/db/src/etl/import-progres-cater.ts --all"
+    "cater:import": "bun packages/db/src/etl/import-progres-cater.ts --all",
+    "mobile:pelanggan": "bun --filter \"@cater/mobile-pelanggan\" start",
+    "mobile:pelanggan:web": "bun --filter \"@cater/mobile-pelanggan\" web",
+    "mobile:pelanggan:android": "bun --filter \"@cater/mobile-pelanggan\" android",
+    "mobile:petugas": "bun --filter \"@cater/mobile-petugas\" start",
+    "mobile:petugas:web": "bun --filter \"@cater/mobile-petugas\" web"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

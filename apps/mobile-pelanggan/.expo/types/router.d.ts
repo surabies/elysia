@@ -1,0 +1,14 @@
+/* eslint-disable */
+import * as Router from 'expo-router';
+
+export * from 'expo-router';
+
+declare module 'expo-router' {
+  export namespace ExpoRouter {
+    export interface __routes<T extends string | object = string> {
+      hrefInputParams: { pathname: Router.RelativePathString, params?: Router.UnknownInputParams } | { pathname: Router.ExternalPathString, params?: Router.UnknownInputParams } | { pathname: `/_sitemap`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/akun` | `/akun`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}` | `/`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/lapor-meter` | `/lapor-meter`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/pengaduan` | `/pengaduan`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/tagihan` | `/tagihan`; params?: Router.UnknownInputParams; };
+      hrefOutputParams: { pathname: Router.RelativePathString, params?: Router.UnknownOutputParams } | { pathname: Router.ExternalPathString, params?: Router.UnknownOutputParams } | { pathname: `/_sitemap`; params?: Router.UnknownOutputParams; } | { pathname: `${'/(tabs)'}/akun` | `/akun`; params?: Router.UnknownOutputParams; } | { pathname: `${'/(tabs)'}` | `/`; params?: Router.UnknownOutputParams; } | { pathname: `${'/(tabs)'}/lapor-meter` | `/lapor-meter`; params?: Router.UnknownOutputParams; } | { pathname: `${'/(tabs)'}/pengaduan` | `/pengaduan`; params?: Router.UnknownOutputParams; } | { pathname: `${'/(tabs)'}/tagihan` | `/tagihan`; params?: Router.UnknownOutputParams; };
+      href: Router.RelativePathString | Router.ExternalPathString | `/_sitemap${`?${string}` | `#${string}` | ''}` | `${'/(tabs)'}/akun${`?${string}` | `#${string}` | ''}` | `/akun${`?${string}` | `#${string}` | ''}` | `${'/(tabs)'}${`?${string}` | `#${string}` | ''}` | `/${`?${string}` | `#${string}` | ''}` | `${'/(tabs)'}/lapor-meter${`?${string}` | `#${string}` | ''}` | `/lapor-meter${`?${string}` | `#${string}` | ''}` | `${'/(tabs)'}/pengaduan${`?${string}` | `#${string}` | ''}` | `/pengaduan${`?${string}` | `#${string}` | ''}` | `${'/(tabs)'}/tagihan${`?${string}` | `#${string}` | ''}` | `/tagihan${`?${string}` | `#${string}` | ''}` | { pathname: Router.RelativePathString, params?: Router.UnknownInputParams } | { pathname: Router.ExternalPathString, params?: Router.UnknownInputParams } | { pathname: `/_sitemap`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/akun` | `/akun`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}` | `/`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/lapor-meter` | `/lapor-meter`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/pengaduan` | `/pengaduan`; params?: Router.UnknownInputParams; } | { pathname: `${'/(tabs)'}/tagihan` | `/tagihan`; params?: Router.UnknownInputParams; };
+    }
+  }
+}
