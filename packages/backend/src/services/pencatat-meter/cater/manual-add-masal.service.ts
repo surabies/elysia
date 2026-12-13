@@ -13,7 +13,9 @@ import {
   petugasCater,
   kelurahan,
   getActivePeriode,
+  periodePenagihan,
 } from '@cater/db';
+import { acquirePeriodeLockInTx } from '../../penagihan/closing/closing-lock';
 import { PEMAKAIAN_MINIMUM_PERDIR } from "@cater/backend/domain/taksasi/taksasi.engine";
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
 import { aturanAnomaliService } from './aturan-anomali.service';
@@ -362,49 +364,61 @@ export class ManualAddMasalService {
     const now = new Date();
     const { rules, maps, versi } = await aturanAnomaliService.getCachedEngineContext();
 
-    // Batch upsert per pelanggan & sinkronkan status DPM daftar_catat
-    for (const item of items) {
-      const caterId = `cater-${periode}-${item.nolg}`;
+    await db.transaction(async (tx) => {
+      await acquirePeriodeLockInTx(tx, periode);
 
-      const evalRes = evaluasiAnomaliBaris(
-        {
-          stml: Number(item.stml),
-          stma: Number(item.stml),
-          pakaiM3: Number(item.pakaiM3),
-          pakaiLalu: null,
-          kodeTmss: null,
-        },
-        rules,
-        maps,
-        versi
-      );
+      const [periodeRow] = await tx
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, periode));
+      if (periodeRow?.status === 'TERKUNCI') {
+        throw new Error(
+          `Periode ${periode} sudah dikunci (TERKUNCI). Eksekusi taksasi masal ditolak untuk menjaga integritas data tagihan.`
+        );
+      }
 
-      await db
-        .insert(caterBacaMeter)
-        .values({
-          id: caterId,
-          thbl: periode,
-          nolg: item.nolg,
-          ruteKode: item.ruteKode ?? undefined,
-          stml: String(item.stml),
-          stma: String(item.stml),
-          pakaiM3: String(item.pakaiM3),
-          pakaiTagih: String(item.pakaiM3),
-          ketCatat: 'Taksasi Perdir',
-          metodeCatat: 'OFFSITE',
-          sumberCatat: 'MANUAL',
-          statusVerifikasi: 'SUBMITTED',
-          isAnomali: evalRes.isAnomali,
-          kodeAnomaliUtama: evalRes.kodeUtama,
-          kodeAnomaliList: evalRes.kodeList,
-          aturanVersi: versi,
-          catatan: fullCatatan,
-          tglCatat: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
-          set: {
+      const targetNolgs = items.map((item) => item.nolg);
+      const lockedReadings = await tx
+        .select({ nolg: caterBacaMeter.nolg })
+        .from(caterBacaMeter)
+        .where(
+          and(
+            eq(caterBacaMeter.thbl, periode),
+            inArray(caterBacaMeter.nolg, targetNolgs),
+            eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING')
+          )
+        )
+        .limit(1);
+      if (lockedReadings.length > 0) {
+        throw new Error(
+          `Bacaan pelanggan ${lockedReadings[0].nolg} pada periode ${periode} sudah berstatus LOCKED_BILLING dan tidak dapat ditimpa.`
+        );
+      }
+
+      // Batch upsert per pelanggan & sinkronkan status DPM daftar_catat
+      for (const item of items) {
+        const caterId = `cater-${periode}-${item.nolg}`;
+
+        const evalRes = evaluasiAnomaliBaris(
+          {
+            stml: Number(item.stml),
+            stma: Number(item.stml),
+            pakaiM3: Number(item.pakaiM3),
+            pakaiLalu: null,
+            kodeTmss: null,
+          },
+          rules,
+          maps,
+          versi
+        );
+
+        await tx
+          .insert(caterBacaMeter)
+          .values({
+            id: caterId,
+            thbl: periode,
+            nolg: item.nolg,
+            ruteKode: item.ruteKode ?? undefined,
             stml: String(item.stml),
             stma: String(item.stml),
             pakaiM3: String(item.pakaiM3),
@@ -418,20 +432,40 @@ export class ManualAddMasalService {
             kodeAnomaliList: evalRes.kodeList,
             aturanVersi: versi,
             catatan: fullCatatan,
+            tglCatat: now,
             updatedAt: now,
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
+            set: {
+              stml: String(item.stml),
+              stma: String(item.stml),
+              pakaiM3: String(item.pakaiM3),
+              pakaiTagih: String(item.pakaiM3),
+              ketCatat: 'Taksasi Perdir',
+              metodeCatat: 'OFFSITE',
+              sumberCatat: 'MANUAL',
+              statusVerifikasi: 'SUBMITTED',
+              isAnomali: evalRes.isAnomali,
+              kodeAnomaliUtama: evalRes.kodeUtama,
+              kodeAnomaliList: evalRes.kodeList,
+              aturanVersi: versi,
+              catatan: fullCatatan,
+              updatedAt: now,
+            },
+          });
 
-      await db
-        .update(daftarCatat)
-        .set({
-          status: 'DICATAT',
-          selesaiAt: now,
-          catatan: fullCatatan,
-          updatedAt: now,
-        })
-        .where(and(eq(daftarCatat.periode, periode), eq(daftarCatat.nolg, item.nolg)));
-    }
+        await tx
+          .update(daftarCatat)
+          .set({
+            status: 'DICATAT',
+            selesaiAt: now,
+            catatan: fullCatatan,
+            updatedAt: now,
+          })
+          .where(and(eq(daftarCatat.periode, periode), eq(daftarCatat.nolg, item.nolg)));
+      }
+    });
 
     return {
       success: true,

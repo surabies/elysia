@@ -1,6 +1,7 @@
 'use client';
 
-import { startTransition, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
 import { errorMessage, request } from '../lib/cater-simulator-api';
 import type {
   AuditEntry,
@@ -18,7 +19,11 @@ export function useCaterSimulator() {
   const [customerNumber, setCustomerNumber] = useState('');
   const [loadingRoutes, setLoadingRoutes] = useState(true);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
-  const [pageError, setPageError] = useState<string | null>(null);
+  const [pageError, setPageErrorState] = useState<string | null>(null);
+  const setPageError = useCallback((msg: string | null) => {
+    setPageErrorState(msg);
+    if (msg) toast.error(msg);
+  }, []);
 
   const [stml, setStml] = useState('');
   const [stma, setStma] = useState('');
@@ -35,8 +40,16 @@ export function useCaterSimulator() {
   const [overwriteConfirmed, setOverwriteConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedReading, setSavedReading] = useState<ReadingResult | null>(null);
-  const [savedMessage, setSavedMessage] = useState<string | null>(null);
-  const [operationError, setOperationError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessageState] = useState<string | null>(null);
+  const [operationError, setOperationErrorState] = useState<string | null>(null);
+  const setSavedMessage = useCallback((msg: string | null) => {
+    setSavedMessageState(msg);
+    if (msg) toast.success(msg);
+  }, []);
+  const setOperationError = useCallback((msg: string | null) => {
+    setOperationErrorState(msg);
+    if (msg) toast.error(msg);
+  }, []);
   const [stageNote, setStageNote] = useState('');
   const [adjustedStand, setAdjustedStand] = useState('');
   const [correctedStand, setCorrectedStand] = useState('');
@@ -44,7 +57,11 @@ export function useCaterSimulator() {
   const [ticketNumber, setTicketNumber] = useState('');
   const [busyAction, setBusyAction] = useState(false);
   const [auditRows, setAuditRows] = useState<AuditEntry[]>([]);
-  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditError, setAuditErrorState] = useState<string | null>(null);
+  const setAuditError = useCallback((msg: string | null) => {
+    setAuditErrorState(msg);
+    if (msg) toast.warning(`Riwayat audit tidak dapat dimuat: ${msg}`);
+  }, []);
 
   const selectedCustomer = customers.find((customer) => customer.nolg === customerNumber) ?? null;
   const selectedRoute = routes.find((route) => route.kode === routeCode) ?? null;

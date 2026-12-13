@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Search, TriangleAlert, Ticket, Sparkles } from "@/components/ui/hugeicons-compat"
+import { Search, TriangleAlert, Ticket } from "@/components/ui/hugeicons-compat"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Input } from "@/components/ui/input"
 import {
@@ -64,7 +64,7 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
                 htmlFor="nomorTiket"
                 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-foreground uppercase truncate"
               >
-                <Ticket className="size-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
+                <Ticket className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">Nomor Tiket Pengaduan</span>
               </FieldLabel>
               <span className="font-mono text-[10px] sm:text-[11px] text-muted-foreground shrink-0">
@@ -119,9 +119,8 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
               <button
                 type="button"
                 onClick={() => setNomor("BP012611190001")}
-                className="android-pressable inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
+                className="android-pressable inline-flex cursor-pointer items-center rounded-md border border-border/80 bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground sm:text-[11px]"
               >
-                <Sparkles className="size-2.5 sm:size-3 text-amber-500" />
                 Contoh: BP012611190001
               </button>
             </div>

@@ -1,7 +1,10 @@
 ﻿'use client';
 
 import * as React from 'react';
-import type { FeedbackNotice } from '@/features/penagihan/closing/components/shared';
+import {
+  notifyFeedbackToast,
+  type FeedbackNotice,
+} from '@/features/penagihan/closing/components/shared';
 import {
   fetchCekSelisihData,
   fetchPeriodeKerjaInfo,
@@ -36,7 +39,10 @@ export function useCekSelisih() {
   );
   const [loadingState, setLoading] = React.useState(() => !initialCachedData);
   const [refreshing, setRefreshing] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
+  const feedback: FeedbackNotice | null = null;
+  const setFeedback = React.useCallback((notice: FeedbackNotice | null) => {
+    notifyFeedbackToast(notice);
+  }, []);
   const data =
     storedData?.periode === periode
       ? storedData

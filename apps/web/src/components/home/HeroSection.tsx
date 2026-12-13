@@ -29,52 +29,16 @@ export function HeroSection({ content }: HeroSectionProps) {
       className="section-white relative isolate w-full overflow-hidden bg-transparent text-foreground"
     >
       {/* ====================================================================
-          HERO AMBIENT BLUE + EMERALD GLOW & CROSSHAIR ANCHORS
-          Menyatu langsung dengan garis kisi global di LandingShell
+          HERO ARCHITECTURAL GRID & SUBTLE TOP DEPTH
           ==================================================================== */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
         <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(62% 55% at 74% 40%, rgba(0, 112, 243, 0.07) 0%, rgba(16, 185, 129, 0.035) 48%, transparent 100%), radial-gradient(48% 42% at 24% 25%, rgba(0, 112, 243, 0.045) 0%, rgba(16, 185, 129, 0.03) 55%, transparent 100%)',
-          }}
-        />
-
-        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,currentColor_1px,transparent_1px),linear-gradient(to_bottom,currentColor_1px,transparent_1px)] bg-[size:62px_62px] text-foreground/[0.05] dark:text-foreground/[0.06] [mask-image:radial-gradient(ellipse_65%_55%_at_50%_15%,#000_15%,transparent_80%)] [-webkit-mask-image:radial-gradient(ellipse_65%_55%_at_50%_15%,#000_15%,transparent_80%)]"
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,currentColor_1px,transparent_1px),linear-gradient(to_bottom,currentColor_1px,transparent_1px)] bg-[size:64px_64px] text-foreground/[0.035] dark:text-foreground/[0.045] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_15%,#000_10%,transparent_75%)] [-webkit-mask-image:radial-gradient(ellipse_60%_50%_at_50%_15%,#000_10%,transparent_75%)]"
         />
-
-        <div className="mx-auto hidden md:block h-full max-w-360 px-4 lg:px-12 relative">
-          <div className="h-full w-full relative">
-            <svg
-              className="absolute -left-[4.5px] top-3 size-[9px] text-muted-foreground/40"
-              viewBox="0 0 9 9"
-              fill="none"
-            >
-              <path
-                d="M4.5 0V9M0 4.5H9"
-                stroke="currentColor"
-                strokeWidth="1"
-              />
-            </svg>
-            <svg
-              className="absolute -right-[4.5px] top-3 size-[9px] text-muted-foreground/40"
-              viewBox="0 0 9 9"
-              fill="none"
-            >
-              <path
-                d="M4.5 0V9M0 4.5H9"
-                stroke="currentColor"
-                strokeWidth="1"
-              />
-            </svg>
-          </div>
-        </div>
       </div>
 
       {/* Main Content Container */}
@@ -107,16 +71,12 @@ export function HeroSection({ content }: HeroSectionProps) {
           {/* Kolom Video: Rasio penuh 4:5, tetap responsif untuk layar mobile */}
           <motion.div
             style={{ y: videoY, scale: videoScale }}
-            className="relative w-full flex justify-center md:justify-end max-md:order-1"
+            className="relative flex w-full justify-center max-md:order-1 md:justify-end"
           >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -inset-4 rounded-4xl bg-linear-to-tr from-[#0070f3]/12 via-emerald-500/8 to-transparent blur-2xl"
-            />
-            <div className="relative w-full aspect-4/5 md:max-h-220 rounded-2xl md:rounded-3xl overflow-hidden bg-neutral-950 shadow-xl md:shadow-2xl shadow-neutral-950/15 ring-1 ring-neutral-900/10">
+            <div className="relative aspect-4/5 w-full overflow-hidden rounded-2xl bg-neutral-950 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.16)] ring-1 ring-border/80 md:max-h-220 md:rounded-3xl">
               <HlsVideo
                 src={content.videoSrc}
-                className="w-full h-full object-cover"
+                className="h-full w-full object-cover"
               />
             </div>
           </motion.div>

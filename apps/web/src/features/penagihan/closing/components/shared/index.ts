@@ -8,6 +8,7 @@ export {
 } from './PeriodFilterBar';
 export {
   StatusFeedbackBanner,
+  notifyFeedbackToast,
   type FeedbackNotice,
   type StatusFeedbackBannerProps,
 } from './StatusFeedbackBanner';

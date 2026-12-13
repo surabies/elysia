@@ -59,19 +59,10 @@ export function SiteFooter({ compactMobile = false }: { compactMobile?: boolean 
   return (
     <footer
       className={cn(
-        "relative overflow-hidden border-t border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 text-foreground lg:pt-16 lg:pb-8",
-        compactMobile ? "pt-7 pb-6" : "pt-12 pb-8"
+        "relative overflow-hidden border-t border-border/75 bg-background text-foreground lg:pt-16 lg:pb-10",
+        compactMobile ? "pt-7 pb-6" : "pt-11 pb-8"
       )}
     >
-      {/* Soft Gradient Blur Orbs (selaras dengan Card Total Estimasi) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-28 -right-24 size-96 rounded-full bg-sky-400/20 dark:bg-sky-500/18 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-28 -left-24 size-96 rounded-full bg-emerald-400/18 dark:bg-emerald-500/14 blur-3xl"
-      />
 
       {/* Footer utama (Selebar Navbar max-w-360 px-4 lg:px-12) */}
       <div className="relative z-10 mx-auto flex w-full max-w-360 flex-wrap px-4 pb-2 lg:px-12 lg:pb-8">
@@ -153,7 +144,7 @@ export function SiteFooter({ compactMobile = false }: { compactMobile?: boolean 
 
         <AppStoreButtons
           className={cn("my-5 lg:hidden", compactMobile && "hidden")}
-          buttonClassName="uppercase"
+          buttonClassName="normal-case"
         />
 
         <span className="mt-4 mb-1 block text-xs lg:text-copy-13 lg:order-first lg:m-0 font-medium text-foreground">

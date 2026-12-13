@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, ArrowRight, X } from 'lucide-react'
+import { startNavigationProgress } from '@/components/layout/NavigationProgress'
 
 export function HeroCommandHub() {
   const router = useRouter()
@@ -15,23 +16,23 @@ export function HeroCommandHub() {
     if (!clean) return
 
     // Deteksi jika berupa kode tiket aduan (misal ADU-... atau BP...)
+    let destination: string
     if (
       clean.toUpperCase().startsWith('ADU') ||
       clean.toUpperCase().startsWith('BP') ||
       clean.includes('-')
     ) {
-      router.push(`/pengaduan-air?tab=lacak&nomor=${encodeURIComponent(clean)}`)
-      return
+      destination = `/pengaduan-air?tab=lacak&nomor=${encodeURIComponent(clean)}`
+    } else if (tabTujuan === 'tagihan') {
+      destination = `/cek-tagihan?nomor=${encodeURIComponent(clean)}`
+    } else if (tabTujuan === 'lapor') {
+      destination = `/lapor-meter?tab=lapor&nomor=${encodeURIComponent(clean)}`
+    } else {
+      destination = `/pengaduan-air?tab=lacak&nomor=${encodeURIComponent(clean)}`
     }
 
-    // Jika nomor sambungan pelanggan (11 digit)
-    if (tabTujuan === 'tagihan') {
-      router.push(`/cek-tagihan?nomor=${encodeURIComponent(clean)}`)
-    } else if (tabTujuan === 'lapor') {
-      router.push(`/lapor-meter?tab=lapor&nomor=${encodeURIComponent(clean)}`)
-    } else {
-      router.push(`/pengaduan-air?tab=lacak&nomor=${encodeURIComponent(clean)}`)
-    }
+    startNavigationProgress(destination)
+    router.push(destination)
   }
 
   return (

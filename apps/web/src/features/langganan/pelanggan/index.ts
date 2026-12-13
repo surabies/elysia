@@ -10,6 +10,7 @@ export { ModalEditKontak } from './components/ModalEditKontak';
 export { PindahTarifView } from './components/PindahTarifView';
 export { SimulasiDampakTarif } from './components/SimulasiDampakTarif';
 export { MutasiPelangganView } from './components/MutasiPelangganView';
+export { MutasiPbpkLanggananView } from './components/MutasiPbpkLanggananView';
 export { RingkasanGpsKpi } from './components/RingkasanGpsKpi';
 export { ModalGeotagging } from './components/ModalGeotagging';
 export { GeotaggingPelangganView } from './components/GeotaggingPelangganView';

@@ -31,9 +31,12 @@ import {
   wilayahAdministrasi,
   masterKondisiCatat,
   getActivePeriode,
+  nextPeriode,
   riwayatRNomor,
   periodePenagihan,
 } from '@cater/db';
+import { acquirePeriodeLockInTx } from '../../penagihan/closing/closing-lock';
+import { assertPeriodeValid } from '../../penagihan/closing/closing-validation';
 import {
   isCloudinaryConfigured,
   uploadToCloudinary,
@@ -376,9 +379,53 @@ export class ImportDataService {
       }
     >();
 
+    // Fase 0: Pratinjau periode dari nama berkas agar berkas periode TERKUNCI langsung ditolak SEBELUM ditulis ke disk
+    const parsedEntries: Array<{ file: FotoUploadFileItem; parsed: ParsedPhotoInfo | null }> =
+      validFiles.map((file) => ({
+        file,
+        parsed: this.parsePhotoFileName(file.fileName),
+      }));
+
+    const candidateThbls = Array.from(
+      new Set(
+        parsedEntries
+          .map((e) => e.parsed?.thbl)
+          .filter((thbl): thbl is string => Boolean(thbl))
+      )
+    );
+
+    const lockedPhotoPeriodes = new Set<string>();
+    if (candidateThbls.length > 0) {
+      const lockedRows = await db
+        .select({ periode: periodePenagihan.periode })
+        .from(periodePenagihan)
+        .where(
+          and(
+            inArray(periodePenagihan.periode, candidateThbls),
+            eq(periodePenagihan.status, 'TERKUNCI')
+          )
+        );
+      for (const row of lockedRows) {
+        lockedPhotoPeriodes.add(row.periode);
+      }
+
+      const lockedBillingRows = await db
+        .select({ thbl: caterBacaMeter.thbl })
+        .from(caterBacaMeter)
+        .where(
+          and(
+            inArray(caterBacaMeter.thbl, candidateThbls),
+            eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING')
+          )
+        )
+        .groupBy(caterBacaMeter.thbl);
+      for (const row of lockedBillingRows) {
+        lockedPhotoPeriodes.add(row.thbl);
+      }
+    }
+
     // Fase 1: Parse dan simpan berkas (belum dihitung sukses DB)
-    for (const file of validFiles) {
-      const parsed = this.parsePhotoFileName(file.fileName);
+    for (const { file, parsed } of parsedEntries) {
       if (!parsed) {
         results.gagal++;
         results.detail.push({
@@ -386,6 +433,19 @@ export class ImportDataService {
           status: 'FAILED',
           error:
             'Format nama berkas tidak valid. Harus sesuai standar: {THBL}_{JENIS}_{NOLG}.jpg (contoh: 202601_stand_00703600750.jpg)',
+        });
+        continue;
+      }
+
+      if (lockedPhotoPeriodes.has(parsed.thbl)) {
+        results.gagal++;
+        results.detail.push({
+          fileName: file.fileName,
+          nolg: parsed.nolg,
+          thbl: parsed.thbl,
+          jenis: parsed.jenis,
+          status: 'FAILED',
+          error: `Periode ${parsed.thbl} sudah dikunci (TERKUNCI). Unggah foto backup ditolak untuk menjaga integritas arsip tagihan.`,
         });
         continue;
       }
@@ -434,11 +494,39 @@ export class ImportDataService {
       }
     }
 
-    // Fase 2: Sinkronisasi ke tabel cater_baca_meter dalam satu transaksi
+    if (grouped.size === 0) {
+      return results;
+    }
+
+    // Fase 2: Sinkronisasi ke tabel cater_baca_meter dalam satu transaksi dengan kunci periode
     try {
       await db.transaction(async (tx) => {
+        const groupedThbls = Array.from(
+          new Set(Array.from(grouped.values()).map((e) => e.thbl))
+        ).sort();
+        for (const thbl of groupedThbls) {
+          await acquirePeriodeLockInTx(tx, thbl);
+        }
+
+        const lockedInTxRows = await tx
+          .select({ periode: periodePenagihan.periode })
+          .from(periodePenagihan)
+          .where(
+            and(
+              inArray(periodePenagihan.periode, groupedThbls),
+              eq(periodePenagihan.status, 'TERKUNCI')
+            )
+          );
+        const lockedInTx = new Set(lockedInTxRows.map((r) => r.periode));
+
         for (const [, entry] of grouped.entries()) {
           try {
+            if (lockedInTx.has(entry.thbl)) {
+              throw new Error(
+                `Periode ${entry.thbl} sudah dikunci (TERKUNCI). Unggah foto backup dibatalkan untuk menjaga integritas data.`
+              );
+            }
+
             const [existing] = await tx
               .select({
                 id: caterBacaMeter.id,
@@ -450,6 +538,12 @@ export class ImportDataService {
               .where(
                 sql`${caterBacaMeter.thbl} = ${entry.thbl} AND ${caterBacaMeter.nolg} = ${entry.nolg}`
               );
+
+            if (existing?.statusVerifikasi === 'LOCKED_BILLING') {
+              throw new Error(
+                `Bacaan pelanggan ${entry.nolg} pada periode ${entry.thbl} sudah dikunci (LOCKED_BILLING) dan tidak dapat dimodifikasi.`
+              );
+            }
 
             if (existing) {
               const updatedCatatan =
@@ -840,11 +934,18 @@ export class ImportDataService {
 
       try {
         await db.transaction(async (tx) => {
-          // Pengecekan status periode di dalam transaksi untuk mencegah race condition
+          await acquirePeriodeLockInTx(tx, thbl);
+
+          // Pengecekan status periode & LOCKED_BILLING di dalam transaksi untuk mencegah race condition
           const [periodeRow] = await tx.execute(sql`
             SELECT status FROM periode_penagihan WHERE periode = ${thbl} LIMIT 1
           `);
-          const isLocked = periodeRow ? String((periodeRow as any).status) === 'TERKUNCI' : false;
+          const [lockedBillingRow] = await tx.execute(sql`
+            SELECT 1 AS locked FROM cater_baca_meter WHERE thbl = ${thbl} AND status_verifikasi = 'LOCKED_BILLING' LIMIT 1
+          `);
+          const isLocked =
+            (periodeRow ? String((periodeRow as any).status) === 'TERKUNCI' : false) ||
+            Boolean(lockedBillingRow);
 
           if (isLocked) {
             for (const item of uniqueBatch) {
@@ -1392,44 +1493,90 @@ export class ImportDataService {
 
     for (const item of items) {
       try {
-        const [cust] = await db
-          .select({ nolg: pelanggan.nolg, ruteKode: pelanggan.ruteKode })
-          .from(pelanggan)
-          .where(eq(pelanggan.nolg, item.nolg));
+        assertPeriodeValid(item.thbl, 'Periode bacaan');
 
-        if (!cust) {
-          throw new Error(`Pelanggan ${item.nolg} tidak ditemukan di master database.`);
-        }
+        await db.transaction(async (tx) => {
+          await acquirePeriodeLockInTx(tx, item.thbl);
 
-        const pakaiM3 = item.pakaiM3 ?? Math.max(0, item.stma - item.stml);
-        const ruteKodeFinal = item.ruteKode || cust.ruteKode || null;
-        const tglCatat = item.tglCatat ? new Date(item.tglCatat) : new Date();
+          const [periodeRow] = await tx
+            .select({ status: periodePenagihan.status })
+            .from(periodePenagihan)
+            .where(eq(periodePenagihan.periode, item.thbl));
+          if (periodeRow?.status === 'TERKUNCI') {
+            throw new Error(
+              `Periode ${item.thbl} sudah dikunci (TERKUNCI). Pemulihan data pencatatan ditolak untuk menjaga integritas data tagihan.`
+            );
+          }
 
-        const evalRes = evaluasiAnomaliBaris(
-          {
-            stml: Number(item.stml),
-            stma: Number(item.stma),
-            pakaiM3: Number(pakaiM3),
-            pakaiLalu: null,
-            kodeTmss: item.ketCatat || null,
-          },
-          rules,
-          maps,
-          versi
-        );
+          const [cust] = await tx
+            .select({ nolg: pelanggan.nolg, ruteKode: pelanggan.ruteKode })
+            .from(pelanggan)
+            .where(eq(pelanggan.nolg, item.nolg));
 
-        const [existing] = await db
-          .select({ id: caterBacaMeter.id })
-          .from(caterBacaMeter)
-          .where(
-            sql`${caterBacaMeter.thbl} = ${item.thbl} AND ${caterBacaMeter.nolg} = ${item.nolg}`
+          if (!cust) {
+            throw new Error(`Pelanggan ${item.nolg} tidak ditemukan di master database.`);
+          }
+
+          const pakaiM3 = item.pakaiM3 ?? Math.max(0, item.stma - item.stml);
+          const ruteKodeFinal = item.ruteKode || cust.ruteKode || null;
+          const tglCatat = item.tglCatat ? new Date(item.tglCatat) : new Date();
+
+          const evalRes = evaluasiAnomaliBaris(
+            {
+              stml: Number(item.stml),
+              stma: Number(item.stma),
+              pakaiM3: Number(pakaiM3),
+              pakaiLalu: null,
+              kodeTmss: item.ketCatat || null,
+            },
+            rules,
+            maps,
+            versi
           );
 
-        if (existing) {
-          // Update data pencatatan tanpa menghapus URL foto yang sudah ada
-          await db
-            .update(caterBacaMeter)
-            .set({
+          const [existing] = await tx
+            .select({
+              id: caterBacaMeter.id,
+              statusVerifikasi: caterBacaMeter.statusVerifikasi,
+            })
+            .from(caterBacaMeter)
+            .where(
+              sql`${caterBacaMeter.thbl} = ${item.thbl} AND ${caterBacaMeter.nolg} = ${item.nolg}`
+            );
+
+          if (existing?.statusVerifikasi === 'LOCKED_BILLING') {
+            throw new Error(
+              `Bacaan pelanggan ${item.nolg} pada periode ${item.thbl} sudah berstatus LOCKED_BILLING dan tidak dapat ditimpa.`
+            );
+          }
+
+          if (existing) {
+            // Update data pencatatan tanpa menghapus URL foto yang sudah ada
+            await tx
+              .update(caterBacaMeter)
+              .set({
+                stml: String(item.stml),
+                stma: String(item.stma),
+                pakaiM3: String(pakaiM3),
+                ketCatat: item.ketCatat || 'Normal',
+                metodeCatat: item.metodeCatat || 'OFFSITE',
+                sumberCatat: 'BACKUP_MOBILE',
+                tglCatat,
+                statusVerifikasi: 'SUBMITTED',
+                isAnomali: evalRes.isAnomali,
+                kodeAnomaliUtama: evalRes.kodeUtama,
+                kodeAnomaliList: evalRes.kodeList,
+                aturanVersi: versi,
+                catatan: item.catatan || 'Data stan meter dipulihkan dari mobile backup',
+                updatedAt: new Date(),
+              })
+              .where(eq(caterBacaMeter.id, existing.id));
+          } else {
+            await tx.insert(caterBacaMeter).values({
+              thbl: item.thbl,
+              nolg: item.nolg,
+              ruteKode: ruteKodeFinal,
+              petugasId: item.petugasId || 'BACKUP_OFFLINE',
               stml: String(item.stml),
               stma: String(item.stma),
               pakaiM3: String(pakaiM3),
@@ -1442,48 +1589,27 @@ export class ImportDataService {
               kodeAnomaliUtama: evalRes.kodeUtama,
               kodeAnomaliList: evalRes.kodeList,
               aturanVersi: versi,
-              catatan: item.catatan || 'Data stan meter dipulihkan dari mobile backup',
+              catatan: item.catatan || 'Data baru dari mobile backup',
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
+          }
+
+          await tx
+            .update(daftarCatat)
+            .set({
+              status: 'DICATAT',
+              selesaiAt: tglCatat,
               updatedAt: new Date(),
             })
-            .where(eq(caterBacaMeter.id, existing.id));
-        } else {
-          await db.insert(caterBacaMeter).values({
-            thbl: item.thbl,
-            nolg: item.nolg,
-            ruteKode: ruteKodeFinal,
-            petugasId: item.petugasId || 'BACKUP_OFFLINE',
-            stml: String(item.stml),
-            stma: String(item.stma),
-            pakaiM3: String(pakaiM3),
-            ketCatat: item.ketCatat || 'Normal',
-            metodeCatat: item.metodeCatat || 'OFFSITE',
-            sumberCatat: 'BACKUP_MOBILE',
-            tglCatat,
-            statusVerifikasi: 'SUBMITTED',
-            isAnomali: evalRes.isAnomali,
-            kodeAnomaliUtama: evalRes.kodeUtama,
-            kodeAnomaliList: evalRes.kodeList,
-            aturanVersi: versi,
-            catatan: item.catatan || 'Data baru dari mobile backup',
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          });
-        }
-
-        await db
-          .update(daftarCatat)
-          .set({
-            status: 'DICATAT',
-            selesaiAt: tglCatat,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(daftarCatat.periode, item.thbl),
-              eq(daftarCatat.nolg, item.nolg),
-              eq(daftarCatat.status, 'BELUM_DICATAT')
-            )
-          );
+            .where(
+              and(
+                eq(daftarCatat.periode, item.thbl),
+                eq(daftarCatat.nolg, item.nolg),
+                eq(daftarCatat.status, 'BELUM_DICATAT')
+              )
+            );
+        });
 
         results.sukses++;
         results.detail.push({ nolg: item.nolg, status: 'SUCCESS' });
@@ -1533,6 +1659,8 @@ export class ImportDataService {
         const { tanggalPutus, periodeBacaanAkhir } = resolveRNomorDate(item.tglPutus);
 
         await db.transaction(async (tx) => {
+          await acquirePeriodeLockInTx(tx, periodeBacaanAkhir);
+
           const [cust] = await tx
             .select({
               nolg: pelanggan.nolg,
@@ -1791,13 +1919,97 @@ export class ImportDataService {
   }
 
   /**
-   * Eksekusi Import PBPK ke Database (Master Pelanggan, Water Meter & DPM)
+   * Ekstrak kode periode YYYYMM dari tanggal aktif baris Pasang Baru (PB).
+   * Contoh: "2026-11-26 08:45:00" -> "202611", "26/11/2026" -> "202611".
+   */
+  private extractPbPeriodeFromTglAktif(tglAktif?: string | null): string | null {
+    if (!tglAktif) return null;
+    const raw = tglAktif.trim();
+    const isoMatch = raw.match(/^(20\d{2})[-/](0[1-9]|1[0-2])[-/]\d{1,2}/);
+    if (isoMatch) return `${isoMatch[1]}${isoMatch[2]}`;
+    const dmyMatch = raw.match(/^\d{1,2}[-/](0[1-9]|1[0-2])[-/](20\d{2})/);
+    if (dmyMatch) return `${dmyMatch[2]}${dmyMatch[1]}`;
+    return null;
+  }
+
+  /**
+   * Pastikan baik targetPeriode maupun periode asal mutasi PB pada berkas CSV
+   * TIDAK berstatus TERKUNCI di bawah advisory lock (tanpa silent redirect ke N+1).
+   */
+  private async assertPbpkPeriodeUnlockedInTx(
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    targetPeriode: string,
+    sourcePbPeriodes: string[]
+  ): Promise<void> {
+    assertPeriodeValid(targetPeriode, 'Periode target PBPK');
+
+    const allPeriodesToLock = Array.from(
+      new Set([targetPeriode, ...sourcePbPeriodes])
+    ).sort();
+    for (const p of allPeriodesToLock) {
+      await acquirePeriodeLockInTx(tx, p);
+    }
+
+    const [targetRow] = await tx
+      .select({ status: periodePenagihan.status })
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, targetPeriode));
+
+    const [lockedBillingRow] = await tx
+      .select({ id: caterBacaMeter.id })
+      .from(caterBacaMeter)
+      .where(
+        and(
+          eq(caterBacaMeter.thbl, targetPeriode),
+          eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING')
+        )
+      )
+      .limit(1);
+
+    if (targetRow?.status === 'TERKUNCI' || lockedBillingRow) {
+      throw new Error(
+        `Periode ${targetPeriode} sudah dikunci (TERKUNCI). Impor PBPK ditolak karena proses tutup buku periode ini telah selesai.`
+      );
+    }
+
+    if (sourcePbPeriodes.length > 0) {
+      const lockedSources = await tx
+        .select({ periode: periodePenagihan.periode })
+        .from(periodePenagihan)
+        .where(
+          and(
+            inArray(periodePenagihan.periode, sourcePbPeriodes),
+            eq(periodePenagihan.status, 'TERKUNCI')
+          )
+        );
+      if (lockedSources.length > 0) {
+        const lockedList = lockedSources.map((r) => r.periode).sort().join(', ');
+        throw new Error(
+          `Berkas PBPK memuat mutasi Pasang Baru periode ${lockedList} yang sudah dikunci (TERKUNCI). Impor PBPK bulan yang telah closing ditolak.`
+        );
+      }
+    }
+  }
+
+  /**
+   * Eksekusi Import PBPK ke Database (Master Pelanggan, Water Meter & DPM).
+   * Menolak mutlak apabila targetPeriode sudah TERKUNCI atau berkas PBPK berasal dari periode yang sudah TERKUNCI.
    */
   async importPbpk(rows: PbpkCsvRow[], targetPeriodeInput?: string) {
     if (!rows || rows.length === 0) {
       throw new Error('Data PBPK kosong.');
     }
     const targetPeriode = targetPeriodeInput ?? (await getActivePeriode());
+    assertPeriodeValid(targetPeriode, 'Periode target PBPK');
+
+    const sourcePbPeriodes = Array.from(
+      new Set(
+        rows
+          .filter((r) => r.mutasian !== 'PK')
+          .map((r) => this.extractPbPeriodeFromTglAktif(r.tglaktif))
+          .filter((p): p is string => Boolean(p))
+      )
+    );
 
     const stats = {
       total: rows.length,
@@ -1805,8 +2017,53 @@ export class ImportDataService {
       pk: 0,
       sukses: 0,
       gagal: 0,
-      detail: [] as { nolg: string; mutasian: string; status: 'SUCCESS' | 'FAILED'; error?: string }[],
+      requestedPeriode: targetPeriode,
+      effectivePeriode: targetPeriode,
+      redirectedFromLockedPeriode: false,
+      detail: [] as {
+        nolg: string;
+        nama?: string;
+        mutasian: string;
+        ruteKode?: string;
+        urutan?: number;
+        periode?: string;
+        status: 'SUCCESS' | 'FAILED';
+        error?: string;
+      }[],
     };
+
+    // Guard pra-batch: tolak seluruh berkas sekaligus bila targetPeriode atau periode asal berkas PBPK sudah TERKUNCI
+    try {
+      await db.transaction(async (tx) => {
+        await this.assertPbpkPeriodeUnlockedInTx(
+          tx,
+          targetPeriode,
+          sourcePbPeriodes
+        );
+      });
+    } catch (batchLockErr: any) {
+      const errMsg =
+        batchLockErr instanceof Error
+          ? batchLockErr.message
+          : String(batchLockErr);
+      for (const row of rows) {
+        const rawNolg = (row.nolg || '').trim().replace(/[^\w-]/g, '');
+        const normalizedNolg =
+          rawNolg.length > 0 && rawNolg.length < 11
+            ? rawNolg.padStart(11, '0')
+            : rawNolg || row.nolg;
+        stats.gagal++;
+        stats.detail.push({
+          nolg: normalizedNolg,
+          nama: row.nama,
+          mutasian: row.mutasian,
+          periode: targetPeriode,
+          status: 'FAILED',
+          error: errMsg,
+        });
+      }
+      return stats;
+    }
 
     for (const row of rows) {
       const rawNolg = (row.nolg || '').trim().replace(/[^\w-]/g, '');
@@ -1820,7 +2077,18 @@ export class ImportDataService {
           throw new Error('NOLG kosong atau tidak valid.');
         }
 
+        let resolvedRuteForRow = '';
+        let resolvedUrutForRow = 0;
+
         await db.transaction(async (tx) => {
+          // 0. Kunci & pastikan kembali di dalam transaksi baris bahwa periode TIDAK TERKUNCI (mencegah race condition dengan closing)
+          await this.assertPbpkPeriodeUnlockedInTx(
+            tx,
+            targetPeriode,
+            sourcePbPeriodes
+          );
+          const effectivePeriode = targetPeriode;
+
           const merkMeter = (row.kd_merkmeter?.trim() || 'ITR').toUpperCase();
           const ukuranMeter = this.normalizeUkuranMeter(row.kd_ukmeter);
           const noMeter = row.nometer?.trim() || `MTR-${normalizedNolg}`;
@@ -1858,32 +2126,57 @@ export class ImportDataService {
             .from(pelanggan)
             .where(eq(pelanggan.nolg, normalizedNolg));
 
-          // Resolusi rute cerdas:
-          // 1) Gunakan kd_rute bila bukan placeholder '99999'
-          // 2) Jika '99999' dan pelanggan lama (PK) sudah punya rute valid, pertahankan rute lama!
-          // 3) Jika '99999' pada PB baru, cek apakah 5 karakter awal kode_wilayah (mis. TC21101 -> TC211) cocok di rute_cater
+          // Resolusi rute cerdas dengan validasi rute_cater aktif & fallback berlapis:
+          // 1) Gunakan kd_rute dari CSV bila bukan '99999' DAN terdaftar aktif di rute_cater
+          // 2) Fallback ke rute pelanggan eksisting di master (mis. PK dengan kd_rute warisan 'KD503' -> 'KD502') bila aktif
+          // 3) Fallback ke 5 karakter awal kode_wilayah (mis. 'CD10307' -> 'CD103') bila aktif di rute_cater
           const rawRute = (row.kd_rute?.trim() || '99999').toUpperCase();
-          let ruteKode = rawRute;
-          if (rawRute === '99999') {
-            if (existingCust?.ruteKode && existingCust.ruteKode !== '99999') {
-              ruteKode = existingCust.ruteKode;
-            } else if (row.kode_wilayah && row.kode_wilayah.trim().length >= 5) {
-              const candidateRute = row.kode_wilayah.trim().slice(0, 5).toUpperCase();
-              const [matchedRute] = await tx
-                .select({ kode: ruteCater.kode })
-                .from(ruteCater)
-                .where(and(eq(ruteCater.kode, candidateRute), eq(ruteCater.aktif, true)));
-              if (matchedRute) {
-                ruteKode = matchedRute.kode;
-              }
+          const candidateRoutes: string[] = [];
+          if (rawRute && rawRute !== '99999') {
+            candidateRoutes.push(rawRute);
+          }
+          if (existingCust?.ruteKode && existingCust.ruteKode !== '99999') {
+            candidateRoutes.push(existingCust.ruteKode.trim().toUpperCase());
+          }
+          if (row.kode_wilayah && row.kode_wilayah.trim().length >= 5) {
+            candidateRoutes.push(row.kode_wilayah.trim().slice(0, 5).toUpperCase());
+          }
+
+          let ruteKode = '';
+          let ruteInfo: { pencatatDefault: string | null } | undefined;
+          for (const candidate of [...new Set(candidateRoutes)]) {
+            const [matched] = await tx
+              .select({
+                kode: ruteCater.kode,
+                pencatatDefault: ruteCater.pencatatDefault,
+              })
+              .from(ruteCater)
+              .where(and(eq(ruteCater.kode, candidate), eq(ruteCater.aktif, true)))
+              .for('share');
+            if (matched) {
+              ruteKode = matched.kode;
+              ruteInfo = { pencatatDefault: matched.pencatatDefault };
+              break;
             }
           }
+
+          if (!ruteKode || !ruteInfo) {
+            if (rawRute === '99999') {
+              throw new Error(
+                `Rute untuk ${normalizedNolg} belum dapat dipetakan dari berkas PBPK.`
+              );
+            }
+            throw new Error(
+              `Rute ${rawRute} untuk ${normalizedNolg} tidak tersedia atau sudah diarsipkan.`
+            );
+          }
+          resolvedRuteForRow = ruteKode;
 
           // Pastikan FK kelurahan & kecamatan aman sebelum insert/update pelanggan
           const kelCandidate = (
             row.kd_kelurahan?.trim() ||
             existingCust?.kelurahanKode ||
-            (ruteKode !== '99999' && ruteKode.length >= 3 ? ruteKode.slice(0, 3) : '')
+            (ruteKode.length >= 3 ? ruteKode.slice(0, 3) : '')
           ).toUpperCase();
           let kelurahanKode: string | null = kelCandidate || null;
 
@@ -1949,19 +2242,6 @@ export class ImportDataService {
               },
             });
 
-          // Rute PBPK harus sudah terdaftar; import tidak membuat rute placeholder secara diam-diam.
-          if (ruteKode === '99999') {
-            throw new Error(`Rute untuk ${normalizedNolg} belum dapat dipetakan dari berkas PBPK.`);
-          }
-          const [ruteInfo] = await tx
-            .select({ pencatatDefault: ruteCater.pencatatDefault })
-            .from(ruteCater)
-            .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)))
-            .for('share');
-          if (!ruteInfo) {
-            throw new Error(`Rute ${ruteKode} untuk ${normalizedNolg} tidak tersedia atau sudah diarsipkan.`);
-          }
-
           await tx
             .insert(golonganTarif)
             .values({
@@ -1970,22 +2250,80 @@ export class ImportDataService {
             })
             .onConflictDoNothing({ target: golonganTarif.kode });
 
-          // Tentukan nomor urut rute yang rapi bila di CSV bernilai 0
-          let finalUrutRute =
-            noUrutRuteInput > 0
-              ? noUrutRuteInput
-              : existingCust?.noUrutRute && existingCust.noUrutRute > 0
-                ? existingCust.noUrutRute
-                : 0;
-          if (finalUrutRute <= 0) {
-            const [maxUrut] = await tx
+          // 2. Tentukan nomor urut rute bebas bentrok:
+          // - Jangan pernah mewarisi existingCust.noUrutRute bila pelanggan sebelumnya belum punya rute (NULL) atau pindah rute!
+          // - Bila no_urutrute dari CSV (warisan aplikasi eksternal) bentrok pada rute tujuan, otomatis tempatkan di urutan terakhir (MAX + 1).
+          const isUrutOccupied = async (candidateUrut: number): Promise<boolean> => {
+            if (candidateUrut <= 0) return true;
+            const [masterConflict] = await tx
+              .select({ nolg: pelanggan.nolg })
+              .from(pelanggan)
+              .where(
+                and(
+                  eq(pelanggan.ruteKode, ruteKode),
+                  eq(pelanggan.noUrutRute, candidateUrut),
+                  sql`${pelanggan.nolg} <> ${normalizedNolg}`,
+                  sql`${pelanggan.status} NOT IN ('DICABUT', 'NON AKTIF', 'NON AKTIF (R)')`
+                )
+              )
+              .limit(1);
+            if (masterConflict) return true;
+
+            const [dpmConflict] = await tx
+              .select({ nolg: daftarCatat.nolg })
+              .from(daftarCatat)
+              .where(
+                and(
+                  eq(daftarCatat.periode, effectivePeriode),
+                  eq(daftarCatat.ruteKode, ruteKode),
+                  eq(daftarCatat.urutan, candidateUrut),
+                  sql`${daftarCatat.nolg} <> ${normalizedNolg}`,
+                  sql`${daftarCatat.status} != 'DICABUT'`
+                )
+              )
+              .limit(1);
+            return Boolean(dpmConflict);
+          };
+
+          const computeNextAvailableUrut = async (): Promise<number> => {
+            const [maxMaster] = await tx
               .select({
                 maxVal: sql<number>`coalesce(max(${pelanggan.noUrutRute}), 0)::int`,
               })
               .from(pelanggan)
               .where(eq(pelanggan.ruteKode, ruteKode));
-            finalUrutRute = (maxUrut?.maxVal ?? 0) + 1;
+            const [maxDpm] = await tx
+              .select({
+                maxVal: sql<number>`coalesce(max(${daftarCatat.urutan}), 0)::int`,
+              })
+              .from(daftarCatat)
+              .where(
+                and(
+                  eq(daftarCatat.periode, effectivePeriode),
+                  eq(daftarCatat.ruteKode, ruteKode)
+                )
+              );
+            return Math.max(maxMaster?.maxVal ?? 0, maxDpm?.maxVal ?? 0) + 1;
+          };
+
+          let finalUrutRute = 0;
+          if (
+            noUrutRuteInput > 0 &&
+            ruteKode === rawRute &&
+            !(await isUrutOccupied(noUrutRuteInput))
+          ) {
+            finalUrutRute = noUrutRuteInput;
+          } else if (
+            existingCust?.ruteKode === ruteKode &&
+            existingCust.noUrutRute &&
+            existingCust.noUrutRute > 0 &&
+            !(await isUrutOccupied(existingCust.noUrutRute))
+          ) {
+            finalUrutRute = existingCust.noUrutRute;
+          } else {
+            finalUrutRute = await computeNextAvailableUrut();
           }
+          resolvedUrutForRow = finalUrutRute;
 
           // Hitung standAwal yang akurat untuk PK vs PB:
           // - PB selalu mulai dari stand 0
@@ -2068,8 +2406,8 @@ export class ImportDataService {
               .where(
                 and(
                   eq(riwayatRNomor.nolg, normalizedNolg),
-                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
-                ),
+                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ')
+                )
               );
 
             await tx
@@ -2078,11 +2416,18 @@ export class ImportDataService {
               .where(
                 and(
                   eq(riwayatRNomor.nolg, normalizedNolg),
-                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ'),
-                ),
+                  eq(riwayatRNomor.status, 'PENDING_FINAL_READ')
+                )
               );
 
             for (const event of pendingRNomor) {
+              const [rNomorPeriode] = await tx
+                .select({ status: periodePenagihan.status })
+                .from(periodePenagihan)
+                .where(eq(periodePenagihan.periode, event.periodeBacaanAkhir));
+              if (rNomorPeriode?.status === 'TERKUNCI') {
+                continue;
+              }
               await tx
                 .update(daftarCatat)
                 .set({
@@ -2094,71 +2439,13 @@ export class ImportDataService {
                   and(
                     eq(daftarCatat.nolg, normalizedNolg),
                     eq(daftarCatat.periode, event.periodeBacaanAkhir),
-                    eq(daftarCatat.sumber, 'R_NOMOR'),
-                  ),
+                    eq(daftarCatat.sumber, 'R_NOMOR')
+                  )
                 );
             }
-
-            stats.pk++;
-          } else {
-            stats.pb++;
           }
 
-          // 4. Injeksi target pembacaan ke DPM (daftarCatat) — otomatis arahkan ke N+1 bila targetPeriode sudah TERKUNCI
-          const [periodeCheck] = await tx.execute(sql`
-            SELECT status FROM periode_penagihan WHERE periode = ${targetPeriode} LIMIT 1
-          `);
-          const isTargetLocked =
-            periodeCheck && String((periodeCheck as any).status) === 'TERKUNCI';
-          const effectivePeriode = isTargetLocked
-            ? (() => {
-                const yr = parseInt(targetPeriode.slice(0, 4), 10);
-                const mo = parseInt(targetPeriode.slice(4, 6), 10);
-                return mo >= 12
-                  ? `${yr + 1}01`
-                  : `${yr}${String(mo + 1).padStart(2, '0')}`;
-              })()
-            : targetPeriode;
-
-          if (finalUrutRute > 0) {
-              const [masterConflict] = await tx
-                .select({ nolg: pelanggan.nolg, nama: pelanggan.nama })
-                .from(pelanggan)
-                .where(
-                  and(
-                    eq(pelanggan.ruteKode, ruteKode),
-                    eq(pelanggan.noUrutRute, finalUrutRute),
-                    sql`${pelanggan.nolg} <> ${normalizedNolg}`,
-                    sql`${pelanggan.status} NOT IN ('DICABUT', 'NON AKTIF', 'NON AKTIF (R)')`,
-                  ),
-                )
-                .limit(1);
-              if (masterConflict) {
-                throw new Error(
-                  `Urutan ${finalUrutRute} pada rute ${ruteKode} sudah digunakan pelanggan ${masterConflict.nolg}.`,
-                );
-              }
-
-              const [dpmConflict] = await tx
-                .select({ nolg: daftarCatat.nolg })
-                .from(daftarCatat)
-                .where(
-                  and(
-                    eq(daftarCatat.periode, effectivePeriode),
-                    eq(daftarCatat.ruteKode, ruteKode),
-                    eq(daftarCatat.urutan, finalUrutRute),
-                    sql`${daftarCatat.nolg} <> ${normalizedNolg}`,
-                    sql`${daftarCatat.status} != 'DICABUT'`,
-                  ),
-                )
-                .limit(1);
-              if (dpmConflict) {
-                throw new Error(
-                  `Urutan ${finalUrutRute} pada rute ${ruteKode} sudah dipakai di DPM ${effectivePeriode} oleh ${dpmConflict.nolg}.`,
-                );
-              }
-          }
-
+          // 4. Injeksi target pembacaan ke DPM (daftarCatat) pada effectivePeriode yang terbuka
           const [existingReadingInTarget] = await tx
             .select({ id: caterBacaMeter.id })
             .from(caterBacaMeter)
@@ -2204,17 +2491,29 @@ export class ImportDataService {
             });
         });
 
+        // Hitung statistik PB / PK HANYA setelah transaksi database berhasil commit!
+        if (row.mutasian === 'PK') {
+          stats.pk++;
+        } else {
+          stats.pb++;
+        }
         stats.sukses++;
         stats.detail.push({
           nolg: normalizedNolg,
+          nama: row.nama,
           mutasian: row.mutasian,
+          ruteKode: resolvedRuteForRow,
+          urutan: resolvedUrutForRow,
+          periode: targetPeriode,
           status: 'SUCCESS',
         });
       } catch (err: any) {
         stats.gagal++;
         stats.detail.push({
           nolg: normalizedNolg || row.nolg,
+          nama: row.nama,
           mutasian: row.mutasian,
+          periode: targetPeriode,
           status: 'FAILED',
           error: err.message,
         });

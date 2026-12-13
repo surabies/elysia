@@ -12,7 +12,7 @@ describe("Sidebar Navigation Icons - Semantics, Relevancy, and Zero Duplication"
   );
 
   test("1. All audited sidebar items have a dedicated, specific icon (no fallback)", () => {
-    expect(allNavItems.length).toBe(45);
+    expect(allNavItems.length).toBe(55);
 
     for (const item of allNavItems) {
       expect(item.icon).toBeDefined();
@@ -20,7 +20,7 @@ describe("Sidebar Navigation Icons - Semantics, Relevancy, and Zero Duplication"
     }
   });
 
-  test("2. Every single module icon is 100% unique (0 duplicate icons across 45 modules)", () => {
+  test("2. Every single module icon is 100% unique (0 duplicate icons across 55 modules)", () => {
     const iconComponents = allNavItems.map((item) => item.icon);
     const uniqueIcons = new Set(iconComponents);
 
@@ -41,7 +41,7 @@ describe("Sidebar Navigation Icons - Semantics, Relevancy, and Zero Duplication"
     }
 
     expect(duplicates).toEqual([]);
-    expect(uniqueIcons.size).toBe(45);
+    expect(uniqueIcons.size).toBe(55);
   });
 
   test("3. Highly relevant semantic icon mapping for critical PDAM operations", () => {

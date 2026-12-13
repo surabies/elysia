@@ -1,6 +1,5 @@
 'use client';
 
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { CaterSimulatorState } from '../hooks/use-cater-simulator';
 
@@ -15,9 +14,6 @@ type Props = Pick<
 >;
 
 export function HasilDanAudit({
-  savedMessage,
-  operationError,
-  auditError,
   savedReading,
   readingId,
   audit,
@@ -28,22 +24,10 @@ export function HasilDanAudit({
         <CardTitle className="text-base">Hasil dan audit</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {savedMessage && (
-          <Alert>
-            <AlertDescription>{savedMessage}</AlertDescription>
-          </Alert>
-        )}
-        {operationError && (
-          <Alert variant="destructive">
-            <AlertDescription>{operationError}</AlertDescription>
-          </Alert>
-        )}
-        {auditError && (
-          <Alert>
-            <AlertDescription>
-              Riwayat audit tidak dapat dimuat untuk akun ini: {auditError}
-            </AlertDescription>
-          </Alert>
+        {!savedReading && !readingId && (
+          <p className="text-xs text-muted-foreground">
+            Kirim simulasi pembacaan untuk melihat ringkasan hasil stand dan jejak audit verifikasi.
+          </p>
         )}
         {savedReading && (
           <dl className="grid grid-cols-3 gap-2 rounded-md bg-muted/50 p-3 text-sm">

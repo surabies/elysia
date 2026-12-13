@@ -6,7 +6,6 @@ import { motion } from "motion/react"
 
 import { Container } from "@/components/shared/Container"
 import { ImageFrame } from "@/components/shared/ImageFrame"
-import { HaloBadge } from "@/components/ui/halo-badge"
 import { cn } from "@/lib/utils"
 import type { BenefitsContent } from "@/types/home"
 
@@ -136,14 +135,11 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
                         sizes="(min-width: 1280px) 480px, 100vw"
                         className="h-full w-full object-cover"
                       />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3.5 sm:p-5 text-white">
-                        <HaloBadge
-                          variant="outline"
-                          className="text-[10.5px] sm:text-[11px] font-mono font-semibold text-emerald-300 border-emerald-400/40"
-                        >
+                      <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent p-4 text-white sm:p-5">
+                        <span className="font-mono text-[10.5px] font-medium tracking-wider text-white/75 uppercase sm:text-[11px]">
                           {item.metric || DEFAULT_METRICS[index % DEFAULT_METRICS.length]}
-                        </HaloBadge>
-                        <p className="mt-1.5 text-sm sm:text-lg font-semibold text-white/95 leading-snug line-clamp-2">
+                        </span>
+                        <p className="mt-1 line-clamp-2 text-sm leading-snug font-semibold text-white/95 sm:text-lg">
                           {item.title}
                         </p>
                       </div>
@@ -169,34 +165,19 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
                     onClick={() => setActiveIndex(index)}
                     onMouseEnter={() => setActiveIndex(index)}
                     className={cn(
-                      "android-pressable group relative w-full overflow-hidden text-left rounded-2xl lg:rounded-xl border p-3.5 sm:p-5 transition-all duration-200 cursor-pointer outline-none",
+                      "android-pressable group relative w-full cursor-pointer overflow-hidden rounded-2xl border p-4 text-left transition-all duration-200 outline-none sm:p-5 lg:rounded-xl",
                       isActive
-                        ? "border-sky-300/80 dark:border-sky-700/60 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 shadow-xs ring-1 ring-sky-400/20"
-                        : "border-border/80 bg-linear-to-br from-sky-50/45 via-card to-emerald-50/35 dark:from-slate-900/75 dark:via-card dark:to-sky-950/40 hover:border-sky-300/60 dark:hover:border-sky-700/50 hover:shadow-xs"
+                        ? "border-foreground/25 bg-card shadow-xs"
+                        : "border-border/75 bg-card/55 hover:border-foreground/15 hover:bg-card"
                     )}
                   >
-                    <div
-                      aria-hidden="true"
-                      className={cn(
-                        "pointer-events-none absolute -top-12 -right-12 size-36 rounded-full bg-sky-400/20 dark:bg-sky-500/20 blur-2xl transition-opacity duration-300",
-                        isActive ? "opacity-100" : "opacity-45 group-hover:opacity-80"
-                      )}
-                    />
-                    <div
-                      aria-hidden="true"
-                      className={cn(
-                        "pointer-events-none absolute -bottom-12 -left-12 size-36 rounded-full bg-emerald-400/18 dark:bg-emerald-500/15 blur-2xl transition-opacity duration-300",
-                        isActive ? "opacity-100" : "opacity-40 group-hover:opacity-75"
-                      )}
-                    />
-
                     <div className="relative z-10 flex items-start gap-3 sm:gap-4">
                       <div
                         className={cn(
-                          "flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl lg:rounded-lg border transition-colors",
+                          "flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors sm:size-10 lg:rounded-lg",
                           isActive
-                            ? "border-sky-300/60 dark:border-sky-700/50 bg-background/85"
-                            : "border-border/80 bg-background/70"
+                            ? "border-foreground/20 bg-muted/60"
+                            : "border-border/75 bg-background"
                         )}
                       >
                         <Image
@@ -210,25 +191,29 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                          <span className="font-mono text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                            Keunggulan 0{index + 1}
+                        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-[10.5px] font-medium tracking-wider text-muted-foreground uppercase sm:text-[11px]">
+                            0{index + 1}
                           </span>
-                          <HaloBadge
-                            variant={isActive ? "default" : "secondary"}
-                            className="px-2 sm:px-2.5 py-0.5 text-[10px] font-mono font-semibold"
+                          <span
+                            className={cn(
+                              "font-mono text-[10.5px] transition-colors sm:text-[11px]",
+                              isActive
+                                ? "font-semibold text-foreground"
+                                : "font-medium text-muted-foreground"
+                            )}
                           >
                             {metric}
-                          </HaloBadge>
+                          </span>
                         </div>
 
-                        <h3 className="text-sm sm:text-lg font-bold tracking-tight text-foreground leading-snug">
+                        <h3 className="text-sm leading-snug font-bold tracking-tight text-foreground sm:text-lg">
                           {item.title}
                         </h3>
 
                         <p
                           className={cn(
-                            "mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed font-normal",
+                            "mt-1 text-xs leading-relaxed font-normal text-muted-foreground sm:text-sm",
                             isActive ? "line-clamp-3 sm:line-clamp-2" : "hidden sm:line-clamp-2"
                           )}
                         >

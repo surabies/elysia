@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import {
   ClosingSmoothPanel,
   EnterpriseTransferProgress,
+  notifyFeedbackToast,
   PageSectionHeader,
   PeriodFilterBar,
   StatusFeedbackBanner,
@@ -102,7 +103,10 @@ export function DrdConsoleView({
   }));
   const [searchInput, setSearchInput] = React.useState(initialData.pencarian);
   const [loading, setLoading] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
+  const feedback: FeedbackNotice | null = null;
+  const setFeedback = React.useCallback((notice: FeedbackNotice | null) => {
+    notifyFeedbackToast(notice);
+  }, []);
   const [inspectNolg, setInspectNolg] = React.useState<string | null>(null);
   const [summary, setSummary] = React.useState<{
     periode: string;

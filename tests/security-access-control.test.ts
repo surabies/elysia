@@ -40,22 +40,28 @@ describe("Security Hardening: Role Isolation & Route-to-Role RBAC (Default Deny)
   });
 
   test("2. Pemetaan RBAC antar role internal berjalan ketat", () => {
-    // PENCATAT hanya boleh operasional lapangan & dashboard
+    // PENCATAT hanya boleh operasional lapangan & dashboard (dilarang ke Scorecard Perusahaan & Master User)
     expect(canAccessInternalRoute(["PENCATAT"], "/dashboard")).toBe(true);
     expect(canAccessInternalRoute(["PENCATAT"], "/cater")).toBe(true);
     expect(canAccessInternalRoute(["PENCATAT"], "/master/user")).toBe(false);
-    expect(canAccessInternalRoute(["PENCATAT"], "/kpi")).toBe(false);
+    expect(canAccessInternalRoute(["PENCATAT"], "/kpi/scorecard")).toBe(false);
+    expect(canAccessInternalRoute(["PENCATAT"], "/pelanggan/mutasi-pbpk")).toBe(false);
     expect(canAccessInternalRoute(["PENCATAT"], "/verifikasi/baca-petugas")).toBe(false);
     expect(canAccessInternalRoute(["PENCATAT"], "/tools-tutup/monitoring-tutup-bulan")).toBe(false);
 
-    // STAFF_ADMIN_BILLING boleh closing & billing, tapi dilarang ke master/user & kpi
+    // STAFF_ADMIN_BILLING boleh closing & billing, tapi dilarang ke master/user & scorecard perusahaan
     expect(canAccessInternalRoute(["STAFF_ADMIN_BILLING"], "/tools-tutup/monitoring-tutup-bulan")).toBe(true);
     expect(canAccessInternalRoute(["STAFF_ADMIN_BILLING"], "/master/user")).toBe(false);
     expect(canAccessInternalRoute(["STAFF_ADMIN_BILLING"], "/master/otorisasi")).toBe(false);
-    expect(canAccessInternalRoute(["STAFF_ADMIN_BILLING"], "/kpi")).toBe(false);
+    expect(canAccessInternalRoute(["STAFF_ADMIN_BILLING"], "/kpi/scorecard")).toBe(false);
 
-    // EXECUTIVE boleh KPI, tapi dilarang ke master/user
+    // Bagian Langganan (MANAGER / STAFF / PELAKSANA) boleh ke /pelanggan/mutasi-pbpk tapi dilarang ke konsol tutup bulan
+    expect(canAccessInternalRoute(["PELAKSANA"], "/pelanggan/mutasi-pbpk")).toBe(true);
+    expect(canAccessInternalRoute(["PELAKSANA"], "/tools-tutup/monitoring-tutup-bulan")).toBe(false);
+
+    // EXECUTIVE boleh KPI & Scorecard Perusahaan, tapi dilarang ke master/user
     expect(canAccessInternalRoute(["EXECUTIVE"], "/kpi")).toBe(true);
+    expect(canAccessInternalRoute(["EXECUTIVE"], "/kpi/scorecard")).toBe(true);
     expect(canAccessInternalRoute(["EXECUTIVE"], "/master/user")).toBe(false);
 
     // SUPERADMIN bebas penuh

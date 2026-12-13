@@ -1,5 +1,5 @@
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
-import { db, daftarCatat } from '@cater/db';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { db, daftarCatat, periodePenagihan } from '@cater/db';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -16,8 +16,23 @@ export async function sinkronkanRuteDpmSemuaPeriode(
     .orderBy(asc(daftarCatat.periode))
     .for('update');
 
+  if (rows.length === 0) return;
+
+  const uniquePeriodes = [...new Set(rows.map((r) => r.periode))];
+  const lockedRows = await tx
+    .select({ periode: periodePenagihan.periode })
+    .from(periodePenagihan)
+    .where(
+      and(
+        inArray(periodePenagihan.periode, uniquePeriodes),
+        eq(periodePenagihan.status, 'TERKUNCI')
+      )
+    );
+  const lockedPeriodes = new Set(lockedRows.map((r) => r.periode));
+
   for (const row of rows) {
-    if (row.status === 'DICABUT') continue;
+    // Jangan pernah mengubah snapshot DPM pada periode historis yang sudah TERKUNCI
+    if (row.status === 'DICABUT' || lockedPeriodes.has(row.periode)) continue;
 
     const ruteAsal = row.ruteKode;
     const urutAsal = row.urutan;

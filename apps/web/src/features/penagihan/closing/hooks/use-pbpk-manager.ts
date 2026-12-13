@@ -1,7 +1,10 @@
 ﻿'use client';
 
 import * as React from 'react';
-import type { FeedbackNotice } from '@/features/penagihan/closing/components/shared';
+import {
+  notifyFeedbackToast,
+  type FeedbackNotice,
+} from '@/features/penagihan/closing/components/shared';
 import {
   fetchPbpkData,
   fetchPeriodeKerjaInfo,
@@ -40,7 +43,10 @@ export function usePbpkManager() {
   const [loadingState, setLoading] = React.useState(() => !initialCachedData);
   const [refreshing, setRefreshing] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
+  const feedback: FeedbackNotice | null = null;
+  const setFeedback = React.useCallback((notice: FeedbackNotice | null) => {
+    notifyFeedbackToast(notice);
+  }, []);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [showPbDialog, setShowPbDialog] = React.useState(false);
   const latestFetchSeqRef = React.useRef(0);

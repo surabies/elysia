@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Search, TriangleAlert, CheckCircle2, CreditCard, Sparkles } from "@/components/ui/hugeicons-compat"
+import { Search, TriangleAlert, CheckCircle2, CreditCard } from "@/components/ui/hugeicons-compat"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
@@ -49,26 +49,20 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
-      <div className="overflow-hidden rounded-2xl border border-border/85 bg-card text-card-foreground shadow-2xs">
-        <div className="flex flex-row items-center justify-between gap-2 border-b border-border/80 bg-muted/30 px-3.5 py-2.5 sm:px-6 sm:py-3.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <h2 className="text-xs sm:text-sm font-bold text-foreground tracking-tight truncate">
-              Cek Tagihan Rekening Air
-            </h2>
-          </div>
-          <span className="inline-flex shrink-0 items-center rounded-full border border-border/80 bg-card px-2 py-0.5 font-mono text-[10px] sm:text-xs font-semibold text-muted-foreground">
-            24 Jam
-          </span>
+      <div className="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-2xs">
+        <div className="border-b border-border/75 px-4 py-3 sm:px-6 sm:py-3.5">
+          <h2 className="text-xs font-semibold tracking-tight text-foreground sm:text-sm">
+            Cek Tagihan Rekening Air
+          </h2>
         </div>
 
-        <div className="p-3.5 sm:p-6">
+        <div className="p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="nomorLangganan"
-              className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold tracking-wide text-foreground"
+              className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-foreground sm:text-sm"
             >
-              <CreditCard className="size-3.5 sm:size-4 text-blue-600 dark:text-sky-400 shrink-0" />
+              <CreditCard className="size-3.5 shrink-0 text-muted-foreground sm:size-4" />
               <span>Nomor Langganan</span>
             </label>
             <span
@@ -129,15 +123,14 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
             </TombolUtama>
           </div>
 
-          {/* Demo Helper Pill */}
+          {/* Helper Contoh Nomor */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 text-xs text-muted-foreground">
-            <p className="text-[11px] sm:text-xs">Tertera pada kwitansi pembayaran Anda.</p>
+            <p className="text-[11px] sm:text-xs">Tertera pada rekening atau struk pembayaran air.</p>
             <button
               type="button"
               onClick={() => setNomorLangganan("00401700010")}
-              className="android-pressable inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
+              className="android-pressable inline-flex cursor-pointer items-center rounded-md border border-border/80 bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground sm:text-[11px]"
             >
-              <Sparkles className="size-2.5 sm:size-3 text-amber-500" />
               Contoh: 00401700010
             </button>
           </div>

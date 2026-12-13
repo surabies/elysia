@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Layers,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -38,10 +39,17 @@ export function KelolaUrutanRute() {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
-  const [notification, setNotification] = React.useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const setNotification = React.useCallback(
+    (notif: { type: 'success' | 'error'; message: string } | null) => {
+      if (!notif) return;
+      if (notif.type === 'success') {
+        toast.success(notif.message);
+      } else {
+        toast.error(notif.message);
+      }
+    },
+    []
+  );
 
   // 1. Ambil daftar rute untuk dropdown
   React.useEffect(() => {
@@ -241,34 +249,7 @@ export function KelolaUrutanRute() {
         </div>
       </div>
 
-      {/* 2. Notification Alert */}
-      {notification && (
-        <div
-          className={cn(
-            'flex items-center justify-between p-3 rounded-lg border text-xs shrink-0',
-            notification.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400'
-          )}
-        >
-          <div className="flex items-center gap-2">
-            {notification.type === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="size-4 shrink-0" />
-            )}
-            <span className="font-medium">{notification.message}</span>
-          </div>
-          <button
-            onClick={() => setNotification(null)}
-            className="text-xs opacity-70 hover:opacity-100"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* 3. Search Bar & Status */}
+      {/* 2. Search Bar & Status */}
       <div className="flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-label-11 font-mono">

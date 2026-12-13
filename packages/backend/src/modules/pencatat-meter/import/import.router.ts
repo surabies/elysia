@@ -19,6 +19,17 @@ const IMPORT_ROLES: AppRole[] = [
   'VERIFIKATOR_3',
 ];
 
+const IMPORT_VIEW_ROLES: AppRole[] = [
+  ...IMPORT_ROLES,
+  'EXECUTIVE',
+  'VERIFIKATOR_1',
+  'VERIFIKATOR_2',
+  'SENIOR_MANAGER',
+  'MANAGER',
+  'STAFF',
+  'PELAKSANA',
+];
+
 const MAX_FILES_PER_BATCH = 100;
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -238,8 +249,11 @@ export const importRouter = new Elysia({ prefix: '/import' })
     try {
       const candidates = [
         path.resolve(process.cwd(), 'packages/db/data/raw/PBPK.csv'),
+        path.resolve(process.cwd(), 'packages/db/docs/PBPK.csv'),
         path.resolve(process.cwd(), '../../packages/db/data/raw/PBPK.csv'),
+        path.resolve(process.cwd(), '../../packages/db/docs/PBPK.csv'),
         path.resolve(__dirname, '../../../../../../packages/db/data/raw/PBPK.csv'),
+        path.resolve(__dirname, '../../../../../../packages/db/docs/PBPK.csv'),
       ];
 
       let csvContent = '';
@@ -271,7 +285,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       set.status = 500;
       return { success: false, error: err.message };
     }
-  })
+  }, { requireRole: IMPORT_VIEW_ROLES })
 
   // 5b. Sample Data LapDataMeter dari file packages/db/data/raw/lapdatametertes.csv
   .get('/sample/lapdatameter', async ({ set }) => {
@@ -315,7 +329,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       set.status = 500;
       return { success: false, error: err.message };
     }
-  })
+  }, { requireRole: IMPORT_VIEW_ROLES })
 
   // 6. Kontrak & Spesifikasi Baku Mobile App Developer
   .get('/spec', () => {
@@ -369,4 +383,4 @@ export const importRouter = new Elysia({ prefix: '/import' })
       set.status = 500;
       return { success: false, error: err.message };
     }
-  });
+  }, { requireRole: IMPORT_VIEW_ROLES });

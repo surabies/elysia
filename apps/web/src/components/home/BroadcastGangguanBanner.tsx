@@ -1,14 +1,10 @@
 "use client";
 
 import * as React from "react";
-import {
-  ChevronRight,
-  X,
-} from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { BroadcastDetailModal } from "@/components/home/BroadcastDetailModal";
-import { HaloBadge } from "@/components/ui/halo-badge";
 import { DAFTAR_BROADCAST_AWAL } from "@/data/broadcast";
 import type { BroadcastGangguanItem } from "@/types/broadcast";
 
@@ -50,7 +46,7 @@ export function BroadcastGangguanBanner({
           }
         }
       } catch (error) {
-        console.warn("[BROADCAST_CACHE_SYNC]", error)
+        console.warn("[BROADCAST_CACHE_SYNC]", error);
       }
     }
     window.addEventListener("storage", handleStorageChange);
@@ -96,7 +92,7 @@ export function BroadcastGangguanBanner({
     return broadcastAktif;
   }, [broadcastAktif]);
 
-  const tickerDuration = Math.max(30, displayItems.length * 15);
+  const tickerDuration = Math.max(32, displayItems.length * 16);
 
   if (isDismissed || broadcastAktif.length === 0) {
     return null;
@@ -121,31 +117,35 @@ export function BroadcastGangguanBanner({
     setModalBuka(true);
   };
 
-  const renderBadge = (kategori: string) => {
+  const renderKategoriLabel = (kategori: string) => {
     switch (kategori) {
       case "DARURAT":
         return (
-          <HaloBadge live variant="destructive" className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0">
-            Darurat
-          </HaloBadge>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-red-600 uppercase dark:text-red-400">
+            <span className="size-1.5 rounded-full bg-red-500" />
+            <span>Darurat</span>
+          </span>
         );
       case "PEMELIHARAAN":
         return (
-          <HaloBadge live variant="outline" className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 text-white border-white/30">
-            Pemeliharaan
-          </HaloBadge>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-400">
+            <span className="size-1.5 rounded-full bg-amber-500" />
+            <span>Pemeliharaan</span>
+          </span>
         );
       case "EVENT":
         return (
-          <HaloBadge live variant="outline" className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 text-white border-white/30">
-            Program Resmi
-          </HaloBadge>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-[#0070f3] uppercase dark:text-sky-400">
+            <span className="size-1.5 rounded-full bg-[#0070f3] dark:bg-sky-400" />
+            <span>Program</span>
+          </span>
         );
       default:
         return (
-          <HaloBadge live variant="secondary" className="px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 text-white border-white/25">
-            Info
-          </HaloBadge>
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+            <span className="size-1.5 rounded-full bg-foreground/45" />
+            <span>Info</span>
+          </span>
         );
     }
   };
@@ -161,28 +161,28 @@ export function BroadcastGangguanBanner({
             <button
               type="button"
               onClick={() => handleBukaDetail(item)}
-              className="group/item inline-flex items-center gap-1.5 px-2.5 py-0.5 text-left text-[11px] leading-none text-white/95 hover:text-white transition-colors cursor-pointer shrink-0"
+              className="group/item inline-flex shrink-0 cursor-pointer items-center gap-2 px-2.5 py-0.5 text-left text-[11px] leading-none text-foreground/85 transition-colors hover:text-foreground"
               title={`Klik untuk melihat detail: ${item.judul}`}
             >
-              {renderBadge(item.kategori)}
+              {renderKategoriLabel(item.kategori)}
 
-              <span className="font-semibold text-white tracking-tight group-hover/item:underline underline-offset-2 whitespace-nowrap">
+              <span className="font-semibold tracking-tight whitespace-nowrap text-foreground underline-offset-2 group-hover/item:underline">
                 {item.judul}
               </span>
 
               {item.estimasiSelesai && (
-                <span className="text-white/75 text-[10px] font-mono hidden sm:inline whitespace-nowrap">
+                <span className="hidden font-mono text-[10px] whitespace-nowrap text-muted-foreground sm:inline">
                   ({item.estimasiSelesai})
                 </span>
               )}
 
-              <span className="text-white/40 text-[10px] select-none">•</span>
+              <span className="text-[10px] text-border select-none">—</span>
 
-              <span className="text-white/85 text-[11px] max-w-60 sm:max-w-md truncate whitespace-nowrap font-normal">
+              <span className="max-w-60 truncate text-[11px] font-normal whitespace-nowrap text-muted-foreground sm:max-w-md">
                 {item.ringkasan}
               </span>
 
-              <span className="inline-flex items-center gap-0.5 text-white font-semibold text-[10px] whitespace-nowrap opacity-90 group-hover/item:opacity-100 ml-0.5">
+              <span className="ml-0.5 inline-flex items-center gap-0.5 text-[10px] font-semibold whitespace-nowrap text-foreground/80 group-hover/item:text-foreground">
                 <span>Detail</span>
                 <ChevronRight className="size-2.5 transition-transform group-hover/item:translate-x-0.5" />
               </span>
@@ -190,7 +190,7 @@ export function BroadcastGangguanBanner({
 
             <span
               aria-hidden="true"
-              className="size-1 rounded-full bg-white/35 mx-2.5 sm:mx-3 select-none shrink-0"
+              className="mx-3 size-1 shrink-0 rounded-full bg-border select-none"
             />
           </React.Fragment>
         ))}
@@ -202,67 +202,48 @@ export function BroadcastGangguanBanner({
     <>
       <aside
         aria-label="Pemberitahuan Siaran Resmi"
-        className="relative z-30 w-full bg-[#0070f3] text-white border-b border-[#0060df] text-[11px] select-none overflow-hidden"
+        className="relative z-30 w-full overflow-hidden border-b border-border/70 bg-muted/55 text-[11px] text-foreground select-none dark:bg-muted/30"
       >
-        {/* Subtle Vercel Blue Top Specular Line */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-white/35 to-transparent pointer-events-none"
-        />
-
-        <div className="mx-auto flex h-7 max-w-360 items-center justify-between px-3 sm:px-4 lg:px-12">
-          {/* Label Kiri Tetap (Fixed Indicator) */}
-          <div className="flex items-center shrink-0 gap-1.5 pr-2.5 border-r border-white/20 z-20">
-            <span className="relative flex h-1.5 w-1.5">
+        <div className="mx-auto flex h-7.5 max-w-360 items-center justify-between px-3.5 sm:px-4 lg:px-12">
+          {/* Label Kiri Tetap */}
+          <div className="z-20 flex shrink-0 items-center gap-1.5 border-r border-border/80 pr-2.5">
+            <span className="relative flex size-1.5">
               <span
-                className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-80 ${
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
                   adaDarurat
-                    ? "bg-amber-300"
+                    ? "bg-red-500"
                     : adaPemeliharaan
-                      ? "bg-sky-200"
-                      : "bg-white"
+                      ? "bg-amber-500"
+                      : "bg-[#0070f3]"
                 }`}
               />
               <span
-                className={`relative inline-flex rounded-full h-1.5 w-1.5 ${
+                className={`relative inline-flex size-1.5 rounded-full ${
                   adaDarurat
-                    ? "bg-amber-300"
+                    ? "bg-red-500"
                     : adaPemeliharaan
-                      ? "bg-sky-200"
-                      : "bg-white"
+                      ? "bg-amber-500"
+                      : "bg-[#0070f3]"
                 }`}
               />
             </span>
-            <span className="text-[10px] font-semibold text-white uppercase tracking-wider hidden xs:inline">
+            <span className="hidden text-[10px] font-semibold tracking-wider text-foreground/90 uppercase xs:inline">
               {adaDarurat
-                ? "Darurat"
+                ? "Siaga"
                 : adaPemeliharaan
                   ? "Pemeliharaan"
                   : "Siaran Resmi"}
             </span>
-            <span className="text-[9px] font-mono font-semibold text-white px-1 py-px rounded-xs bg-white/20 hidden md:inline leading-none">
-              {broadcastAktif.length}
-            </span>
           </div>
 
-          {/* Area Ticker Teks Bergerak Otomatis (Pause saat di-hover) */}
+          {/* Area Ticker Teks Bergerak Otomatis dengan Optical Alpha Mask */}
           <div
-            className="relative flex-1 overflow-hidden flex items-center min-w-0"
+            className="relative flex min-w-0 flex-1 items-center overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_18px,black_calc(100%-18px),transparent)] [-webkit-mask-image:linear-gradient(to_right,transparent,black_18px,black_calc(100%-18px),transparent)]"
             onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => setIsHovered(false)}
           >
-            {/* Vignette fade masks selaras dengan Vercel Blue (#0070f3) */}
             <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-5 sm:w-7 bg-linear-to-r from-[#0070f3] via-[#0070f3]/90 to-transparent z-10"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-5 sm:w-7 bg-linear-to-l from-[#0070f3] via-[#0070f3]/90 to-transparent z-10"
-            />
-
-            <div
-              className="flex w-max shrink-0 items-center animate-broadcast-ticker select-none"
+              className="animate-broadcast-ticker flex w-max shrink-0 items-center select-none"
               style={
                 {
                   "--ticker-duration": `${tickerDuration}s`,
@@ -274,7 +255,7 @@ export function BroadcastGangguanBanner({
             </div>
             <div
               aria-hidden="true"
-              className="flex w-max shrink-0 items-center animate-broadcast-ticker select-none"
+              className="animate-broadcast-ticker flex w-max shrink-0 items-center select-none"
               style={
                 {
                   "--ticker-duration": `${tickerDuration}s`,
@@ -287,13 +268,13 @@ export function BroadcastGangguanBanner({
           </div>
 
           {/* Tombol Tutup [X] di Ujung Kanan */}
-          <div className="flex items-center shrink-0 pl-2 border-l border-white/20 z-20">
+          <div className="z-20 flex shrink-0 items-center border-l border-border/80 pl-2">
             <button
               type="button"
               onClick={handleDismiss}
               aria-label="Tutup sementara banner informasi"
               title="Tutup sementara pemberitahuan"
-              className="size-5 rounded-xs flex items-center justify-center text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+              className="flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <X className="size-3" />
             </button>

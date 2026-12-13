@@ -60,13 +60,9 @@ export function SiteHeader() {
 
       {/* 2. Main Navigation Bar (3-Zone Layout: Brand/Search · Nav Konten · Utilitas & Identitas) */}
       <div className="relative">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-[#0070f3]/25 to-transparent"
-        />
         <nav
           aria-label="Navigasi Utama"
-          className="mx-auto flex max-w-360 flex-nowrap items-center justify-between px-3.5 py-2.5 sm:px-4 md:border-x md:border-dashed md:border-border/60 md:py-3.5 lg:px-12 lg:py-4"
+          className="mx-auto flex max-w-360 flex-nowrap items-center justify-between px-3.5 py-2.5 sm:px-4 md:py-3.5 lg:px-12 lg:py-4"
         >
           {/* ZONA KIRI: Brand Lockup & Pencarian Desktop (xl+) */}
           <Logo className="min-w-0 shrink-0" />

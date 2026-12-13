@@ -64,7 +64,7 @@ export function LandingShell({ children }: { children: ReactNode }) {
         inert={isLocked}
         aria-hidden={isLocked || undefined}
         className={cn(
-          "android-surface relative isolate flex min-h-screen flex-col bg-background text-foreground font-sans overflow-x-clip",
+          "android-surface relative isolate flex min-h-screen flex-col overflow-x-clip bg-background font-sans text-foreground [--background:#fafafa] [--card:#ffffff] dark:[--background:#09090b] dark:[--card:#111113]",
           showBottomNav && "max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]"
         )}
       >

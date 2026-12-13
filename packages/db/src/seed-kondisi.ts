@@ -342,11 +342,13 @@ export async function seedMasterKondisi() {
       });
   }
 
-  // Satukan kode duplikat ' ' (spasi warisan) ke '-' (Normal tunggal) secara aman
+  // Satukan kode duplikat ' ' (spasi warisan) ke '-' (Normal tunggal) secara aman pada periode yang belum TERKUNCI
   await db
     .update(caterBacaMeter)
     .set({ tmss: '-' })
-    .where(sql`trim(coalesce(${caterBacaMeter.tmss}, '')) = ''`);
+    .where(
+      sql`trim(coalesce(${caterBacaMeter.tmss}, '')) = '' AND ${caterBacaMeter.thbl} NOT IN (SELECT periode FROM periode_penagihan WHERE status = 'TERKUNCI')`
+    );
   await db
     .delete(aturanKondisiMeterMap)
     .where(eq(aturanKondisiMeterMap.kodeTmss, ' '));

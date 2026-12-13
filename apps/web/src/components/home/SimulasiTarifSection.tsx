@@ -4,15 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { motion } from 'motion/react'
 import NumberFlow from '@number-flow/react'
-import {
-  Droplets,
-  HelpCircle,
-  Sparkles,
-  TrendingUp,
-  Info,
-  ArrowRight,
-  CheckCircle2,
-} from 'lucide-react'
+import { Droplets, ArrowRight } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -153,7 +145,6 @@ export function SimulasiTarifSection() {
     React.useState<GolonganTarifBackend[]>(FALLBACK_GOLONGAN)
   const [golonganKode, setGolonganKode] = React.useState('2A1')
   const [volume, setVolume] = React.useState(18) // Default 18 m3
-  const [isDbLoaded, setIsDbLoaded] = React.useState(false)
 
   // Fetch data real dari backend API PostgreSQL
   React.useEffect(() => {
@@ -173,7 +164,6 @@ export function SimulasiTarifSection() {
             }
           )
           setDaftarGolongan(listLengkap)
-          setIsDbLoaded(true)
         }
       } catch {
         // Fallback siap pakai
@@ -238,33 +228,8 @@ export function SimulasiTarifSection() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: '-60px' }}
         transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        className="rounded-2xl md:rounded-lg border border-border/80 bg-card text-foreground p-4 sm:p-7 md:p-9 relative overflow-hidden shadow-2xs md:shadow-none"
+        className="relative overflow-hidden rounded-2xl border border-border/80 bg-card p-4 text-foreground shadow-2xs sm:p-7 md:rounded-xl md:p-9 md:shadow-none"
       >
-        {/* Ambient Radial Accent Glow */}
-        <div
-          aria-hidden="true"
-          className="absolute -right-20 -top-20 h-80 w-80 rounded-full bg-blue-500/10 dark:bg-sky-500/10 blur-3xl pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute -left-20 -bottom-20 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"
-        />
-
-        {/* Ambient Dot Matrix 20x20px Memudar ke Bawah */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 opacity-75 dark:opacity-45 [mask-image:linear-gradient(to_bottom,black_10%,rgba(0,0,0,0.5)_55%,transparent_92%)]"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle, rgba(100, 116, 139, 0.32) 1.25px, transparent 1.25px)',
-            backgroundSize: '20px 20px',
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent via-card/50 to-card backdrop-blur-[2px]"
-        />
-
         {/* Header Seksi (Ringkas & Lega) */}
         <div className="relative z-10 mb-4 sm:mb-6 md:mb-8">
           <h2
@@ -385,30 +350,21 @@ export function SimulasiTarifSection() {
             </div>
           </div>
 
-          {/* Kolom Kanan: FinTech Result Card dengan Gradient Blur Solid */}
-          <div className="order-1 lg:order-2 lg:col-span-5 relative overflow-hidden rounded-2xl lg:rounded-xl border border-border/80 bg-linear-to-br from-sky-50 via-card to-emerald-50/80 dark:from-slate-900 dark:via-card dark:to-sky-950/70 p-4 sm:p-6 shadow-xs">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-sky-400/20 dark:bg-sky-500/20 blur-3xl"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-16 -left-16 size-48 rounded-full bg-emerald-400/18 dark:bg-emerald-500/15 blur-3xl"
-            />
-
+          {/* Kolom Kanan: Architectural Ledger Result Card */}
+          <div className="relative order-1 overflow-hidden rounded-2xl border border-border/85 bg-background/85 p-4 sm:p-6 lg:order-2 lg:col-span-5 lg:rounded-xl dark:bg-muted/20">
             <div className="relative z-10 space-y-4 sm:space-y-5">
-              <div className="pb-3.5 sm:pb-4 border-b border-border/80">
-                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+              <div className="border-b border-border/80 pb-3.5 sm:pb-4">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                   <span>Total Estimasi Rekening</span>
-                  <span className="font-mono text-foreground font-bold">
+                  <span className="font-mono font-bold text-foreground">
                     {golongan.kode}
                   </span>
                 </div>
-                <div className="text-3xl sm:text-4xl font-bold font-mono text-foreground tracking-tight flex items-baseline gap-1">
-                  <span className="text-xl sm:text-2xl font-semibold text-blue-600 dark:text-sky-400">Rp</span>
+                <div className="flex items-baseline gap-1 font-mono text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+                  <span className="text-xl font-semibold text-muted-foreground sm:text-2xl">Rp</span>
                   <NumberFlow value={totalTagihan} format={{ useGrouping: true }} />
                 </div>
-                <span className="text-xs text-muted-foreground mt-1 block">
+                <span className="mt-1 block text-xs text-muted-foreground">
                   1 Bulan Pemakaian ({volume} m³)
                 </span>
               </div>

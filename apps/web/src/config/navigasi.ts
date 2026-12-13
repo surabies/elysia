@@ -652,6 +652,27 @@ export const navGroups: NavGroup[] = [
         ],
       },
       {
+        title: "Mutasi PBPK",
+        href: "/pelanggan/mutasi-pbpk",
+        description:
+          "Pendaftaran sambungan Pasang Baru (PB) & Pemasangan Kembali (PK) bulan berjalan ke DPM.",
+        keywords: [
+          "mutasi pbpk",
+          "pbpk",
+          "pasang baru",
+          "pasang kembali",
+          "sambungan baru",
+          "reaktivasi",
+        ],
+        roles: [
+          "SUPERADMIN",
+          "MANAGER",
+          "STAFF",
+          "PELAKSANA",
+          "STAFF_ADMIN_BILLING",
+        ],
+      },
+      {
         title: "Titik GPS & Geotag",
         href: "/pelanggan/titik-gps",
         description:

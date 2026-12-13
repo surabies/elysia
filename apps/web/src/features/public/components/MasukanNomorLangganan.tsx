@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Loader2, Search, CheckCircle2, Sparkles } from "@/components/ui/hugeicons-compat"
+import { Loader2, Search, CheckCircle2 } from "@/components/ui/hugeicons-compat"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -103,9 +103,8 @@ export function InputNomorLangganan({
         <button
           type="button"
           onClick={() => onNomorChange("00401700010")}
-          className="android-pressable inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-blue-600 dark:text-sky-400 hover:bg-muted transition-colors cursor-pointer"
+          className="android-pressable inline-flex cursor-pointer items-center rounded-md border border-border/80 bg-muted/50 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground sm:text-[11px]"
         >
-          <Sparkles className="size-2.5 sm:size-3 text-amber-500" />
           Contoh: 00401700010
         </button>
       </div>

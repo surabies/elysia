@@ -36,16 +36,16 @@ describe("Sidebar Navigation RBAC & Role-Based Menu Filtering (Flat & Clean)", (
     expect(filteredPrimary.map((p) => p.href)).toContain("/dashboard");
   });
 
-  test("2. PENCATAT (Petugas Lapangan) is limited to operational cater, customer info, and dashboard", () => {
+  test("2. PENCATAT (Petugas Lapangan) is limited to operational cater and dashboard (isolated from master langganan & billing)", () => {
     const userRoles = ["PENCATAT"];
     const filteredGroups = filterNavGroups(navGroups, userRoles);
 
     const groupIds = filteredGroups.map((g) => g.id);
     expect(groupIds).toContain("ikhtisar");
     expect(groupIds).toContain("pencatatan-meter");
-    expect(groupIds).toContain("langganan");
 
-    // Tagihan & Setting Landing must be hidden
+    // Master Langganan, Tagihan & Setting Landing must be hidden from field readers
+    expect(groupIds).not.toContain("langganan");
     expect(groupIds).not.toContain("tagihan");
     expect(groupIds).not.toContain("setting-landing");
 
@@ -59,13 +59,13 @@ describe("Sidebar Navigation RBAC & Role-Based Menu Filtering (Flat & Clean)", (
     expect(caterHrefs).not.toContain("/progres/ekstrim");
   });
 
-  test("3. STAFF_ADMIN_BILLING sees closing & billing tools, but NOT admin user management", () => {
+  test("3. STAFF_ADMIN_BILLING sees closing, billing & langganan PBPK tools, but NOT admin user management", () => {
     const userRoles = ["STAFF_ADMIN_BILLING"];
     const filteredGroups = filterNavGroups(navGroups, userRoles);
 
     const groupIds = filteredGroups.map((g) => g.id);
     expect(groupIds).toContain("tagihan");
-    expect(groupIds).toContain("pencatatan-meter");
+    expect(groupIds).toContain("langganan");
 
     // In pengaturan: user and otorisasi are forbidden
     const pengaturanGroup = filteredGroups.find((g) => g.id === "pengaturan")!;
@@ -78,23 +78,41 @@ describe("Sidebar Navigation RBAC & Role-Based Menu Filtering (Flat & Clean)", (
     const tagihanHrefs = flattenNavItems(tagihanGroup.items).map((i) => i.href);
     expect(tagihanHrefs).toContain("/laporan/lap-drd");
     expect(tagihanHrefs).toContain("/tools-tutup/monitoring-tutup-bulan");
+
+    // Langganan includes Mutasi PBPK
+    const langgananGroup = filteredGroups.find((g) => g.id === "langganan")!;
+    const langgananHrefs = flattenNavItems(langgananGroup.items).map((i) => i.href);
+    expect(langgananHrefs).toContain("/pelanggan/mutasi-pbpk");
   });
 
   test("4. VERIFIKATOR_1 (Supervisor) cannot access closing tools or manual billing adjustments", () => {
     const userRoles = ["VERIFIKATOR_1"];
     const filteredGroups = filterNavGroups(navGroups, userRoles);
 
-    // Supervisor cannot access closing tools
-    const tagihanGroup = filteredGroups.find((g) => g.id === "tagihan")!;
-    const tagihanHrefs = flattenNavItems(tagihanGroup.items).map((i) => i.href);
-    expect(tagihanHrefs).not.toContain("/tools-tutup/monitoring-tutup-bulan");
-    expect(tagihanHrefs).not.toContain("/tools-tutup/stand-angkat");
+    // Supervisor is isolated from Tagihan & Closing console
+    const tagihanGroup = filteredGroups.find((g) => g.id === "tagihan");
+    expect(tagihanGroup).toBeUndefined();
 
     // Supervisor sees verification CHN and anomaly radar
     const caterGroup = filteredGroups.find((g) => g.id === "pencatatan-meter")!;
     const caterHrefs = flattenNavItems(caterGroup.items).map((i) => i.href);
     expect(caterHrefs).toContain("/verifikasi/baca-petugas");
     expect(caterHrefs).toContain("/progres/ekstrim");
+  });
+
+  test("4b. Bagian Langganan (MANAGER / STAFF / PELAKSANA) sees Mutasi PBPK under Langganan, but NOT Closing Console", () => {
+    for (const role of ["MANAGER", "STAFF", "PELAKSANA"]) {
+      const filteredGroups = filterNavGroups(navGroups, [role]);
+      const langgananGroup = filteredGroups.find((g) => g.id === "langganan")!;
+      expect(langgananGroup).toBeDefined();
+      const langgananHrefs = flattenNavItems(langgananGroup.items).map((i) => i.href);
+      expect(langgananHrefs).toContain("/pelanggan/mutasi-pbpk");
+
+      const allHrefs = filteredGroups.flatMap((g) =>
+        flattenNavItems(g.items).map((i) => i.href)
+      );
+      expect(allHrefs).not.toContain("/tools-tutup/monitoring-tutup-bulan");
+    }
   });
 
   test("5. Multi-role user inherits union of authorized menus", () => {

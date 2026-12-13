@@ -33,7 +33,7 @@ export function PillTabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "grid w-full grid-flow-col auto-cols-fr gap-1 rounded-xl sm:rounded-2xl bg-muted/85 p-1 sm:p-1.5 border border-border/85 select-none shadow-inner",
+        "grid w-full auto-cols-fr grid-flow-col gap-1 rounded-xl border border-border/75 bg-muted/65 p-1 select-none",
         className
       )}
     >

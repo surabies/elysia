@@ -1,7 +1,7 @@
 'use client';
 
 import { PageContainer } from '@/components/layout';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { FormulirPembacaan } from './FormulirPembacaan';
 import { HasilDanAudit } from './HasilDanAudit';
@@ -23,27 +23,19 @@ export function SimulatorBacaMeter() {
 
   return (
     <PageContainer className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight">Simulator Baca Meter</h1>
-        <p className="text-sm text-muted-foreground">
-          Simulasikan pengiriman mobile, anomali, verifikasi, koreksi, dan audit menggunakan endpoint
-          operasional.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1">
+          <h1 className="text-xl font-semibold tracking-tight">Simulator Baca Meter</h1>
+          <p className="text-sm text-muted-foreground">
+            Simulasikan pengiriman mobile, anomali, verifikasi, koreksi, dan audit menggunakan endpoint
+            operasional (catatan ditandai <code>[SIMULASI]</code>).
+          </p>
+        </div>
+        <Badge variant="amber-subtle" size="sm">
+          Mode Tulis Aktif
+        </Badge>
       </header>
       <div className="space-y-4">
-        <Alert>
-          <AlertTitle>Mode tulis aktif</AlertTitle>
-          <AlertDescription>
-            Pembacaan simulasi benar-benar disimpan ke database operasional. Catatan diberi tanda
-            <strong> [SIMULASI]</strong>. Hindari data produksi, dan konfirmasi eksplisit diperlukan
-            saat mengganti bacaan periode yang sudah ada.
-          </AlertDescription>
-        </Alert>
-        {state.pageError && (
-          <Alert variant="destructive">
-            <AlertDescription>{state.pageError}</AlertDescription>
-          </Alert>
-        )}
         {!state.routes.length && !state.pageError && (
           <Card>
             <CardContent className="py-6 text-sm text-muted-foreground">

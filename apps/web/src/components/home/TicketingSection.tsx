@@ -4,7 +4,6 @@ import * as React from 'react'
 import { motion } from 'motion/react'
 import { Receipt, Camera, MapPin } from 'lucide-react'
 import { Container } from '@/components/shared/Container'
-import { HaloBadge } from '@/components/ui/halo-badge'
 import {
   OrganicCard,
   OrganicCardBand,
@@ -27,12 +26,10 @@ interface TicketingSectionProps {
 const DEFAULT_META = [
   {
     title: 'Cek Tagihan & Riwayat 12 Bulan',
-    eyebrow: 'Layanan Keuangan · Langkah 01',
-    badge: 'Langkah 01 · Instan',
+    eyebrow: '01 · Layanan Keuangan',
     href: '/cek-tagihan',
     ctaLabel: 'Cek Tagihan Sekarang',
     icon: Receipt,
-    accentIcon: 'text-sky-400',
     hoverIconBg: 'group-hover/organic-card:bg-[#0070f3] group-hover/organic-card:text-white',
     hoverTitle: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
     hoverLabel: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
@@ -40,28 +37,24 @@ const DEFAULT_META = [
   },
   {
     title: 'Lapor Stand Meter Mandiri',
-    eyebrow: 'Pencatatan Mandiri · Langkah 02',
-    badge: 'Langkah 02 · Tgl 1–20',
+    eyebrow: '02 · Pencatatan Mandiri',
     href: '/lapor-meter',
     ctaLabel: 'Kirim Foto Meter',
     icon: Camera,
-    accentIcon: 'text-emerald-400',
-    hoverIconBg: 'group-hover/organic-card:bg-emerald-600 group-hover/organic-card:text-white',
-    hoverTitle: 'group-hover/organic-card:text-emerald-600 dark:group-hover/organic-card:text-emerald-400',
-    hoverLabel: 'group-hover/organic-card:text-emerald-600 dark:group-hover/organic-card:text-emerald-400',
+    hoverIconBg: 'group-hover/organic-card:bg-[#0070f3] group-hover/organic-card:text-white',
+    hoverTitle: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
+    hoverLabel: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
     image: '/images/layanan/lapor.png',
   },
   {
     title: 'Lapor & Lacak Pengaduan GIS',
-    eyebrow: 'Bantuan & Darurat · Langkah 03',
-    badge: 'Langkah 03 · Respon TRC',
+    eyebrow: '03 · Bantuan & Darurat',
     href: '/pengaduan-air',
     ctaLabel: 'Buat Tiket Pengaduan',
     icon: MapPin,
-    accentIcon: 'text-amber-400',
-    hoverIconBg: 'group-hover/organic-card:bg-amber-600 group-hover/organic-card:text-white',
-    hoverTitle: 'group-hover/organic-card:text-amber-600 dark:group-hover/organic-card:text-amber-400',
-    hoverLabel: 'group-hover/organic-card:text-amber-600 dark:group-hover/organic-card:text-amber-400',
+    hoverIconBg: 'group-hover/organic-card:bg-[#0070f3] group-hover/organic-card:text-white',
+    hoverTitle: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
+    hoverLabel: 'group-hover/organic-card:text-[#0070f3] dark:group-hover/organic-card:text-sky-400',
     image: '/images/layanan/peta.png',
   },
 ] as const
@@ -180,7 +173,6 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
           {content.items.map((item, idx) => {
             const fallback = DEFAULT_META[idx % DEFAULT_META.length]
             const title = item.title || fallback.title
-            const badge = item.badge || fallback.badge
             const eyebrow = fallback.eyebrow
             const href = item.href || fallback.href
             const ctaLabel = item.ctaLabel || fallback.ctaLabel
@@ -190,50 +182,34 @@ export function TicketingSection({ content: initialContent }: TicketingSectionPr
             return (
               <div
                 key={`${title}-${idx}`}
-                className="w-full min-w-full shrink-0 snap-center md:w-auto md:min-w-0 md:shrink flex flex-col"
+                className="flex w-full min-w-full shrink-0 snap-center flex-col md:w-auto md:min-w-0 md:shrink"
               >
                 <OrganicCard
                   href={href}
-                  backgroundColor="var(--organic-card-gradient-end)"
-                  className="w-full max-w-none h-full flex flex-col justify-between"
+                  backgroundColor="var(--card)"
+                  className="flex h-full w-full max-w-none flex-col justify-between drop-shadow-[0_0_0_1px_rgba(0,0,0,0.07)] transition-all duration-200 hover:drop-shadow-[0_0_0_1px_rgba(0,0,0,0.16)] dark:drop-shadow-[0_0_0_1px_rgba(255,255,255,0.09)] dark:hover:drop-shadow-[0_0_0_1px_rgba(255,255,255,0.2)]"
                 >
-                  <OrganicCardBody className="relative overflow-hidden p-4 sm:p-6 bg-linear-to-b from-sky-50 via-[#f6fbfb] to-[#effaf6] dark:from-slate-900 dark:via-[#0d1926] dark:to-[#0c2238]">
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-14 -right-14 size-40 rounded-full bg-sky-400/20 dark:bg-sky-500/20 blur-3xl"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-10 -left-12 size-36 rounded-full bg-emerald-400/18 dark:bg-emerald-500/15 blur-3xl"
-                    />
+                  <OrganicCardBody className="relative overflow-hidden bg-card p-4 sm:p-6">
                     <div className="relative z-10">
-                      <div className="relative mb-3.5 sm:mb-4 overflow-hidden rounded-xl bg-neutral-900/10 dark:bg-neutral-900/40">
+                      <div className="relative mb-4 overflow-hidden rounded-xl border border-border/60 bg-muted/40">
                         <OrganicCardImage
                           src={imageSrc}
                           alt={imageAlt}
                           width={670}
                           height={280}
-                          className="mb-0 h-[170px] w-full object-cover transition-transform duration-500 group-hover/calloutCard:scale-105 sm:h-[220px]"
+                          className="mb-0 h-[172px] w-full object-cover transition-transform duration-500 group-hover/calloutCard:scale-103 sm:h-[216px]"
                         />
-                        <div className="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-10">
-                          <HaloBadge
-                            variant="secondary"
-                            className="text-[10px] font-mono font-semibold"
-                          >
-                            {badge}
-                          </HaloBadge>
-                        </div>
                       </div>
 
                       <OrganicCardEyebrow>
                         {eyebrow}
                       </OrganicCardEyebrow>
 
-                      <OrganicCardTitle className={cn("text-base sm:text-xl line-clamp-2", fallback.hoverTitle)}>
+                      <OrganicCardTitle className={cn("line-clamp-2 text-base sm:text-xl", fallback.hoverTitle)}>
                         {title}
                       </OrganicCardTitle>
 
-                      <OrganicCardDescription className="text-xs sm:text-[15px] line-clamp-3">
+                      <OrganicCardDescription className="line-clamp-3 text-xs sm:text-[15px]">
                         {item.description}
                       </OrganicCardDescription>
                     </div>

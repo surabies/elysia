@@ -57,26 +57,22 @@ export function TabTagihan({ hasil }: { hasil: HasilCekTagihan }) {
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
-      {/* Kartu Utama Total Tagihan ala FinTech / Android Wallet (Paling Atas agar Instan Terbaca) */}
-      <div className="relative overflow-hidden rounded-2xl bg-neutral-950 p-4 sm:p-5 text-white shadow-lg">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 size-36 rounded-full bg-cyan-500/15 blur-2xl"
-        />
+      {/* Kartu Utama Total Tagihan — Monokrom Arsitektural Kontras Tinggi */}
+      <div className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950 p-4 text-white shadow-sm sm:p-5">
         <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] font-semibold tracking-widest text-neutral-400 uppercase">
                 Total Tagihan Air
               </span>
-              <span className="rounded-full bg-cyan-500/20 border border-cyan-400/25 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
-                {t.pemakaianM3} m³
+              <span className="font-mono text-[11px] font-medium text-neutral-300">
+                · {t.pemakaianM3} m³
               </span>
             </div>
-            <p className="mt-1 font-mono fluid-price font-extrabold tracking-tight text-white">
+            <p className="fluid-price mt-1 font-mono font-extrabold tracking-tight text-white">
               {formatRupiah(t.totalTagihan)}
             </p>
-            <p className="mt-1 text-[11px] sm:text-xs text-neutral-400">
+            <p className="mt-1 text-[11px] text-neutral-400 sm:text-xs">
               Periode {formatPeriode(t.periode)} · Jatuh tempo {formatTanggal(t.tanggalJatuhTempo)}
             </p>
           </div>

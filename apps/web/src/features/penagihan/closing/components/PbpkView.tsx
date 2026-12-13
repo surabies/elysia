@@ -4,13 +4,14 @@ import * as React from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
+  ArrowUpRight,
   Check,
   CheckCircle2,
   Clock,
   Download,
   Edit3,
   Info,
-  Plus,
+  Lock,
   RotateCcw,
   Save,
   Search,
@@ -50,7 +51,6 @@ import {
   EnterpriseTransferProgress,
   PageSectionHeader,
   PeriodFilterBar,
-  StatusFeedbackBanner,
 } from '@/features/penagihan/closing/components/shared';
 import { cn } from '@/lib/utils';
 import { usePbpkManager } from '../hooks/use-pbpk-manager';
@@ -65,7 +65,6 @@ import {
 } from '../lib/closing-transfer';
 import type { PasangBaruItem, SimpanBacaanPbpkItem } from '../types';
 import { ClosingSubNavBar } from './ClosingSubNavBar';
-import { PbpkPasangBaruDialog } from './PbpkPasangBaruDialog';
 
 function CompactTruncateCell({
   text,
@@ -136,23 +135,14 @@ export function PbpkView() {
     loading,
     refreshing,
     actionLoading,
-    feedback,
-    setFeedback,
     searchQuery,
     setSearchQuery,
-    showPbDialog,
-    setShowPbDialog,
     filteredPb,
     loadData,
-    handleSimpanPasangBaru,
-    handleSimpanPerubahanKategori,
     handleSimpanBacaanPbpk,
   } = usePbpkManager();
 
   const nextPeriode = data?.periodeDepan || computeNextPeriode(periode);
-  const [editingItem, setEditingItem] = React.useState<PasangBaruItem | null>(
-    null,
-  );
   const [filterStand, setFilterStand] = React.useState<
     'ALL' | 'BELUM_INPUT' | 'TERCATAT'
   >('ALL');
@@ -222,6 +212,36 @@ export function PbpkView() {
     }
     return list;
   }, [daftarPeriode, nextPeriode]);
+
+  const isPeriodeTerkunci = React.useMemo(
+    () =>
+      daftarPeriode.some(
+        (item) => item.periode === periode && item.status === 'TERKUNCI',
+      ),
+    [daftarPeriode, periode],
+  );
+
+  const periodeBerjalanAktif = React.useMemo(
+    () => daftarPeriode.find((item) => item.status === 'BERJALAN')?.periode ?? null,
+    [daftarPeriode],
+  );
+
+  const lastLockedToastPeriodeRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!isPeriodeTerkunci) {
+      lastLockedToastPeriodeRef.current = null;
+      return;
+    }
+    if (lastLockedToastPeriodeRef.current === periode) return;
+    lastLockedToastPeriodeRef.current = periode;
+    toast.info(
+      `Periode ${formatPeriodeLabelId(periode)} (${periode}) berstatus TERKUNCI`,
+      {
+        description:
+          'Mode baca-saja: tutup buku & rekening DRD telah dikunci rapat. Impor CSV PBPK, mutasi baru, dan perubahan angka stand dinonaktifkan.',
+      },
+    );
+  }, [isPeriodeTerkunci, periode]);
 
   const belumInputStandCount = React.useMemo(
     () =>
@@ -494,8 +514,12 @@ export function PbpkView() {
           title="2. PBPK"
           description={`Daftar mutasi Pasang Baru & Pasang Kembali pada DPM ${formatPeriodeLabelId(periode)} beserta input pemakaian stand meter.`}
           badge={
-            <Badge variant="blue-subtle" size="md">
+            <Badge
+              variant={isPeriodeTerkunci ? 'secondary' : 'blue-subtle'}
+              size="md"
+            >
               Periode {periode}
+              {isPeriodeTerkunci ? ' · TERKUNCI' : ''}
             </Badge>
           }
           actions={
@@ -507,17 +531,41 @@ export function PbpkView() {
               loading={loading || refreshing}
               label="Periode DPM"
               extraActions={
+                (isPeriodeTerkunci &&
+                  periodeBerjalanAktif &&
+                  periodeBerjalanAktif !== periode) ||
                 displayedRows.length > 0 ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleExportCsv()}
-                    className="bg-card"
-                  >
-                    <Download className="size-3.5" />
-                    <span className="hidden sm:inline">Unduh CSV</span>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {isPeriodeTerkunci &&
+                      periodeBerjalanAktif &&
+                      periodeBerjalanAktif !== periode && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setPeriode(periodeBerjalanAktif)}
+                          className="bg-card text-xs"
+                        >
+                          <span>
+                            Buka Periode Aktif{' '}
+                            {formatPeriodeLabelId(periodeBerjalanAktif)} (
+                            {periodeBerjalanAktif})
+                          </span>
+                        </Button>
+                      )}
+                    {displayedRows.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleExportCsv()}
+                        className="bg-card"
+                      >
+                        <Download className="size-3.5" />
+                        <span className="hidden sm:inline">Unduh CSV</span>
+                      </Button>
+                    )}
+                  </div>
                 ) : undefined
               }
             />
@@ -527,11 +575,6 @@ export function PbpkView() {
         <ClosingSubNavBar />
 
         <ClosingSmoothPanel refreshing={refreshing}>
-          <StatusFeedbackBanner
-            feedback={feedback}
-            onDismiss={() => setFeedback(null)}
-          />
-
           {transfer && (
             <EnterpriseTransferProgress
               transfer={transfer}
@@ -688,7 +731,7 @@ export function PbpkView() {
                 />
               </div>
 
-              {anyTouchedCount > 0 && (
+              {!isPeriodeTerkunci && anyTouchedCount > 0 && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -702,7 +745,7 @@ export function PbpkView() {
                 </Button>
               )}
 
-              {dirtyItemsToSave.length > 0 && (
+              {!isPeriodeTerkunci && dirtyItemsToSave.length > 0 && (
                 <Button
                   type="button"
                   size="sm"
@@ -721,26 +764,53 @@ export function PbpkView() {
                 </Button>
               )}
 
-              <Button asChild variant="outline" size="sm" className="h-8 bg-card">
-                <Link href="/import/pbpk">
-                  <Upload className="size-3.5" />
-                  <span>Import CSV PBPK</span>
-                </Link>
-              </Button>
+              {isPeriodeTerkunci ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  title={`Periode ${periode} sudah TERKUNCI. Impor PBPK tidak diizinkan.`}
+                  className="h-8 bg-card"
+                >
+                  <Lock className="size-3.5" />
+                  <span>Import CSV PBPK (Terkunci)</span>
+                </Button>
+              ) : (
+                <Button asChild variant="outline" size="sm" className="h-8 bg-card">
+                  <Link href="/import/pbpk">
+                    <Upload className="size-3.5" />
+                    <span>Import CSV PBPK</span>
+                  </Link>
+                </Button>
+              )}
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setEditingItem(null);
-                  setShowPbDialog(true);
-                }}
-                className="h-8 gap-1.5 bg-card"
-              >
-                <Plus className="size-3.5" />
-                <span>Tambah Mutasi PBPK</span>
-              </Button>
+              {isPeriodeTerkunci ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  title={`Periode ${periode} sudah TERKUNCI. Penambahan mutasi PBPK tidak diizinkan.`}
+                  className="h-8 gap-1.5 bg-card"
+                >
+                  <Lock className="size-3.5" />
+                  <span>Mutasi PBPK (Terkunci)</span>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 bg-card"
+                >
+                  <Link href="/pelanggan/mutasi-pbpk">
+                    <UserPlus className="size-3.5" />
+                    <span>Kelola di Langganan · Mutasi PBPK</span>
+                    <ArrowUpRight className="size-3" />
+                  </Link>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -908,6 +978,7 @@ export function PbpkView() {
 
                           <TableCell className="px-2 py-1">
                             <Select
+                              disabled={isPeriodeTerkunci}
                               value={draft.ruteKode || undefined}
                               onValueChange={(ruteKode) =>
                                 setDraftStands((prev) => ({
@@ -951,6 +1022,7 @@ export function PbpkView() {
                               type="number"
                               min={1}
                               step={1}
+                              disabled={isPeriodeTerkunci}
                               aria-label={`Nomor urut rute ${p.nolg}`}
                               title={
                                 isRouteOrderInvalid
@@ -997,6 +1069,7 @@ export function PbpkView() {
                               type="number"
                               min={0}
                               step="any"
+                              disabled={isPeriodeTerkunci}
                               aria-label={`Stand awal ${p.nolg}`}
                               value={draft.standAwal}
                               onChange={(e) =>
@@ -1024,7 +1097,8 @@ export function PbpkView() {
                               type="number"
                               min={0}
                               step="any"
-                              placeholder="Isi..."
+                              disabled={isPeriodeTerkunci}
+                              placeholder={isPeriodeTerkunci ? '—' : 'Isi...'}
                               aria-label={`Stand akhir ${p.nolg}`}
                               value={draft.standAkhir}
                               onChange={(e) =>
@@ -1109,26 +1183,26 @@ export function PbpkView() {
                                 </Badge>
                               )}
 
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label={`Edit atribut ${p.nolg}`}
-                                    onClick={() => {
-                                      setEditingItem(p);
-                                      setShowPbDialog(true);
-                                    }}
-                                    className="size-6 text-muted-foreground hover:text-foreground"
-                                  >
-                                    <Edit3 className="size-3" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top" className="text-xs">
-                                  Edit No. Meter / Alamat / Tarif
-                                </TooltipContent>
-                              </Tooltip>
+                              {!isPeriodeTerkunci && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      asChild
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      aria-label={`Edit atribut ${p.nolg} di Langganan`}
+                                      className="size-6 text-muted-foreground hover:text-foreground"
+                                    >
+                                      <Link href={`/pelanggan/mutasi-pbpk?edit=${encodeURIComponent(p.nolg)}`}>
+                                        <Edit3 className="size-3" />
+                                      </Link>
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top" className="text-xs">
+                                    Edit Atribut di Menu Langganan · Mutasi PBPK
+                                  </TooltipContent>
+                                </Tooltip>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -1152,21 +1226,6 @@ export function PbpkView() {
             </div>
           </div>
         </ClosingSmoothPanel>
-
-        <PbpkPasangBaruDialog
-          open={showPbDialog}
-          onOpenChange={(open) => {
-            setShowPbDialog(open);
-            if (!open) setEditingItem(null);
-          }}
-          periodeAktif={periode}
-          initialItem={editingItem}
-          masterTarif={data?.masterTarif ?? []}
-          masterRute={data?.masterRute ?? []}
-          actionLoading={actionLoading}
-          onSubmit={handleSimpanPasangBaru}
-          onSubmitPerubahanKategori={handleSimpanPerubahanKategori}
-        />
       </PageContainer>
     </TooltipProvider>
   );

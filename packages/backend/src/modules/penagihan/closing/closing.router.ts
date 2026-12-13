@@ -32,6 +32,19 @@ const CLOSING_VIEW_ROLES: AppRole[] = [
   'STAFF_ADMIN_BILLING',
 ];
 
+const CLOSING_VIEW_ROLE_SET: ReadonlySet<AppRole> = new Set<AppRole>(
+  CLOSING_VIEW_ROLES,
+);
+
+/** Peran gabungan (Penagihan + Bagian Langganan) untuk akses layanan PBPK & periode kerja. */
+const PBPK_SHARED_VIEW_ROLES: AppRole[] = [
+  ...CLOSING_VIEW_ROLES,
+  'SENIOR_MANAGER',
+  'MANAGER',
+  'STAFF',
+  'PELAKSANA',
+];
+
 /** Peran yang boleh MENGUBAH data / mengeksekusi tahapan tutup bulan. */
 const CLOSING_EXECUTE_ROLES: ReadonlySet<AppRole> = new Set<AppRole>([
   'SUPERADMIN',
@@ -39,7 +52,30 @@ const CLOSING_EXECUTE_ROLES: ReadonlySet<AppRole> = new Set<AppRole>([
   'VERIFIKATOR_3',
 ]);
 
-/** `beforeHandle` untuk semua rute tulis: hanya peran eksekutor. */
+/** Peran yang boleh menginput pendaftaran mutasi PBPK (Bagian Langganan & Eksekutor Billing). */
+const PBPK_LANGGANAN_WRITE_ROLES: ReadonlySet<AppRole> = new Set<AppRole>([
+  'SUPERADMIN',
+  'STAFF_ADMIN_BILLING',
+  'VERIFIKATOR_3',
+  'MANAGER',
+  'STAFF',
+  'PELAKSANA',
+]);
+
+function requireClosingViewer({
+  userRoles,
+}: {
+  userRoles?: readonly AppRole[];
+}): void {
+  if (!userRoles?.some((role) => CLOSING_VIEW_ROLE_SET.has(role))) {
+    throw new ClosingError(
+      'FORBIDDEN',
+      'Anda tidak memiliki wewenang untuk mengakses konsol tutup bulan.',
+    );
+  }
+}
+
+/** `beforeHandle` untuk semua rute tulis tutup bulan: hanya peran eksekutor. */
 function requireClosingExecutor({
   userRoles,
 }: {
@@ -49,6 +85,20 @@ function requireClosingExecutor({
     throw new ClosingError(
       'FORBIDDEN',
       'Hanya Admin Billing, Supervisor Verifikasi (V3), atau Superadmin yang berwenang mengubah data tutup bulan. Data tetap aman dan tidak berubah.',
+    );
+  }
+}
+
+/** `beforeHandle` untuk pendaftaran mutasi PBPK (PB & PK) oleh Bagian Langganan maupun Admin Billing. */
+function requirePbpkMutasiWriter({
+  userRoles,
+}: {
+  userRoles?: readonly AppRole[];
+}): void {
+  if (!userRoles?.some((role) => PBPK_LANGGANAN_WRITE_ROLES.has(role))) {
+    throw new ClosingError(
+      'FORBIDDEN',
+      'Hanya Bagian Langganan, Admin Billing, Supervisor Verifikasi (V3), atau Superadmin yang berwenang mendaftarkan mutasi PBPK.',
     );
   }
 }
@@ -64,11 +114,13 @@ function actorId(user: { id?: string } | null | undefined): string {
   return user.id;
 }
 
+const closingViewOnlyGuard = { beforeHandle: requireClosingViewer } as const;
 const writeGuard = { beforeHandle: requireClosingExecutor } as const;
+const pbpkMutasiWriteGuard = { beforeHandle: requirePbpkMutasiWriter } as const;
 
 export const closingRouter = new Elysia({ prefix: '/closing' })
   .use(authPlugin)
-  .guard({ requireRole: CLOSING_VIEW_ROLES })
+  .guard({ requireRole: PBPK_SHARED_VIEW_ROLES })
   // Satu-satunya titik pemetaan galat -> HTTP untuk seluruh rute konsol tutup bulan.
   .onError({ as: 'scoped' }, ({ code, error, set, request }) => {
     // Validasi/parse/404 ditangani handler global agar bentuk responsnya seragam.
@@ -91,7 +143,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       success: true,
       data: await closingService.getWorkflowStages(periode),
     }),
-    { params: pratinjauParamsSchema },
+    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
   )
 
   .get(
@@ -100,7 +152,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       success: true,
       data: await closingService.pratinjauClosing(periode),
     }),
-    { requireAuth: true, params: pratinjauParamsSchema },
+    { requireAuth: true, params: pratinjauParamsSchema, ...closingViewOnlyGuard },
   )
 
   .get(
@@ -109,7 +161,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       success: true,
       data: await closingService.getCekSelisihPelanggan(periode),
     }),
-    { params: pratinjauParamsSchema },
+    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
   )
 
   .get(
@@ -118,7 +170,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       success: true,
       data: await closingService.getPerbandinganPeriode(periode),
     }),
-    { params: pratinjauParamsSchema },
+    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
   )
 
   .get(
@@ -127,7 +179,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       success: true,
       data: await closingService.getStandAngkatMutasi(periode),
     }),
-    { params: pratinjauParamsSchema },
+    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
   )
 
   .get(
@@ -215,7 +267,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       });
       return { ...result, data: result };
     },
-    { body: inputPasangBaruBodySchema, ...writeGuard },
+    { body: inputPasangBaruBodySchema, ...pbpkMutasiWriteGuard },
   )
 
   .post(
@@ -227,7 +279,7 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
       });
       return { ...result, data: result };
     },
-    { body: inputPerubahanKategoriBodySchema, ...writeGuard },
+    { body: inputPerubahanKategoriBodySchema, ...pbpkMutasiWriteGuard },
   )
 
   .post(

@@ -294,6 +294,17 @@ export class PbpkService {
       // Cek keberadaan di dalam transaksi + kunci periode agar dua input bersamaan tidak saling menimpa.
       await acquirePeriodeLockInTx(tx, targetPeriode);
 
+      const [lockedCheck] = await tx
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, targetPeriode));
+      if (lockedCheck?.status === 'TERKUNCI') {
+        throw new ClosingError(
+          'CONFLICT',
+          `Periode ${targetPeriode} sudah terkunci (TERKUNCI). Pendaftaran Pasang Baru PBPK tidak diizinkan pada periode yang telah ditutup.`
+        );
+      }
+
       const [tarifAda] = await tx
         .select({ kode: golonganTarif.kode })
         .from(golonganTarif)
@@ -517,6 +528,17 @@ export class PbpkService {
     const targetPeriode = periode || nextPeriode(activePeriode);
 
     assertPeriodeValid(targetPeriode, 'Periode target');
+
+    const [lockedPeriodeCheck] = await db
+      .select({ status: periodePenagihan.status })
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, targetPeriode));
+    if (lockedPeriodeCheck?.status === 'TERKUNCI') {
+      throw new ClosingError(
+        'CONFLICT',
+        `Periode ${targetPeriode} sudah terkunci (TERKUNCI). Mutasi Pemasangan Kembali / Perubahan Kategori PBPK tidak diizinkan pada periode yang telah ditutup.`
+      );
+    }
 
     const [tarifAda] = await db
       .select({ kode: golonganTarif.kode })

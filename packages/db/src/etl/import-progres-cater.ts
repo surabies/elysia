@@ -958,6 +958,13 @@ export async function importProgresCater(
   if (options.masterOnly) {
     console.log("Mode masterOnly aktif: Melewatkan seeding transaksi periode.");
   } else if (periodeSumber) {
+    // Bila ETL dijalankan ulang secara idempoten atas periodeSumber yang sebelumnya sudah TERKUNCI,
+    // buka sementara status periodeSumber selama sinkronisasi ulang lalu kunci kembali di bawah.
+    await database
+      .update(periodePenagihan)
+      .set({ status: "BERJALAN", updatedAt: new Date() })
+      .where(eq(periodePenagihan.periode, periodeSumber));
+
     console.log(
       `Upserting ${dpmClosedBatch.length} DPM (daftar_catat) records for closed period ${periodeSumber}...`,
     );

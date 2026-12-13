@@ -337,12 +337,12 @@ describe("Verifikasi Rekonsiliasi, Replay Tagihan Oktober, & 5 Skenario Siklus P
 
         // Skenario 4 & 5: Uji Periode Sintetis Lintas Tahun 202512 (TERKUNCI) -> 202601 (BERJALAN)
         await tx.execute(sql`
-          INSERT INTO periode_penagihan (periode, status, jumlah_sl, total_m3, total_tagihan)
-          VALUES ('202512', 'TERKUNCI', 1, 25, 100000)
-        `);
-        await tx.execute(sql`
           INSERT INTO cater_baca_meter (id, thbl, nolg, rute_kode, stml, stma, pakai_m3, pakai_tagih, tmss, ket_catat, status_verifikasi)
           VALUES ('cater-202512-99999999999', '202512', '99999999999', 'TC211', 100, 125, 25, 25, ' ', 'Normal', 'LOCKED_BILLING')
+        `);
+        await tx.execute(sql`
+          INSERT INTO periode_penagihan (periode, status, jumlah_sl, total_m3, total_tagihan)
+          VALUES ('202512', 'TERKUNCI', 1, 25, 100000)
         `);
         const nextPeriodFrom202512 = nextPeriode("202512");
         expect(nextPeriodFrom202512).toBe("202601");

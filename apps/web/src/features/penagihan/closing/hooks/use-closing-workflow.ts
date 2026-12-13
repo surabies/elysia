@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { notifyFeedbackToast } from '@/features/penagihan/closing/components/shared';
 import {
   executeClosingPeriode,
   executeSyncPelangganBaru,
@@ -161,7 +162,10 @@ export function useClosingWorkflow(
   const [loading, setLoading] = React.useState(() => !initialCachedBundle);
   const [refreshing, setRefreshing] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<OperatorFeedback | null>(null);
+  const feedback: OperatorFeedback | null = null;
+  const setFeedback = React.useCallback((notice: OperatorFeedback | null) => {
+    notifyFeedbackToast(notice);
+  }, []);
 
   const [activeDialog, setActiveDialog] =
     React.useState<ActiveClosingDialog>(() =>

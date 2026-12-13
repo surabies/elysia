@@ -51,6 +51,7 @@ import {
 import {
   EnterpriseFileDropzone,
   EnterpriseTransferProgress,
+  notifyFeedbackToast,
   StatusFeedbackBanner,
   type FeedbackNotice,
 } from './shared';
@@ -112,7 +113,10 @@ export function UploadMasterPelangganView({
   );
   const [preview, setPreview] = React.useState<PreviewResult | null>(null);
   const [loading, setLoading] = React.useState(false);
-  const [feedback, setFeedback] = React.useState<FeedbackNotice | null>(null);
+  const feedback: FeedbackNotice | null = null;
+  const setFeedback = React.useCallback((notice: FeedbackNotice | null) => {
+    notifyFeedbackToast(notice);
+  }, []);
 
   const [userExpandedOverride, setUserExpandedOverride] = React.useState<
     boolean | null

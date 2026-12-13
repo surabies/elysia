@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 
 import { HoloCard, type HoloCardDisplayData } from '@/components/ui/holo-card'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -77,11 +78,11 @@ const META_LAYANAN: Record<string, LayananMeta> = {
   },
 }
 
-/** Header kartu minimalis & konsisten untuk sisi depan dan belakang */
-function CardTopBar({ badge }: { badge?: string }) {
+/** Header kartu minimalis & konsisten tanpa pill badge ganda */
+function CardTopBar() {
   return (
-    <div className="flex items-center justify-between gap-2 w-full">
-      <div className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/50 border border-white/15 px-2.5 backdrop-blur-md">
+    <div className="flex w-full items-center justify-between gap-2">
+      <div className="inline-flex h-7 items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 backdrop-blur-md">
         <div className="relative size-4 shrink-0">
           <Image
             src="/logo.png"
@@ -92,16 +93,10 @@ function CardTopBar({ badge }: { badge?: string }) {
             className="object-contain"
           />
         </div>
-        <span className="text-[10px] font-semibold tracking-[0.14em] text-white/95 uppercase leading-none">
+        <span className="text-[10px] leading-none font-semibold tracking-[0.14em] text-white/95 uppercase">
           Tirtawening
         </span>
       </div>
-
-      {badge ? (
-        <span className="inline-flex h-7 items-center rounded-full bg-black/50 border border-white/15 px-2.5 text-[10px] font-mono font-medium text-white/90 backdrop-blur-md truncate max-w-[120px]">
-          {badge}
-        </span>
-      ) : null}
     </div>
   )
 }
@@ -150,7 +145,7 @@ export function EventCard({ event }: EventCardProps) {
         }}
         renderFront={(data) => (
           <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-black/50 via-black/10 to-black/82 p-3 sm:p-4 text-white">
-            <CardTopBar badge={data.badge} />
+            <CardTopBar />
 
             <div className="flex w-full flex-col gap-1.5 sm:gap-2 rounded-xl bg-black/58 p-3 sm:p-4 backdrop-blur-md border border-white/15">
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-white/70 truncate">
@@ -177,7 +172,7 @@ export function EventCard({ event }: EventCardProps) {
         )}
         renderBack={(data) => (
           <div className="pointer-events-none absolute inset-0 z-[4] flex h-full w-full flex-col justify-between bg-linear-to-b from-slate-950/88 via-slate-950/82 to-slate-950/94 p-3 sm:p-4 text-white">
-            <CardTopBar badge={data.badge} />
+            <CardTopBar />
 
             <div className="my-auto flex flex-col gap-2 rounded-xl bg-white/6 p-3 sm:p-4 backdrop-blur-md border border-white/15">
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-sky-300 truncate">
@@ -199,13 +194,13 @@ export function EventCard({ event }: EventCardProps) {
             </div>
 
             {data.actionHref ? (
-              <a
+              <Link
                 href={data.actionHref}
                 onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto inline-flex w-full items-center justify-center rounded-xl bg-white hover:bg-white/90 px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs font-semibold tracking-tight text-slate-950 shadow-sm transition-colors cursor-pointer"
+                className="pointer-events-auto inline-flex w-full cursor-pointer items-center justify-center rounded-xl bg-white px-3.5 py-2 text-xs font-semibold tracking-tight text-slate-950 shadow-sm transition-colors hover:bg-white/90 sm:px-4 sm:py-2.5"
               >
                 {data.actionLabel || 'Akses Layanan'}
-              </a>
+              </Link>
             ) : null}
           </div>
         )}

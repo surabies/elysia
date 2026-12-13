@@ -201,43 +201,30 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
 
         {/* Informasi Utama & Metadata */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
-            <span className="flex items-center gap-1 truncate max-w-[170px]">
-              <Calendar className="size-3 text-muted-foreground shrink-0" />
+          <div className="flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+            <span className="flex max-w-[170px] items-center gap-1 truncate">
+              <Calendar className="size-3 shrink-0 text-muted-foreground" />
               <span>{item.waktuMulai || 'Hari ini'}</span>
             </span>
 
-            {isSelesai ? (
-              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                ● Selesai 100%
-              </span>
-            ) : (
-              <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                ● {item.progresPersen}% Progres
-              </span>
-            )}
+            <span className="text-[10.5px] font-medium text-foreground/80">
+              {isSelesai ? 'Selesai' : `${item.progresPersen}% Progres`}
+            </span>
           </div>
 
-          <h3 className="fluid-card-title sm:text-heading-17 font-bold text-foreground group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors leading-snug line-clamp-2">
+          <h3 className="fluid-card-title line-clamp-2 leading-snug font-bold text-foreground transition-colors group-hover:text-[#0070f3] sm:text-heading-17 dark:group-hover:text-sky-400">
             {item.judul}
           </h3>
 
-          <p className="text-xs sm:text-copy-13 text-muted-foreground line-clamp-2 leading-relaxed">
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:text-copy-13">
             {item.ringkasan}
           </p>
 
-          {/* Chip Kelurahan Sasaran */}
+          {/* Metadata Wilayah Sasaran Bersih Tanpa Hashtag Badge */}
           {targetKelurahan.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              {targetKelurahan.map((kel, kIdx) => (
-                <span
-                  key={kIdx}
-                  className="text-[10px] font-mono text-muted-foreground bg-muted border border-border rounded-md px-1.5 py-0.5"
-                >
-                  #{kel}
-                </span>
-              ))}
-            </div>
+            <p className="truncate pt-0.5 font-mono text-[10.5px] text-muted-foreground">
+              Wilayah: {targetKelurahan.join(' · ')}
+            </p>
           )}
         </div>
       </div>

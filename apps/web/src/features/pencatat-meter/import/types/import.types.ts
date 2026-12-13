@@ -58,12 +58,27 @@ export interface PbpkRow {
   mutasian: PbpkMutasi;
 }
 
+export interface PbpkDetailItem {
+  nolg: string;
+  nama?: string;
+  mutasian: string;
+  ruteKode?: string;
+  urutan?: number;
+  periode?: string;
+  status: "SUCCESS" | "FAILED";
+  error?: string;
+}
+
 export interface PbpkResultStats extends ImportBatchStats {
   pb: number;
   pk: number;
+  requestedPeriode?: string;
+  effectivePeriode?: string;
+  redirectedFromLockedPeriode?: boolean;
+  detail?: PbpkDetailItem[];
 }
 
-export interface PbpkImportResponse extends ImportApiBase {
+export interface PbpkImportResponse extends ImportApiBase, Partial<PbpkResultStats> {
   data?: Partial<PbpkResultStats>;
 }
 

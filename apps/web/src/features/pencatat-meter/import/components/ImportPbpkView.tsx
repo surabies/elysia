@@ -22,7 +22,12 @@ import {
   EnterpriseTransferProgress,
 } from "@/features/penagihan/closing/components/shared";
 import { fetchPeriodeKerjaInfo } from "@/features/penagihan/closing/lib/closing-api";
-import { invalidateClosingCaches } from "@/features/penagihan/closing/lib/closing-cache";
+import {
+  getSharedClosingPeriode,
+  invalidateClosingCaches,
+  setSharedClosingPeriode,
+} from "@/features/penagihan/closing/lib/closing-cache";
+import type { PeriodeDaftarItem } from "@/features/penagihan/closing/types";
 import {
   computeNextPeriode,
   formatPeriodeLabelId,
@@ -48,7 +53,6 @@ import {
   ImportControlPanel,
   ImportTablePanel,
 } from "./shared/ImportPanels";
-import { ImportResultBanner } from "./shared/ImportResultBanner";
 import { ImportStatCard, ImportStatGrid } from "./shared/ImportStatCard";
 
 const COLUMNS: ImportColumn<PbpkRow>[] = [
@@ -143,34 +147,147 @@ const COLUMNS: ImportColumn<PbpkRow>[] = [
 
 export function ImportPbpkView() {
   const [periodeAktif, setPeriodeAktif] = React.useState(PERIODE_BERJALAN_AKTIF);
-  const [targetPeriode, setTargetPeriode] = React.useState(PERIODE_BERJALAN_AKTIF);
+  const [targetPeriode, setTargetPeriode] = React.useState(() =>
+    getSharedClosingPeriode({ ssrSafe: true }),
+  );
+  const [daftarPeriode, setDaftarPeriode] = React.useState<PeriodeDaftarItem[]>(
+    [],
+  );
+  const [lockedPeriodes, setLockedPeriodes] = React.useState<string[]>([]);
   const [rows, setRows] = React.useState<PbpkRow[]>([]);
   const [fileMeta, setFileMeta] = React.useState<InspectedFileMetadata | null>(
     null,
   );
   const [searchQuery, setSearchQuery] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [resultStats, setResultStats] = React.useState<PbpkResultStats | null>(
-    null,
-  );
   const [transfer, setTransfer] =
     React.useState<EnterpriseTransferState | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
+    const shared = getSharedClosingPeriode();
+    if (shared) {
+      setTargetPeriode(shared);
+    }
     fetchPeriodeKerjaInfo().then((info) => {
       if (cancelled || !info?.periodeAktif) return;
       setPeriodeAktif(info.periodeAktif);
-      setTargetPeriode(info.periodeAktif);
+      setDaftarPeriode(info.daftarPeriode ?? []);
+      const locked = (info.daftarPeriode ?? [])
+        .filter((item) => item.status === "TERKUNCI")
+        .map((item) => item.periode);
+      setLockedPeriodes(locked);
+      const currentShared = getSharedClosingPeriode();
+      setTargetPeriode(currentShared || info.periodeAktif);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  const handleTargetPeriodeChange = (nextPeriode: string) => {
+    setTargetPeriode(nextPeriode);
+    setSharedClosingPeriode(nextPeriode);
+    if (lockedPeriodes.includes(nextPeriode)) {
+      toast.error(
+        `Periode ${formatPeriodeLabelId(nextPeriode)} (${nextPeriode}) Sudah Terkunci`,
+        {
+          description:
+            "Tutup buku periode ini telah selesai (TERKUNCI). Impor PBPK tidak diizinkan pada periode yang telah ditutup.",
+        },
+      );
+    }
+  };
+
+  const periodeSelectOptions = React.useMemo(() => {
+    const map = new Map<
+      string,
+      { periode: string; labelSuffix: string }
+    >();
+    for (const item of daftarPeriode) {
+      map.set(item.periode, {
+        periode: item.periode,
+        labelSuffix: item.status === "TERKUNCI" ? "TERKUNCI" : "Berjalan",
+      });
+    }
+    if (!map.has(periodeAktif)) {
+      map.set(periodeAktif, {
+        periode: periodeAktif,
+        labelSuffix: lockedPeriodes.includes(periodeAktif)
+          ? "TERKUNCI"
+          : "Berjalan",
+      });
+    }
+    const nextOfActive = computeNextPeriode(periodeAktif);
+    if (!map.has(nextOfActive)) {
+      map.set(nextOfActive, {
+        periode: nextOfActive,
+        labelSuffix: "Bulan Depan",
+      });
+    }
+    if (!map.has(targetPeriode)) {
+      map.set(targetPeriode, {
+        periode: targetPeriode,
+        labelSuffix: lockedPeriodes.includes(targetPeriode)
+          ? "TERKUNCI"
+          : "Terpilih",
+      });
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      b.periode.localeCompare(a.periode),
+    );
+  }, [daftarPeriode, periodeAktif, lockedPeriodes, targetPeriode]);
+
+  const isTargetPeriodeLocked = React.useMemo(
+    () => lockedPeriodes.includes(targetPeriode),
+    [lockedPeriodes, targetPeriode],
+  );
+
+  const detectedLockedFilePeriode = React.useMemo(() => {
+    if (rows.length === 0 || lockedPeriodes.length === 0) return null;
+    const lockedSet = new Set(lockedPeriodes);
+    const nameMatch = fileMeta?.name?.match(/(20\d{2}(?:0[1-9]|1[0-2]))/);
+    if (nameMatch?.[1] && lockedSet.has(nameMatch[1])) {
+      return nameMatch[1];
+    }
+    for (const row of rows) {
+      if (row.mutasian !== "PB" || !row.tglaktif) continue;
+      const isoMatch = row.tglaktif.match(/^(20\d{2})[-/](0[1-9]|1[0-2])/);
+      if (isoMatch) {
+        const candidate = `${isoMatch[1]}${isoMatch[2]}`;
+        if (lockedSet.has(candidate)) return candidate;
+      }
+      const dmyMatch = row.tglaktif.match(/^\d{1,2}[-/](0[1-9]|1[0-2])[-/](20\d{2})/);
+      if (dmyMatch) {
+        const candidate = `${dmyMatch[2]}${dmyMatch[1]}`;
+        if (lockedSet.has(candidate)) return candidate;
+      }
+    }
+    return null;
+  }, [rows, fileMeta?.name, lockedPeriodes]);
+
+  const isImportBlockedByLock =
+    isTargetPeriodeLocked || Boolean(detectedLockedFilePeriode);
+
+  const lastLockedToastKeyRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!detectedLockedFilePeriode) {
+      lastLockedToastKeyRef.current = null;
+      return;
+    }
+    const toastKey = `${fileMeta?.name ?? "file"}:${detectedLockedFilePeriode}`;
+    if (lastLockedToastKeyRef.current === toastKey) return;
+    lastLockedToastKeyRef.current = toastKey;
+    toast.error(
+      `Impor Ditolak — Berkas PBPK Periode ${formatPeriodeLabelId(detectedLockedFilePeriode)} (${detectedLockedFilePeriode}) Sudah Terkunci`,
+      {
+        description: `Periode ${detectedLockedFilePeriode} telah selesai closing (TERKUNCI) dan ditutup rapat. Sistem menolak impor berkas PBPK bulan yang sudah ditutup.`,
+      },
+    );
+  }, [detectedLockedFilePeriode, fileMeta?.name]);
+
   const handleFileSelected = async (file: File) => {
     const startedAtMs = Date.now();
-    setResultStats(null);
     setTransfer({
       isActive: true,
       mode: "inline",
@@ -279,7 +396,6 @@ export function ImportPbpkView() {
         throw new Error(res.error || "Contoh PBPK tidak tersedia.");
       }
       setRows(res.rows);
-      setResultStats(null);
       setFileMeta({
         name: "PBPK_sample.csv",
         sizeBytes: (res.csvText ?? "").length || res.rows.length * 110,
@@ -339,6 +455,13 @@ export function ImportPbpkView() {
       toast.error("Tidak ada data PBPK untuk diproses.");
       return;
     }
+    if (isImportBlockedByLock) {
+      const lockedPer = detectedLockedFilePeriode ?? targetPeriode;
+      toast.error(
+        `Impor ditolak: Periode ${formatPeriodeLabelId(lockedPer)} (${lockedPer}) sudah closing (TERKUNCI).`,
+      );
+      return;
+    }
 
     const startedAtMs = Date.now();
     setIsSubmitting(true);
@@ -391,15 +514,20 @@ export function ImportPbpkView() {
         },
       );
 
-      const data = response.data;
+      const data = response.data ?? response;
+      const effectiveDpmPeriode =
+        data?.effectivePeriode ?? targetPeriode;
       const stats: PbpkResultStats = {
         total: data?.total ?? rows.length,
         pb: data?.pb ?? 0,
         pk: data?.pk ?? 0,
         sukses: data?.sukses ?? rows.length,
         gagal: data?.gagal ?? 0,
+        requestedPeriode: data?.requestedPeriode ?? targetPeriode,
+        effectivePeriode: effectiveDpmPeriode,
+        redirectedFromLockedPeriode: Boolean(data?.redirectedFromLockedPeriode),
+        detail: data?.detail ?? [],
       };
-      setResultStats(stats);
       invalidateClosingCaches();
 
       setTransfer({
@@ -408,9 +536,11 @@ export function ImportPbpkView() {
         kind: "import",
         phase: stats.gagal > 0 && stats.sukses === 0 ? "failed" : "completed",
         title:
-          stats.gagal > 0
-            ? "Impor PBPK Selesai dengan Catatan"
-            : `Impor PBPK ke DPM ${targetPeriode} Berhasil`,
+          stats.gagal > 0 && stats.sukses === 0
+            ? "Impor PBPK Gagal"
+            : stats.gagal > 0
+              ? "Impor PBPK Selesai dengan Catatan"
+              : `Impor PBPK ke DPM ${effectiveDpmPeriode} Berhasil`,
         fileName: fileMeta?.name,
         fileSizeBytes: fileMeta?.sizeBytes,
         totalRows: stats.total,
@@ -418,19 +548,31 @@ export function ImportPbpkView() {
         successRows: stats.sukses,
         failedRows: stats.gagal,
         percent: 100,
-        statusDetail: `${stats.sukses} berhasil (${stats.pb} PB · ${stats.pk} PK), ${stats.gagal} gagal.`,
+        statusDetail: `${stats.sukses} berhasil (${stats.pb} PB · ${stats.pk} PK), ${stats.gagal} gagal · Target DPM ${effectiveDpmPeriode}.`,
         startedAtMs,
         completedAtMs: Date.now(),
       });
 
-      if (stats.gagal > 0) {
-        toast.warning(
-          `${stats.sukses} baris berhasil, ${stats.gagal} gagal. Periksa rute/urutan dan data baris sebelum mengulang impor.`,
-        );
+      const failedSample = (stats.detail ?? [])
+        .filter((item) => item.status === "FAILED")
+        .slice(0, 3)
+        .map((item) => `${item.nolg}: ${item.error || "Gagal"}`)
+        .join(" · ");
+
+      if (stats.gagal > 0 && stats.sukses === 0) {
+        toast.error("Sinkronisasi PBPK Gagal", {
+          description:
+            failedSample ||
+            `Seluruh ${stats.gagal} baris gagal diproses pada periode ${effectiveDpmPeriode}.`,
+        });
+      } else if (stats.gagal > 0) {
+        toast.warning("Sinkronisasi PBPK Sebagian Gagal", {
+          description: `${stats.sukses} berhasil (${stats.pb} PB · ${stats.pk} PK), ${stats.gagal} gagal.${failedSample ? ` ${failedSample}` : ""}`,
+        });
       } else {
-        toast.success(
-          `Berhasil mendaftarkan ${stats.pb} PB & ${stats.pk} PK ke DPM ${targetPeriode}!`,
-        );
+        toast.success(`Sinkronisasi PBPK ke DPM ${effectiveDpmPeriode} Berhasil`, {
+          description: `Total ${stats.total} data terserap (${stats.pb} Pasang Baru · ${stats.pk} Pemasangan Kembali).`,
+        });
       }
     } catch (error) {
       const msg = getErrorMessage(
@@ -462,7 +604,6 @@ export function ImportPbpkView() {
     setRows([]);
     setFileMeta(null);
     setSearchQuery("");
-    setResultStats(null);
     setTransfer(null);
     toast.info("Daftar mutasi PBPK telah dikosongkan.");
   };
@@ -493,18 +634,23 @@ export function ImportPbpkView() {
 
   return (
     <div className="space-y-4">
-      {/* Navigasi Kembali ke Konsol Tutup Bulan */}
+      {/* Navigasi ke Menu Langganan Mutasi PBPK & Konsol Tutup Bulan */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-(--ds-gray-100)/70 px-3.5 py-2">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <Button asChild variant="outline" size="xs" className="bg-card">
-            <Link href="/tools-tutup/pbpk">
+            <Link href="/pelanggan/mutasi-pbpk">
               <ArrowLeft className="size-3" />
-              <span>Kembali ke Konsol 2. PBPK</span>
+              <span>Menu Langganan · Mutasi PBPK</span>
             </Link>
           </Button>
-          <span className="hidden text-muted-foreground sm:inline">
-            Impor massal mutasi Pasang Baru &amp; Pasang Kembali yang terhubung
-            langsung dengan Konsol Tutup Bulan.
+          <Button asChild variant="outline" size="xs" className="bg-card">
+            <Link href="/tools-tutup/pbpk">
+              <span>Konsol 2. PBPK</span>
+              <ArrowRight className="size-3" />
+            </Link>
+          </Button>
+          <span className="hidden text-muted-foreground md:inline">
+            Impor massal mutasi Pasang Baru &amp; Pasang Kembali ke DPM aktif.
           </span>
         </div>
 
@@ -575,25 +721,26 @@ export function ImportPbpkView() {
             <NativeSelect
               aria-label="Target Periode DPM"
               value={targetPeriode}
-              onChange={(e) => setTargetPeriode(e.target.value)}
-              className="w-60 text-xs"
+              onChange={(e) => handleTargetPeriodeChange(e.target.value)}
+              className="w-64 text-xs"
             >
-              <option value={periodeAktif}>
-                Target DPM: {formatPeriodeLabelId(periodeAktif)} ({periodeAktif}) · Berjalan
-              </option>
-              <option value={computeNextPeriode(periodeAktif)}>
-                Target DPM: {formatPeriodeLabelId(computeNextPeriode(periodeAktif))} ({computeNextPeriode(periodeAktif)}) · Bulan Depan
-              </option>
+              {periodeSelectOptions.map((opt) => (
+                <option key={opt.periode} value={opt.periode}>
+                  Target DPM: {formatPeriodeLabelId(opt.periode)} ({opt.periode}) · {opt.labelSuffix}
+                </option>
+              ))}
             </NativeSelect>
 
             <Button
               onClick={() => void handleExecuteImport()}
-              disabled={isSubmitting || rows.length === 0}
+              disabled={isSubmitting || rows.length === 0 || isImportBlockedByLock}
             >
               <FolderSync className="size-3.5" />
               {isSubmitting
                 ? "Memproses..."
-                : `Eksekusi Import ke DPM (${rows.length})`}
+                : isImportBlockedByLock
+                  ? `Terkunci (${detectedLockedFilePeriode ?? targetPeriode})`
+                  : `Eksekusi Import ke DPM (${rows.length})`}
             </Button>
           </>
         }
@@ -613,26 +760,6 @@ export function ImportPbpkView() {
         <EnterpriseTransferProgress
           transfer={transfer}
           onDismiss={() => setTransfer(null)}
-        />
-      )}
-
-      {resultStats && (
-        <ImportResultBanner
-          tone={resultStats.gagal > 0 ? "red" : "green"}
-          title={
-            resultStats.gagal > 0
-              ? "Sinkronisasi PBPK Sebagian Gagal"
-              : "Sinkronisasi PBPK Berhasil"
-          }
-          description={`Total ${resultStats.total} data: ${resultStats.sukses} berhasil, ${resultStats.gagal} gagal (${resultStats.pb} Pasang Baru, ${resultStats.pk} Pemasangan Kembali).`}
-          actions={
-            <Button asChild size="sm">
-              <Link href="/tools-tutup/pbpk">
-                <span>Lanjut Input Stand di 2. PBPK</span>
-                <ArrowRight className="size-3.5" />
-              </Link>
-            </Button>
-          }
         />
       )}
 

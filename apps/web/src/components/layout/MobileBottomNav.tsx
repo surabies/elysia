@@ -92,14 +92,8 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Navigasi Utama Mobile"
-      className="fixed inset-x-0 bottom-0 z-40 select-none border-t border-border/80 bg-background/92 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.08)] backdrop-blur-2xl md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 select-none border-t border-border/75 bg-card/94 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_16px_-6px_rgba(0,0,0,0.06)] backdrop-blur-2xl dark:bg-background/94 md:hidden"
     >
-      {/* Top Specular Hairline */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-[#0070f3]/30 to-transparent"
-      />
-
       <ul className="mx-auto grid h-15 max-w-lg grid-cols-4 items-center px-1.5">
         {NAV_ITEMS.map((item) => {
           const isActive = item.exact

@@ -26,7 +26,7 @@ export function SwipeRevealMedia({ children }: SwipeRevealMediaProps) {
       </div>
       <div
         aria-hidden="true"
-        className="absolute inset-0 z-10 bg-placeholder transition-transform duration-350 ease-out-sine group-data-[in-view=true]/reveal:-translate-y-full motion-reduce:hidden"
+        className="absolute inset-0 z-10 bg-muted transition-transform duration-350 ease-out-sine group-data-[in-view=true]/reveal:-translate-y-full motion-reduce:hidden"
       />
     </div>
   )
