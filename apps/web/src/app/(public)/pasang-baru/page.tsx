@@ -37,6 +37,7 @@ export default async function PasangBaruPage() {
 
   return (
     <HalamanInfo
+      badge="Layanan Sambungan Baru"
       judul={syarat.judul || "Pasang Sambungan Baru"}
       deskripsi={
         syarat.deskripsi ||

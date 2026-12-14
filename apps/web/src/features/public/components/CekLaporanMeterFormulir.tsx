@@ -1,21 +1,15 @@
 "use client"
 
-// features/public/components/CekLaporanMeterFormulir.tsx — pantau status
-// laporan meter mandiri PERIODE BERJALAN lewat nomor langganan.
-//
-// Sengaja lewat GET /api/public/pelanggan/:nomorLangganan — endpoint yang
-// SAMA PERSIS dengan yang menggerbangi tab "Lapor meter" (cariPelanggan di
-// lapor-meter-form.tsx) — bukan endpoint kedua. Itu jugalah kenapa kotak
-// nomor langganannya memakai <InputNomorLangganan> yang sama: satu sumber
-// kebenaran untuk "cari pelanggan lewat nomor langganan", dipakai kedua tab.
-//
-// Begitu pelanggan ketemu, kotak cari otomatis disembunyikan dan HANYA
-// laporan periode berjalan yang tampil (bukan daftar riwayat) — permintaan
-// produk, lihat riwayat percakapan.
 import * as React from "react"
-import { AlertCircle } from "@/components/ui/hugeicons-compat"
+import Link from "next/link"
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  FileClock,
+  RefreshCw,
+} from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -33,8 +27,10 @@ import {
   type PelangganPratinjau,
 } from "../lib/api"
 import { formatPeriode } from "../lib/format"
+import { simpanSambunganPerangkat } from "../lib/perangkat-pelanggan"
 import { InputNomorLangganan } from "./MasukanNomorLangganan"
 import { KartuLaporanMeter } from "./KartuLaporanMeter"
+import { TombolUtama } from "./TombolUtama"
 
 function getPeriodeDefault(): string {
   const sekarang = new Date()
@@ -86,9 +82,18 @@ export function CekLaporanMeterForm({
     setPratinjau(null)
     setPending(true)
     try {
-      const targetPeriode = periode ?? (Number(pilihanPeriode) || Number(getPeriodeDefault()))
+      const targetPeriode =
+        periode ?? (Number(pilihanPeriode) || Number(getPeriodeDefault()))
       const hasil = await cariPelanggan(nomorLangganan, targetPeriode)
-      if (id === pencarianTerbaru.current) setPratinjau(hasil)
+      if (id === pencarianTerbaru.current) {
+        setPratinjau(hasil)
+        simpanSambunganPerangkat({
+          nomorLangganan: hasil.nomorLangganan,
+          nama: hasil.nama,
+          alamat: hasil.alamat,
+          kategoriTarif: hasil.tarifGolongan?.kategori,
+        })
+      }
     } catch (err) {
       if (id === pencarianTerbaru.current)
         setError(
@@ -112,24 +117,23 @@ export function CekLaporanMeterForm({
     if (!nomorAwal?.trim()) return
     void cari(
       nomorAwal.trim(),
-      Number(pilihanPeriode) || Number(getPeriodeDefault()),
+      Number(pilihanPeriode) || Number(getPeriodeDefault())
     )
   })
 
-  // Taut-langsung dari layar sukses lapor-meter (?tab=cek&nomor=...): isi
-  // otomatis lalu langsung cari sekali saat komponen dipasang.
   React.useEffect(() => {
     React.startTransition(cariNomorAwal)
   }, [])
 
-  // Sama seperti lapor-meter-form.tsx: auto-cari begitu nomor genap 11
-  // digit, dipicu dari event handler (bukan efek yang memantau state).
   function onNomorChange(digitBaru: string) {
     setNomor(digitBaru)
     if (digitBaru.length === 11) {
-      cari(digitBaru, Number(pilihanPeriode) || Number(getPeriodeDefault()))
+      void cari(
+        digitBaru,
+        Number(pilihanPeriode) || Number(getPeriodeDefault())
+      )
     } else {
-      pencarianTerbaru.current++ // batalkan pencarian yang sedang berjalan
+      pencarianTerbaru.current++
       setPratinjau(null)
       setError(null)
       setPending(false)
@@ -142,27 +146,34 @@ export function CekLaporanMeterForm({
     setError(null)
   }
 
-  /**
-   * MODUL SEMENTARA (TESTING & UAT ONLY)
-   */
   const pemilihPeriodeUji = periodeUji?.aktif ? (
-    <div className="space-y-1.5 rounded-xl border border-dashed border-amber-500/60 bg-amber-500/10 p-3 sm:p-4 text-xs">
+    <div className="space-y-1.5 rounded-2xl border border-dashed border-amber-500/60 bg-amber-500/10 p-3 text-xs sm:p-4">
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <Label htmlFor="periode-uji-cek" className="text-[11px] sm:text-xs font-semibold text-amber-900 dark:text-amber-200 truncate">
+          <Label
+            htmlFor="periode-uji-cek"
+            className="truncate text-[11px] font-semibold text-amber-900 sm:text-xs dark:text-amber-200"
+          >
             Mode Uji · Periode Status Laporan
           </Label>
-          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-amber-800 dark:text-amber-200">
+          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-bold text-amber-800 sm:text-[10px] dark:text-amber-200">
             Testing
           </span>
         </div>
         <Select value={pilihanPeriode} onValueChange={ubahPeriode}>
-          <SelectTrigger id="periode-uji-cek" className="h-9.5 sm:h-10 rounded-xl bg-white dark:bg-background border-amber-500/30 text-xs">
+          <SelectTrigger
+            id="periode-uji-cek"
+            className="h-10 rounded-xl border-amber-500/30 bg-white text-xs dark:bg-background"
+          >
             <SelectValue placeholder="Pilih periode..." />
           </SelectTrigger>
           <SelectContent>
             {periodeUji.periodes.map((periode) => (
-              <SelectItem key={periode} value={String(periode)} className="text-xs">
+              <SelectItem
+                key={periode}
+                value={String(periode)}
+                className="text-xs"
+              >
                 Periode Database: {formatPeriode(periode)} ({periode})
               </SelectItem>
             ))}
@@ -172,44 +183,68 @@ export function CekLaporanMeterForm({
     </div>
   ) : null
 
-  // Ketemu -> kotak nomor & tombol cari disembunyikan otomatis, HANYA foto +
-  // detail periode berjalan yang tampil (permintaan produk: riwayat
-  // periode-periode lampau tidak perlu ditunjukkan).
   if (pratinjau) {
     return (
       <div className="flex flex-col gap-4">
         {pemilihPeriodeUji}
-        <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-              Pelanggan
-            </p>
-            <p className="truncate text-sm font-bold text-foreground">
-              {pratinjau.nama} <span className="font-mono font-medium text-xs text-muted-foreground">· {pratinjau.nomorLangganan}</span>
-            </p>
+
+        {/* Customer Identity Pill Card */}
+        <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-border/80 bg-muted/35 p-3 dark:border-white/10 dark:bg-zinc-900/60">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-foreground sm:text-sm">
+                {pratinjau.nama}
+              </p>
+              <p className="truncate font-mono text-[11px] text-muted-foreground">
+                {pratinjau.nomorLangganan}
+              </p>
+            </div>
           </div>
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
-            className="rounded-lg text-xs font-semibold text-muted-foreground hover:text-foreground shrink-0"
             onClick={cekNomorLain}
+            className="android-pressable inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-border/85 bg-card px-2.5 text-[11px] font-semibold text-foreground shadow-2xs transition-colors hover:bg-muted dark:bg-zinc-800"
           >
-            Ganti nomor
-          </Button>
+            <RefreshCw className="size-3 text-muted-foreground" />
+            <span>Ganti</span>
+          </button>
         </div>
 
         {pratinjau.laporanBulanIni ? (
-          <KartuLaporanMeter laporan={pratinjau.laporanBulanIni} />
+          <KartuLaporanMeter
+            laporan={pratinjau.laporanBulanIni}
+            nomorLangganan={pratinjau.nomorLangganan}
+          />
         ) : (
-          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
-            <p className="font-semibold text-amber-900 dark:text-amber-200">
-              Belum Ada Laporan Periode {formatPeriode(pratinjau.periodeBerjalan)}
-            </p>
-            <p>
-              Belum ada data stand meter yang dikirim untuk sambungan ini pada bulan berjalan.
-              Silakan kirimkan laporan Anda melalui tab <strong>Lapor Stand Meter</strong> di atas.
-            </p>
+          <div className="space-y-3 rounded-2xl border border-border/85 bg-muted/25 p-4 text-center dark:border-white/10 dark:bg-zinc-900/40">
+            <div className="mx-auto flex size-11 items-center justify-center rounded-2xl border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <FileClock className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-foreground">
+                Belum Ada Laporan Periode{" "}
+                {formatPeriode(pratinjau.periodeBerjalan)}
+              </p>
+              <p className="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
+                Sambungan ini belum mengirimkan foto &amp; angka stand meter
+                mandiri pada bulan berjalan.
+              </p>
+            </div>
+            <TombolUtama
+              asChild
+              size="lg"
+              className="android-pressable h-11 w-full rounded-xl bg-[#0070f3] text-xs font-semibold text-white hover:bg-[#0060df] sm:w-auto sm:px-5"
+            >
+              <Link
+                href={`/lapor-meter?tab=lapor&nomor=${encodeURIComponent(pratinjau.nomorLangganan)}`}
+              >
+                <span>Kirim Laporan Sekarang</span>
+                <ArrowRight className="size-4" />
+              </Link>
+            </TombolUtama>
           </div>
         )}
       </div>
@@ -225,12 +260,15 @@ export function CekLaporanMeterForm({
         onNomorChange={onNomorChange}
         onCari={cari}
         pending={pending}
+        tampilkanTersimpan
       />
 
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="rounded-2xl">
           <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription className="text-xs font-medium">
+            {error}
+          </AlertDescription>
         </Alert>
       )}
     </div>

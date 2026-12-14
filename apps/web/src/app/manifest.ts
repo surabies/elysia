@@ -9,11 +9,12 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/',
     id: '/',
     display: 'standalone',
-    display_override: ['standalone', 'minimal-ui', 'window-controls-overlay'],
-    background_color: '#ffffff',
-    theme_color: '#0055b8',
+    display_override: ['standalone', 'minimal-ui'],
+    background_color: '#fafafa',
+    theme_color: '#fafafa',
     orientation: 'portrait',
     scope: '/',
+    lang: 'id-ID',
     categories: ['utilities', 'government', 'productivity'],
     icons: [
       {
@@ -40,16 +41,6 @@ export default function manifest(): MetadataRoute.Manifest {
         type: 'image/png',
         purpose: 'maskable',
       },
-      {
-        src: '/android-chrome-192x192.png',
-        sizes: '192x192',
-        type: 'image/png',
-      },
-      {
-        src: '/android-chrome-512x512.png',
-        sizes: '512x512',
-        type: 'image/png',
-      },
     ],
     shortcuts: [
       {
@@ -57,28 +48,36 @@ export default function manifest(): MetadataRoute.Manifest {
         short_name: 'Tagihan',
         description: 'Cek tagihan rekening air bulanan',
         url: '/cek-tagihan',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+        ],
       },
       {
         name: 'Lapor Stand Meter',
         short_name: 'Lapor Meter',
         description: 'Laporkan angka stand meter mandiri',
         url: '/lapor-meter',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+        ],
       },
       {
         name: 'Pengaduan Air',
-        short_name: 'Aduan Air',
+        short_name: 'Pengaduan',
         description: 'Sampaikan keluhan dan lacak status aduan',
         url: '/pengaduan-air',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+        ],
       },
       {
         name: 'Informasi Gangguan',
         short_name: 'Info Gangguan',
         description: 'Informasi pemeliharaan dan gangguan pipa',
         url: '/info-gangguan',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }],
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+        ],
       },
     ],
   }

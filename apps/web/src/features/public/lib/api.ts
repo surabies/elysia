@@ -194,7 +194,10 @@ export async function cariPelanggan(
           verifiedAt: statusJson.data.verifiedAt ?? null,
           standLalu: null,
           standAkhir: null,
-          pemakaianM3: Number(statusJson.data.pakaiM3 ?? 0),
+          pemakaianM3:
+            statusJson.data.pakaiM3 != null
+              ? Number(statusJson.data.pakaiM3)
+              : null,
         }
       }
     }
@@ -218,7 +221,10 @@ export async function cariPelanggan(
     periodeBerjalan: periodeAktif,
     sudahLaporBulanIni,
     statusLaporanBulanIni,
-    bisaKirimUlang: statusLaporanBulanIni === "REJECTED",
+    bisaKirimUlang:
+      !sudahLaporBulanIni ||
+      statusLaporanBulanIni === "REJECTED" ||
+      statusLaporanBulanIni === "DITOLAK",
     alasanDitolak,
     laporanBulanIni,
   }
@@ -465,11 +471,17 @@ export async function laporMeter(form: FormData): Promise<HasilLaporMeter> {
 
   let fotoMeterUrl = "https://placehold.co/600x400/png?text=Foto+Meter"
   const fotoFile = form.get("foto")
-  if (fotoFile && typeof fotoFile !== "string" && "arrayBuffer" in fotoFile) {
+  if (fotoFile && typeof fotoFile !== "string" && fotoFile instanceof Blob) {
     try {
-      const buf = await (fotoFile as File).arrayBuffer()
-      const base64 = Buffer.from(buf).toString("base64")
-      fotoMeterUrl = `data:${(fotoFile as File).type || "image/jpeg"};base64,${base64}`
+      fotoMeterUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          if (typeof reader.result === "string") resolve(reader.result)
+          else reject(new Error("Gagal membaca data foto"))
+        }
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(fotoFile)
+      })
     } catch {
       // fallback jika pembacaan file gagal
     }

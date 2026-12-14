@@ -50,6 +50,13 @@ export default async function LaporMeterPage({
     <HalamanPublik
       judul="Laporkan angka meter Anda agar tagihan presisi sesuai pemakaian."
       lede="Kirimkan foto dan angka stand meter mandiri apabila petugas belum sempat mengakses meteran rumah Anda. Setiap kiriman diverifikasi petugas sebelum penerbitan rekening."
+      mobileAppHero={{
+        badge: "Layanan Mandiri · Tirtawening",
+        title: "Lapor Stand Meter",
+        subtitle:
+          "Kirim foto fisik & angka hitam meteran air agar tagihan bulan berjalan terhitung presisi.",
+        panduanEyebrow: "Petunjuk Baca Dial Meter & Mutu Foto",
+      }}
       aside={
         <>
           <AsideBlok label="Panduan Membaca Angka Meter">
@@ -128,7 +135,7 @@ export default async function LaporMeterPage({
         </>
       }
     >
-      <div className="rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-2xs sm:p-6">
+      <div className="rounded-[24px] border border-border/85 bg-card p-4 text-card-foreground shadow-[0_14px_34px_-12px_rgba(0,0,0,0.09)] ring-1 ring-black/[0.02] sm:rounded-3xl sm:p-6 dark:border-white/10 dark:bg-[#111215] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] dark:ring-white/[0.04]">
         <PillTabs defaultValue={tabAwal} key={`${tabAwal}-${nomor ?? ""}`}>
           <PillTabsList>
             <PillTabsTrigger value="lapor">
@@ -137,7 +144,7 @@ export default async function LaporMeterPage({
             </PillTabsTrigger>
             <PillTabsTrigger value="cek">
               <CalendarClock className="size-3.5 shrink-0 sm:size-4" />
-              <span className="truncate">Cek Laporan</span>
+              <span className="truncate">Cek Status</span>
             </PillTabsTrigger>
           </PillTabsList>
 

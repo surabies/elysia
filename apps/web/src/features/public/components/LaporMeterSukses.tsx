@@ -1,80 +1,148 @@
-"use client";
+"use client"
 
-import Link from "next/link";
+import * as React from "react"
+import Link from "next/link"
 import {
   ArrowRight,
   BadgeCheck,
+  Check,
   Clock3,
+  Copy,
   ImageIcon,
-} from "@/components/ui/hugeicons-compat";
-import { BingkaiFoto } from "@/components/BingkaiFoto";
-import { Button } from "@/components/ui/button";
-import { TombolUtama } from "./TombolUtama";
-import { statusLaporanMandiriWarga, formatWaktu } from "../lib/format";
-import { cn } from "@/lib/utils";
+  Share2,
+} from "lucide-react"
+import { toast } from "sonner"
+import { BingkaiFoto } from "@/components/BingkaiFoto"
+import { Button } from "@/components/ui/button"
+import { TombolUtama } from "./TombolUtama"
+import { statusLaporanMandiriWarga, formatWaktu } from "../lib/format"
+import { cn } from "@/lib/utils"
 
 export interface HasilLaporanTampilan {
-  nomorLangganan: string;
-  nama: string;
-  periodeLabel: string;
-  stand: number;
-  fotoPreviewUrl: string;
-  status: string;
-  createdAt: string;
-  pesan: string;
+  nomorLangganan: string
+  nama: string
+  periodeLabel: string
+  stand: number
+  fotoPreviewUrl: string
+  status: string
+  createdAt: string
+  pesan: string
 }
 
 export function LaporMeterSukses({
   hasil,
   onReset,
 }: {
-  hasil: HasilLaporanTampilan;
-  onReset: () => void;
+  hasil: HasilLaporanTampilan
+  onReset: () => void
 }) {
-  const status = statusLaporanMandiriWarga(hasil.status);
+  const status = statusLaporanMandiriWarga(hasil.status)
+  const [disalin, setDisalin] = React.useState(false)
+
+  async function bagikanBukti() {
+    const teks = [
+      "BUKTI LAPOR METER MANDIRI — PERUMDA TIRTAWENING",
+      `Nama: ${hasil.nama}`,
+      `No. Langganan: ${hasil.nomorLangganan}`,
+      `Periode: ${hasil.periodeLabel}`,
+      `Stand Dilaporkan: ${hasil.stand.toLocaleString("id-ID")} m³`,
+      `Waktu: ${formatWaktu(hasil.createdAt)} WIB`,
+      `Status: ${status.label}`,
+    ].join("\n")
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `Bukti Lapor Meter ${hasil.periodeLabel}`,
+          text: teks,
+          url: `${window.location.origin}/lapor-meter?tab=cek&nomor=${hasil.nomorLangganan}`,
+        })
+        return
+      } catch {
+        // Lanjut ke salin teks bila dialog share dibatalkan
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(teks)
+      setDisalin(true)
+      toast.success("Rincian bukti lapor berhasil disalin")
+      setTimeout(() => setDisalin(false), 2500)
+    } catch {
+      toast.error("Gagal menyalin bukti laporan")
+    }
+  }
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Radiant Success Badge Header — Compact di Mobile */}
-      <div className="flex flex-col items-center gap-2 sm:gap-3 text-center">
-        <div className="relative flex size-13 sm:size-20 items-center justify-center">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Radiant Fintech Confirmation Header */}
+      <div className="flex flex-col items-center gap-2.5 pt-1 text-center">
+        <div className="relative flex size-14 items-center justify-center sm:size-16">
           <span
             aria-hidden="true"
-            className="absolute inset-0 rounded-full bg-emerald-500/20 blur-xl animate-pulse"
+            className="absolute inset-0 animate-pulse rounded-full bg-emerald-500/20 blur-xl"
           />
-          <span className="relative flex size-13 sm:size-20 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shadow-md">
-            <BadgeCheck className="size-6.5 sm:size-10" />
+          <span className="relative flex size-14 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/12 text-emerald-600 shadow-sm sm:size-16 dark:text-emerald-400">
+            <BadgeCheck className="size-7 sm:size-8" />
           </span>
         </div>
 
-        <div className="space-y-0.5 sm:space-y-1">
-          <h2 className="fluid-section-title font-bold tracking-tight text-foreground">
-            Laporan Berhasil Terkirim
+        <div className="space-y-1">
+          <h2 className="text-lg font-bold tracking-tight text-foreground sm:text-xl">
+            Laporan Meter Berhasil Diterima
           </h2>
-          <p className="text-xs sm:text-sm text-muted-foreground max-w-md">
+          <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
             {hasil.pesan}
           </p>
         </div>
 
         <span
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 sm:px-3.5 sm:py-1 text-[11px] sm:text-xs font-semibold shadow-2xs",
-            status.badgeClass,
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold shadow-2xs",
+            status.badgeClass
           )}
         >
-          <span className={cn("size-1.5 sm:size-2 rounded-full", status.dotClass)} />
+          <span className={cn("size-1.5 rounded-full", status.dotClass)} />
           {status.label}
         </span>
       </div>
 
-      {/* Digital Receipt Items (Tanpa nested card) */}
-      <div className="space-y-3 border-y border-border py-4">
-        <div className="flex items-center justify-between pb-1 text-[10px] sm:text-[11px] text-muted-foreground font-mono uppercase tracking-wider">
-          <span>Rincian Konfirmasi Server</span>
+      {/* 3-Step Verification Progress Stepper */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/80 bg-muted/35 p-2.5 text-center dark:border-white/8 dark:bg-zinc-900/60">
+        <div className="flex flex-col items-center gap-1 rounded-xl bg-card px-2 py-2 shadow-2xs dark:bg-zinc-800/90">
+          <span className="flex size-5 items-center justify-center rounded-full bg-emerald-500 text-white">
+            <Check className="size-3 stroke-[2.75]" />
+          </span>
+          <span className="text-[10.5px] font-bold text-foreground">
+            1. Terkirim
+          </span>
+        </div>
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-[#0070f3]/25 bg-[#0070f3]/8 px-2 py-2 dark:border-sky-400/25 dark:bg-sky-400/10">
+          <span className="relative flex size-5 items-center justify-center rounded-full bg-[#0070f3]/20 text-[#0070f3] dark:text-sky-300">
+            <span className="size-2 animate-pulse rounded-full bg-[#0070f3] dark:bg-sky-400" />
+          </span>
+          <span className="text-[10.5px] font-semibold text-[#0070f3] dark:text-sky-300">
+            2. Verifikasi
+          </span>
+        </div>
+        <div className="flex flex-col items-center gap-1 rounded-xl px-2 py-2 opacity-60">
+          <span className="flex size-5 items-center justify-center rounded-full border border-border bg-background font-mono text-[10px] font-semibold text-muted-foreground">
+            3
+          </span>
+          <span className="text-[10.5px] font-medium text-muted-foreground">
+            Rekening
+          </span>
+        </div>
+      </div>
+
+      {/* Digital Receipt Card */}
+      <div className="overflow-hidden rounded-2xl border border-border/85 bg-muted/25 dark:border-white/10 dark:bg-zinc-900/50">
+        <div className="flex items-center justify-between border-b border-dashed border-border px-4 py-2.5 font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+          <span>Tanda Terima Digital</span>
           <span>{formatWaktu(hasil.createdAt)} WIB</span>
         </div>
 
-        <div className="space-y-2.5 text-xs">
+        <div className="space-y-2.5 p-4 text-xs">
           {[
             { label: "Nama Pelanggan", value: hasil.nama, mono: false },
             { label: "No. Langganan", value: hasil.nomorLangganan, mono: true },
@@ -84,7 +152,7 @@ export function LaporMeterSukses({
               mono: false,
             },
             {
-              label: "Stand Dilaporkan",
+              label: "Angka Stand",
               value: `${hasil.stand.toLocaleString("id-ID")} m³`,
               mono: true,
               highlight: true,
@@ -92,15 +160,17 @@ export function LaporMeterSukses({
           ].map(({ label, value, mono, highlight }) => (
             <div
               key={label}
-              className="flex items-center justify-between border-b border-dashed border-border pb-2 last:border-b-0 last:pb-0"
+              className="flex items-center justify-between gap-3 border-b border-dashed border-border/70 pb-2 last:border-b-0 last:pb-0"
             >
-              <span className="text-muted-foreground font-medium">{label}</span>
+              <span className="shrink-0 font-medium text-muted-foreground">
+                {label}
+              </span>
               <span
                 className={cn(
-                  "text-foreground text-right font-medium",
+                  "truncate text-right font-semibold text-foreground",
                   mono && "font-mono",
                   highlight &&
-                    "text-base sm:text-lg font-bold text-blue-600 dark:text-sky-400 font-mono",
+                    "font-mono text-base font-bold text-[#0070f3] sm:text-lg dark:text-sky-400"
                 )}
               >
                 {value}
@@ -110,11 +180,11 @@ export function LaporMeterSukses({
         </div>
       </div>
 
-      {/* Foto Terkirim */}
+      {/* Bukti Foto Terkirim */}
       <div className="space-y-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <ImageIcon className="size-4 text-blue-600 dark:text-sky-400" />
-          Bukti Foto yang Diterima Server
+          <ImageIcon className="size-4 text-[#0070f3] dark:text-sky-400" />
+          <span>Bukti Foto Fisik di Server</span>
         </p>
         <div className="overflow-hidden rounded-2xl border border-border bg-neutral-950 shadow-xs">
           <BingkaiFoto
@@ -122,48 +192,58 @@ export function LaporMeterSukses({
             alt="Foto stand meter terkirim"
             mode="utuh"
             rasio="16/9"
-            tanpaDialog
           />
         </div>
       </div>
 
       {/* SLA Note */}
-      <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+      <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/8 p-3.5 text-xs text-amber-800 dark:text-amber-300">
         <Clock3 className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-        <p>
-          Petugas verifikator akan memeriksa foto sebelum angka ini disahkan
-          menjadi dasar rekening tagihan. Anda dapat memantau statusnya kapan
-          saja lewat tab{" "}
-          <strong className="text-foreground">Cek Status Laporan</strong>.
+        <p className="leading-relaxed">
+          Petugas Cater akan memeriksa kejelasan angka pada foto sebelum
+          mengesahkannya untuk rekening bulan berjalan.
         </p>
       </div>
 
-      {/* Mobile-Friendly CTAs */}
-      <div className="flex flex-col gap-2.5 sm:flex-row">
-        <div className="min-w-0 flex-1">
-          <TombolUtama
-            asChild
-            size="lg"
-            className="w-full font-semibold rounded-xl min-h-[44px]"
-          >
-            <Link href={`/lapor-meter?tab=cek&nomor=${hasil.nomorLangganan}`}>
-              <span>Cek Status Laporan Saya</span>
-              <ArrowRight className="size-4" />
-            </Link>
-          </TombolUtama>
-        </div>
+      {/* Actions: Primary Track + Share/Copy & Reset */}
+      <div className="space-y-2">
+        <TombolUtama
+          asChild
+          size="lg"
+          className="android-pressable h-12 w-full rounded-2xl bg-[#0070f3] text-sm font-semibold text-white shadow-[0_8px_20px_-4px_rgba(0,112,243,0.45)] hover:bg-[#0060df]"
+        >
+          <Link href={`/lapor-meter?tab=cek&nomor=${hasil.nomorLangganan}`}>
+            <span>Pantau Status Verifikasi</span>
+            <ArrowRight className="size-4" />
+          </Link>
+        </TombolUtama>
 
-        <div className="min-w-0 flex-1">
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={bagikanBukti}
+            className="android-pressable h-11 rounded-xl text-xs font-semibold"
+          >
+            {disalin ? (
+              <Copy className="size-3.5 text-emerald-500" />
+            ) : (
+              <Share2 className="size-3.5" />
+            )}
+            <span>{disalin ? "Tersalin" : "Bagikan Bukti"}</span>
+          </Button>
+
           <Button
             onClick={onReset}
             variant="outline"
             size="lg"
-            className="w-full rounded-xl min-h-[44px] text-xs sm:text-sm font-medium"
+            className="android-pressable h-11 rounded-xl text-xs font-semibold"
           >
-            Lapor Sambungan Lain
+            Lapor Nomor Lain
           </Button>
         </div>
       </div>
     </div>
-  );
+  )
 }

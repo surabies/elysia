@@ -57,6 +57,7 @@ export default async function TarifAirPage() {
 
   return (
     <HalamanInfo
+      badge="Regulasi & Golongan Tarif"
       judul={data.judul || "Struktur Tarif Air Minum"}
       deskripsi={
         data.deskripsi ||

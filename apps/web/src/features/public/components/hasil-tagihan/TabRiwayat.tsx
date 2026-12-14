@@ -1,7 +1,5 @@
 "use client"
 
-// features/publik/components/hasil-tagihan/tab-riwayat.tsx — grafik pemakaian
-// & daftar tagihan beberapa periode terakhir.
 import {
   BarChart,
   Bar,
@@ -29,11 +27,11 @@ function CustomTooltip({
 }) {
   if (!active || !payload?.length) return null
   return (
-    <div className="rounded-lg border bg-background px-3 py-2 text-xs shadow-md">
-      <p className="font-medium text-foreground">{label}</p>
+    <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-lg">
+      <p className="font-semibold text-foreground">{label}</p>
       <p className="text-muted-foreground">
         Pemakaian:{" "}
-        <span className="font-mono font-semibold text-foreground">
+        <span className="font-mono font-bold text-[#0070f3] dark:text-sky-400">
           {payload[0]!.value} m³
         </span>
       </p>
@@ -48,7 +46,7 @@ function KonsumsiCard({
   terbaru: TagihanPublik
   riwayat: TagihanPublik[]
 }) {
-  const BAR_SIZE = 20
+  const BAR_SIZE = 22
   const chartData = [...riwayat].reverse().map((t) => ({
     periode: t.periode,
     bulan: formatBulanSingkat(t.periode),
@@ -56,26 +54,41 @@ function KonsumsiCard({
     isTerbaru: t.periode === terbaru.periode,
   }))
 
+  const rataRata =
+    riwayat.length > 0
+      ? Math.round(
+          riwayat.reduce((acc, item) => acc + item.pemakaianM3, 0) /
+            riwayat.length
+        )
+      : 0
+
   return (
-    <div className="rounded-xl border border-border/75 bg-muted/30 p-3 sm:p-4">
-      <SectionLabel>Konsumsi bulan ini</SectionLabel>
-      <div className="space-y-2.5">
-        <div className="flex items-end justify-between gap-2">
-          <p className="text-xs sm:text-sm text-muted-foreground">
+    <div className="rounded-2xl border border-border/80 bg-muted/25 p-3.5 sm:p-4 dark:border-white/8 dark:bg-zinc-900/50">
+      <div className="flex items-start justify-between gap-2 pb-2">
+        <div>
+          <SectionLabel>Tren Konsumsi Air</SectionLabel>
+          <p className="-mt-1 text-xs font-medium text-muted-foreground">
             {formatPeriode(terbaru.periode)}
           </p>
-          <p className="font-mono text-xl sm:text-2xl font-bold text-foreground">
+        </div>
+        <div className="text-right">
+          <p className="font-mono text-xl font-bold tabular-nums text-foreground sm:text-2xl">
             {terbaru.pemakaianM3}{" "}
-            <span className="text-xs sm:text-sm font-normal text-muted-foreground">
+            <span className="text-xs font-normal text-muted-foreground">
               m³
             </span>
           </p>
+          {riwayat.length >= 2 ? (
+            <p className="font-mono text-[10.5px] text-muted-foreground">
+              Rata-rata {rataRata} m³/bln
+            </p>
+          ) : null}
         </div>
+      </div>
 
-        {/* Recharts merender kotak kosong untuk 1 titik data — pelanggan
-            baru dengan satu periode tagihan hanya melihat angka di atas. */}
-        {chartData.length >= 2 && (
-          <ResponsiveContainer width="100%" height={92}>
+      {chartData.length >= 2 && (
+        <div className="pt-2">
+          <ResponsiveContainer width="100%" height={100}>
             <BarChart
               data={chartData}
               barSize={BAR_SIZE}
@@ -90,12 +103,12 @@ function KonsumsiCard({
               <Tooltip
                 content={<CustomTooltip />}
                 cursor={{
-                  fill: "color-mix(in srgb, var(--muted-foreground) 12%, transparent)",
+                  fill: "color-mix(in srgb, var(--muted-foreground) 10%, transparent)",
                 }}
               />
               <Bar
                 dataKey="pemakaian"
-                radius={[4, 4, 0, 0]}
+                radius={[6, 6, 2, 2]}
                 shape={(
                   props: React.ComponentProps<typeof Rectangle> & {
                     payload?: { isTerbaru?: boolean }
@@ -107,8 +120,8 @@ function KonsumsiCard({
                       {...rect}
                       fill={
                         payload?.isTerbaru
-                          ? "var(--foreground)"
-                          : "color-mix(in srgb, var(--muted-foreground) 25%, transparent)"
+                          ? "#0070f3"
+                          : "color-mix(in srgb, var(--muted-foreground) 24%, transparent)"
                       }
                     />
                   )
@@ -116,44 +129,46 @@ function KonsumsiCard({
               />
             </BarChart>
           </ResponsiveContainer>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
 
-/// Riwayat TAGIHAN, bukan riwayat pembayaran — judul lama menjanjikan hal
-/// yang tidak pernah ada isinya. Tiap baris hanya menyatakan apa yang memang
-/// kita ketahui: periode, pemakaian, dan jumlah yang ditagihkan. Tidak ada
-/// titik warna, label lunas, maupun angka merah, karena ketiganya adalah
-/// pernyataan tentang pembayaran (lihat catatan di header.tsx).
 function RiwayatList({ riwayat }: { riwayat: TagihanPublik[] }) {
   return (
     <div>
-      <SectionLabel>Riwayat tagihan</SectionLabel>
-      <div className="rounded-xl border border-border/75 bg-muted/25 px-3 sm:px-4">
+      <SectionLabel>Riwayat Tagihan Terbit</SectionLabel>
+      <div className="rounded-2xl border border-border/80 bg-muted/25 px-3.5 sm:px-4 dark:border-white/8 dark:bg-zinc-900/45">
         {riwayat.map((t, i) => (
           <div
             key={t.periode}
-            className={`flex items-center justify-between gap-2 py-2.5 sm:py-3 ${i < riwayat.length - 1 ? "border-b border-dashed border-border/60" : ""}`}
+            className={`flex items-center justify-between gap-2 py-3 ${
+              i < riwayat.length - 1
+                ? "border-b border-dashed border-border/65"
+                : ""
+            }`}
           >
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-semibold text-foreground truncate">
+              <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
                 {formatPeriode(t.periode)}
               </p>
-              <p className="text-[10.5px] sm:text-[11px] text-muted-foreground">
-                Pemakaian <span className="font-mono font-medium text-foreground/85">{t.pemakaianM3} m³</span>
+              <p className="text-[11px] text-muted-foreground">
+                Pemakaian{" "}
+                <span className="font-mono font-semibold text-foreground/85">
+                  {t.pemakaianM3} m³
+                </span>
               </p>
             </div>
-            <p className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums shrink-0">
+            <p className="shrink-0 font-mono text-xs font-bold tabular-nums text-foreground sm:text-sm">
               {formatRupiah(t.totalTagihan)}
             </p>
           </div>
         ))}
       </div>
-      <p className="mt-2.5 text-[10.5px] sm:text-[11px] leading-relaxed text-muted-foreground">
-        Daftar ini menampilkan tagihan yang diterbitkan beserta pemakaiannya.
-        Status pembayaran dapat dipastikan melalui kanal pembayaran atau kantor pelayanan.
+      <p className="mt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        Daftar ini menampilkan rekening tagihan yang diterbitkan beserta
+        pemakaiannya pada 6 periode terakhir.
       </p>
     </div>
   )
@@ -172,7 +187,7 @@ export function TabRiwayat({ hasil }: { hasil: HasilCekTagihan }) {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       <KonsumsiCard terbaru={terbaru} riwayat={riwayat} />
       <RiwayatList riwayat={riwayat} />
     </div>

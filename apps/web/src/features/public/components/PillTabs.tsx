@@ -33,7 +33,7 @@ export function PillTabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "grid w-full auto-cols-fr grid-flow-col gap-1 rounded-xl border border-border/75 bg-muted/65 p-1 select-none",
+        "grid w-full auto-cols-fr grid-flow-col gap-1 rounded-2xl border border-border/75 bg-muted/75 p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] select-none dark:border-white/8 dark:bg-zinc-900/85",
         className
       )}
     >
@@ -55,10 +55,11 @@ export function PillTabsTrigger({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "android-pressable flex min-h-[38px] sm:min-h-[44px] min-w-0 items-center justify-center gap-1.5 sm:gap-2 rounded-lg sm:rounded-xl px-2 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-muted-foreground transition-all cursor-pointer outline-none truncate",
-        "hover:text-foreground hover:bg-background/50",
+        "android-pressable flex min-h-[40px] min-w-0 cursor-pointer items-center justify-center gap-1.5 truncate rounded-xl px-2.5 py-2 text-xs font-medium text-muted-foreground transition-all outline-none sm:min-h-[44px] sm:gap-2 sm:px-4 sm:text-sm",
+        "hover:bg-background/45 hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-        "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:font-semibold data-[state=active]:shadow-xs",
+        "data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] data-[state=active]:ring-1 data-[state=active]:ring-black/[0.04] dark:data-[state=active]:bg-zinc-800/95 dark:data-[state=active]:ring-white/10",
+        "data-[state=active]:[&_svg]:text-[#0070f3] dark:data-[state=active]:[&_svg]:text-sky-400",
         className
       )}
     >
@@ -82,7 +83,10 @@ export function PillTabsContent({
     <TabsPrimitive.Content
       value={value}
       forceMount={forceMount ? true : undefined}
-      className={cn("mt-3.5 sm:mt-6 outline-none data-[state=inactive]:hidden", className)}
+      className={cn(
+        "mt-4 outline-none data-[state=inactive]:hidden sm:mt-5",
+        className
+      )}
     >
       {children}
     </TabsPrimitive.Content>

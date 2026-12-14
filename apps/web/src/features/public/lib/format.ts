@@ -281,7 +281,12 @@ export const NADA_STATUS_LAPORAN_MANDIRI: Record<
   },
 }
 
-function kodeStatusLaporanMandiri(status: string): StatusLaporanMandiri {
+export function kodeStatusLaporanMandiri(status: string): StatusLaporanMandiri {
+  const upper = status.toUpperCase()
+  if (upper === "APPROVED" || upper === "DIGUNAKAN") return "DIGUNAKAN"
+  if (upper === "VERIFIED" || upper === "DIVERIFIKASI") return "DIVERIFIKASI"
+  if (upper === "REJECTED" || upper === "DITOLAK") return "DITOLAK"
+  if (upper === "PENDING" || upper === "MENUNGGU") return "MENUNGGU"
   return status in NADA_STATUS_LAPORAN_MANDIRI
     ? (status as StatusLaporanMandiri)
     : "MENUNGGU"

@@ -32,6 +32,7 @@ export default async function InfoGangguanPage() {
 
   return (
     <HalamanInfo
+      badge="Status Jaringan & Pemeliharaan"
       judul="Informasi Gangguan &amp; Pemeliharaan Air"
       deskripsi={`Pemantauan status penanganan teknis kebocoran pipa, pemeliharaan berkala, dan normalisasi pasokan air ${profil.nama}.`}
       actions={

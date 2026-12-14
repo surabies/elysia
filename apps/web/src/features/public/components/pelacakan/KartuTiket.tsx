@@ -1,31 +1,14 @@
-// features/public/components/pelacakan/KartuTiket.tsx — tampilan lengkap
-// satu tiket untuk pelapor: status, janji waktu, petugas, linimasa tindak
-// lanjut, dan aksi yang jadi haknya.
-//
-// Semua penilaian ("terlambat?", "boleh dinilai?") datang JADI dari server —
-// komponen ini tidak menghitung ulang apa pun. Aturan SLA dan alur adalah
-// kebijakan layanan; menyalinnya ke browser berarti dua sumber kebenaran
-// yang pasti menyimpang, dan yang di browser tidak bisa dipercaya siapa pun.
 import {
+  AlertTriangle,
   CircleUser,
   Clock,
   ImageIcon,
   MapPin,
   Star,
-  TriangleAlert,
   Video,
-} from "@/components/ui/hugeicons-compat"
-import { Badge } from "@/components/ui/badge"
+} from "lucide-react"
 import { BingkaiFoto } from "@/components/BingkaiFoto"
 import { BingkaiVideo } from "@/components/BingkaiVideo"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
 import type { StatusTiket } from "../../lib/api"
 import {
   formatSisaWaktu,
@@ -34,10 +17,11 @@ import {
   statusPengaduanWarga,
   urlVideoTeroptimasi,
 } from "../../lib/format"
+import { cn } from "@/lib/utils"
 import { Linimasa } from "./Linimasa"
 import { AksiPelapor } from "./AksiPelapor"
 
-function BarisInfo({
+function KartuMeta({
   ikon: Ikon,
   label,
   children,
@@ -47,13 +31,17 @@ function BarisInfo({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex items-start gap-2.5">
-      <Ikon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+    <div className="flex items-start gap-2.5 rounded-2xl border border-border/80 bg-muted/30 p-3 dark:border-white/8 dark:bg-zinc-900/45">
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-2xs dark:bg-zinc-800">
+        <Ikon className="size-3.5" />
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+        <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
           {label}
         </p>
-        <div className="text-sm">{children}</div>
+        <div className="mt-0.5 text-xs font-medium text-foreground">
+          {children}
+        </div>
       </div>
     </div>
   )
@@ -70,146 +58,167 @@ export function KartuTiket({
   const { sla } = tiket
 
   return (
-    <Card className="rounded-2xl border-border/85 bg-card/95 shadow-2xs overflow-hidden">
-      <CardHeader className="border-b border-border/70 bg-muted/25 px-3.5 py-3 sm:px-6 sm:py-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <code className="font-mono text-xs sm:text-sm font-bold tracking-wider text-blue-600 dark:text-sky-400">
-            {tiket.nomorTiket}
-          </code>
-          <Badge variant="outline" className={status.badgeClass}>
+    <div className="space-y-4">
+      {/* Header Ringkasan Tiket */}
+      <div className="rounded-2xl border border-border/85 bg-muted/25 p-4 dark:border-white/10 dark:bg-zinc-900/50">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            {LABEL_JENIS_PENGADUAN[tiket.jenis] ?? tiket.jenis}
+          </span>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-2xs",
+              status.badgeClass
+            )}
+          >
+            <span className={cn("size-1.5 rounded-full", status.dotClass)} />
             {status.label}
-          </Badge>
+          </span>
         </div>
-        <CardTitle className="fluid-card-title font-bold mt-1">{tiket.judul}</CardTitle>
-        <CardDescription className="text-xs">
-          {LABEL_JENIS_PENGADUAN[tiket.jenis] ?? tiket.jenis} · dilaporkan{" "}
-          {formatWaktu(tiket.createdAt)} WIB
-        </CardDescription>
-      </CardHeader>
 
-      <CardContent className="flex flex-col gap-4 p-3.5 sm:p-6">
-        {/* Spanduk keterlambatan tampil ke WARGA, bukan disembunyikan. Kalau
-            kita melewati janji sendiri, menyembunyikannya dari orang yang
-            menunggu hanya membuat mereka menelepon — dan tidak memperbaiki
-            apa pun. */}
-        {sla.melanggar && (
-          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Penanganan tiket ini melewati target waktu kami (
-              {formatSisaWaktu(sla.sisaMenit)}). Mohon maaf — laporan Anda tetap
-              dalam antrean dan diprioritaskan.
-            </span>
-          </div>
-        )}
+        <h3 className="text-sm font-bold tracking-tight text-foreground sm:text-base">
+          {tiket.judul}
+        </h3>
+        {tiket.deskripsi && tiket.deskripsi !== "-" ? (
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {tiket.deskripsi}
+          </p>
+        ) : null}
+        <p className="mt-2 font-mono text-[10.5px] text-muted-foreground">
+          Dilaporkan {formatWaktu(tiket.createdAt)} WIB
+        </p>
+      </div>
 
-        {sla.terjeda && (
-          <div className="flex items-start gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-700 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-400">
-            <Clock className="mt-0.5 size-4 shrink-0" />
-            <span>
-              Petugas menunggu tanggapan Anda. Hitungan waktu penanganan dijeda
-              sampai Anda merespons.
-            </span>
-          </div>
-        )}
+      {/* Peringatan Keterlambatan SLA */}
+      {sla.melanggar && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-700 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" />
+          <p className="leading-relaxed">
+            Penanganan tiket ini melewati target SLA (
+            <strong>{formatSisaWaktu(sla.sisaMenit)}</strong>). Laporan Anda
+            tetap dalam antrean prioritas petugas.
+          </p>
+        </div>
+      )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sla.targetSelesaiAt && (
-            <BarisInfo ikon={Clock} label="Target penanganan">
-              <p>{formatWaktu(sla.targetSelesaiAt)} WIB</p>
-              {!["SELESAI", "DITUTUP", "DITOLAK"].includes(tiket.status) && (
+      {sla.terjeda && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-violet-500/30 bg-violet-500/10 p-3.5 text-xs text-violet-800 dark:text-violet-300">
+          <Clock className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400" />
+          <p className="leading-relaxed">
+            Petugas sedang menunggu tanggapan Anda. Hitungan waktu SLA dijeda
+            hingga Anda memberikan konfirmasi.
+          </p>
+        </div>
+      )}
+
+      {/* Grid Metadata Penanganan */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {sla.targetSelesaiAt && (
+          <KartuMeta ikon={Clock} label="Target Penanganan (SLA)">
+            <p className="font-mono font-semibold">
+              {formatWaktu(sla.targetSelesaiAt)} WIB
+            </p>
+            {!["SELESAI", "DITUTUP", "DITOLAK"].includes(tiket.status) &&
+              sla.sisaMenit !== null && (
                 <p
-                  className={
-                    sla.melanggar ? "text-destructive" : "text-muted-foreground"
-                  }
+                  className={cn(
+                    "mt-0.5 text-[11px]",
+                    sla.melanggar ? "text-red-600 dark:text-red-400" : "text-muted-foreground"
+                  )}
                 >
                   {formatSisaWaktu(sla.sisaMenit)}
                 </p>
               )}
-            </BarisInfo>
-          )}
+          </KartuMeta>
+        )}
 
-          <BarisInfo ikon={CircleUser} label="Petugas penanggung jawab">
-            {tiket.ditugaskanKe?.name ? (
-              <p>{tiket.ditugaskanKe.name}</p>
-            ) : (
-              <p className="text-muted-foreground">
-                Belum ditugaskan — laporan masih dalam antrean.
+        <KartuMeta ikon={CircleUser} label="Petugas Penanggung Jawab">
+          {tiket.ditugaskanKe?.name ? (
+            <p className="font-semibold">{tiket.ditugaskanKe.name}</p>
+          ) : (
+            <p className="text-muted-foreground">
+              Menunggu penugasan regu lapangan
+            </p>
+          )}
+        </KartuMeta>
+
+        {tiket.alamatKejadian && (
+          <KartuMeta ikon={MapPin} label="Lokasi Kejadian">
+            <p className="leading-snug">{tiket.alamatKejadian}</p>
+          </KartuMeta>
+        )}
+
+        {tiket.ratingKepuasan !== null && (
+          <KartuMeta ikon={Star} label="Penilaian Anda">
+            <p className="inline-flex items-center gap-1 font-mono font-bold">
+              <span>{tiket.ratingKepuasan} / 5</span>
+              <Star className="size-3.5 fill-amber-400 text-amber-400" />
+            </p>
+          </KartuMeta>
+        )}
+      </div>
+
+      {/* Bukti Media */}
+      {(tiket.fotoUrl || tiket.videoUrl) && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {tiket.fotoUrl && (
+            <div className="space-y-1.5">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <ImageIcon className="size-3.5 text-[#0070f3] dark:text-sky-400" />
+                <span>Foto Bukti</span>
               </p>
-            )}
-          </BarisInfo>
-
-          {tiket.alamatKejadian && (
-            <BarisInfo ikon={MapPin} label="Lokasi kejadian">
-              <p>{tiket.alamatKejadian}</p>
-            </BarisInfo>
-          )}
-
-          {tiket.ratingKepuasan !== null && (
-            <BarisInfo ikon={Star} label="Penilaian Anda">
-              <p className="flex items-center gap-1">
-                {tiket.ratingKepuasan}/5
-                <Star className="size-3.5 fill-amber-400 text-amber-400" />
-              </p>
-            </BarisInfo>
-          )}
-        </div>
-
-        {(tiket.fotoUrl || tiket.videoUrl) && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {tiket.fotoUrl && (
-              <div>
-                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  <ImageIcon className="size-3.5" /> Foto bukti
-                </p>
+              <div className="overflow-hidden rounded-2xl border border-border bg-neutral-950">
                 <BingkaiFoto
                   src={tiket.fotoUrl}
                   alt="Foto bukti pengaduan"
                   rasio="16/9"
                 />
               </div>
-            )}
-            {tiket.videoUrl && (
-              <div>
-                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  <Video className="size-3.5" /> Video bukti
-                </p>
+            </div>
+          )}
+          {tiket.videoUrl && (
+            <div className="space-y-1.5">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Video className="size-3.5 text-amber-500" />
+                <span>Video Bukti</span>
+              </p>
+              <div className="overflow-hidden rounded-2xl border border-border bg-neutral-950">
                 <BingkaiVideo
                   src={urlVideoTeroptimasi(tiket.videoUrl)!}
                   rasio="16/9"
                 />
               </div>
-            )}
-          </div>
-        )}
-
-        {tiket.catatanPenyelesaian && (
-          <div>
-            <p className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-              Hasil penanganan
-            </p>
-            <p className="rounded-lg bg-muted px-3 py-2 text-sm">
-              {tiket.catatanPenyelesaian}
-            </p>
-          </div>
-        )}
-
-        <AksiPelapor
-          nomorTiket={tiket.nomorTiket}
-          bisaDinilai={tiket.bisaDinilai}
-          bisaDibukaKembali={tiket.bisaDibukaKembali}
-          onSelesai={onPerbarui}
-        />
-
-        <Separator />
-
-        <div>
-          <p className="mb-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-            Riwayat tindak lanjut
-          </p>
-          <Linimasa riwayat={tiket.riwayat} />
+            </div>
+          )}
         </div>
-      </CardContent>
-    </Card>
+      )}
+
+      {tiket.catatanPenyelesaian && (
+        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5 text-xs">
+          <p className="text-[10px] font-bold tracking-wider text-emerald-800 uppercase dark:text-emerald-300">
+            Catatan Penyelesaian Petugas
+          </p>
+          <p className="mt-1 leading-relaxed text-foreground">
+            {tiket.catatanPenyelesaian}
+          </p>
+        </div>
+      )}
+
+      {/* Hak Konfirmasi Warga */}
+      <AksiPelapor
+        nomorTiket={tiket.nomorTiket}
+        bisaDinilai={tiket.bisaDinilai}
+        bisaDibukaKembali={tiket.bisaDibukaKembali}
+        onSelesai={onPerbarui}
+      />
+
+      {/* Linimasa Tindak Lanjut */}
+      <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 dark:border-white/8 dark:bg-zinc-900/40">
+        <p className="mb-3.5 text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+          Linimasa Tindak Lanjut
+        </p>
+        <Linimasa riwayat={tiket.riwayat} />
+      </div>
+    </div>
   )
 }

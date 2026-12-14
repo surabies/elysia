@@ -14,33 +14,39 @@ if (
 
   self.addEventListener('activate', (event) => {
     event.waitUntil(
-      caches.keys()
+      caches
+        .keys()
         .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
         .then(() => self.registration.unregister())
         .then(() => self.clients.claim())
     );
   });
 
-  // JANGAN intercept fetch apapun di localhost / development — biarkan semua langsung ke network Next.js
   self.addEventListener('fetch', () => {
     return;
   });
 } else {
   // 2. DI LINGKUNGAN PRODUCTION:
-  const CACHE_NAME = 'tirtawening-pwa-v3';
+  const CACHE_NAME = 'tirtawening-pwa-v4';
 
   const STATIC_ASSETS = [
     '/offline',
     '/manifest.webmanifest',
-    '/images/favicon.svg',
+    '/favicon/favicon.svg',
     '/favicon-32x32.png',
     '/apple-touch-icon.png',
     '/icons/icon-192.png',
     '/icons/icon-512.png',
     '/icons/icon-maskable-192.png',
     '/icons/icon-maskable-512.png',
-    '/images/logo.png',
+    '/logo.png',
   ];
+
+  self.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+      self.skipWaiting();
+    }
+  });
 
   self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -55,15 +61,15 @@ if (
 
   self.addEventListener('activate', (event) => {
     event.waitUntil(
-      caches.keys().then((keys) => {
-        return Promise.all(
+      caches.keys().then((keys) =>
+        Promise.all(
           keys.map((key) => {
             if (key !== CACHE_NAME) {
               return caches.delete(key);
             }
           })
-        );
-      })
+        )
+      )
     );
     self.clients.claim();
   });
@@ -72,20 +78,21 @@ if (
     const request = event.request;
     const url = new URL(request.url);
 
-    if (request.method !== 'GET') {
+    // Hanya tangani GET pada origin aplikasi sendiri
+    if (request.method !== 'GET' || url.origin !== self.location.origin) {
       return;
     }
 
-    // Jangan pernah intercept API, Next.js internal, atau request Mapbox
+    // Jangan pernah intercept endpoint API, RSC flight payload, atau bundel internal Next.js
     if (
       url.pathname.startsWith('/api/') ||
       url.pathname.startsWith('/_next/') ||
-      url.hostname.endsWith('mapbox.com')
+      request.headers.get('RSC') === '1'
     ) {
       return;
     }
 
-    // Navigasi HTML: Network-first
+    // Navigasi HTML: Network-first dengan fallback cache halaman atau /offline
     if (request.mode === 'navigate') {
       event.respondWith(
         fetch(request)
@@ -107,33 +114,35 @@ if (
             if (offlineFallback) {
               return offlineFallback;
             }
-            return new Response('Offline - Silakan periksa koneksi internet Anda.', {
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            });
+            return new Response(
+              'Koneksi internet terputus. Silakan periksa jaringan Anda.',
+              {
+                status: 503,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+              }
+            );
           })
       );
       return;
     }
 
-    // Aset Statis (Icon, Gambar publik)
-    if (
-      request.destination === 'image' ||
-      request.destination === 'font'
-    ) {
+    // Aset Statis Same-Origin (Icon, Logo, Font lokal): Stale-While-Revalidate ringan
+    if (request.destination === 'image' || request.destination === 'font') {
       event.respondWith(
         caches.match(request).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          return fetch(request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              const responseClone = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, responseClone);
-              });
-            }
-            return networkResponse;
-          });
+          const networkFetch = fetch(request)
+            .then((networkResponse) => {
+              if (networkResponse && networkResponse.status === 200) {
+                const responseClone = networkResponse.clone();
+                caches.open(CACHE_NAME).then((cache) => {
+                  cache.put(request, responseClone);
+                });
+              }
+              return networkResponse;
+            })
+            .catch(() => cachedResponse);
+
+          return cachedResponse || networkFetch;
         })
       );
     }

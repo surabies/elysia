@@ -8,6 +8,7 @@ import {
   TicketingSection,
   TopEventsSection,
 } from '@/components/home'
+import { MobileHomeHub } from '@/components/home/MobileHomeHub'
 import { ScrollProgressBar } from '@/components/shared/ScrollProgressBar'
 import '@/styles/public.css'
 import {
@@ -24,14 +25,21 @@ export default function HomePage() {
       {/* 0. Top Scroll Progress Indicator */}
       <ScrollProgressBar />
 
-      {/* 1. Hero Section with Integrated Command Hub */}
-      <HeroSection content={heroContent} />
+      {/* Mobile (< md): Super-App Home Hub — layar pertama saat PWA dibuka */}
+      <MobileHomeHub />
+
+      {/* 1. Hero + Command Hub — khusus tablet & desktop (md+); di mobile digantikan Home Hub */}
+      <div className="max-md:hidden">
+        <HeroSection content={heroContent} />
+      </div>
 
       {/* 2. Featured Promo / Iklan Spotlight Banner (Gebyar Sambungan Baru & Event PDAM) */}
       <PromoBannerSpotlight />
 
-      {/* 3. Featured Services Ribbon Carousel */}
-      <TopEventsSection content={topEventsContent} />
+      {/* 3. Featured Services Ribbon Carousel — di mobile sudah terwakili grid Layanan Utama */}
+      <div className="max-md:hidden">
+        <TopEventsSection content={topEventsContent} />
+      </div>
 
       {/* 4. Dokumentasi Kegiatan Pelayanan Wilayah 5 Dinamis */}
       <DokumentasiKegiatanSection />

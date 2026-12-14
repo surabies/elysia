@@ -25,13 +25,31 @@ const RUTE_PUBLIK: string[] = [
   "/kontak",
   "/kebijakan-privasi",
   "/syarat-ketentuan",
+  "/offline",
 ]
 
 const RUTE_MOBILE_APP: string[] = [
   "/cek-tagihan",
   "/lapor-meter",
   "/pengaduan-air",
+  "/info-gangguan",
+  "/tarif-air",
+  "/cara-pembayaran",
+  "/pasang-baru",
+  "/faq",
+  "/profil",
+  "/berita",
+  "/kontak",
+  "/kebijakan-privasi",
+  "/syarat-ketentuan",
+  "/offline",
 ]
+
+/**
+ * Rute dengan pengalaman Native Mobile App penuh (tanpa footer website di mobile < md).
+ * Halaman Landing ("/") sengaja tidak dimasukkan agar tetap memakai alur landing tersendiri.
+ */
+const RUTE_NATIVE_MOBILE_SCREEN: string[] = RUTE_MOBILE_APP
 
 function halamanPublik(pathname: string) {
   return (
@@ -47,10 +65,17 @@ function halamanMobileApp(pathname: string) {
   )
 }
 
+function halamanNativeMobileScreen(pathname: string) {
+  return RUTE_NATIVE_MOBILE_SCREEN.some(
+    (r) => pathname === r || pathname.startsWith(`${r}/`)
+  )
+}
+
 export function LandingShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/"
   const isHome = pathname === "/"
   const showBottomNav = halamanMobileApp(pathname)
+  const isNativeScreen = halamanNativeMobileScreen(pathname)
   const [splashActive, setSplashActive] = React.useState(false)
 
   if (!halamanPublik(pathname)) return <>{children}</>
@@ -65,7 +90,7 @@ export function LandingShell({ children }: { children: ReactNode }) {
         aria-hidden={isLocked || undefined}
         className={cn(
           "android-surface relative isolate flex min-h-screen flex-col overflow-x-clip bg-background font-sans text-foreground [--background:#fafafa] [--card:#ffffff] dark:[--background:#09090b] dark:[--card:#111113]",
-          showBottomNav && "max-md:pb-[calc(3.75rem+env(safe-area-inset-bottom))]"
+          showBottomNav && "max-md:pb-[calc(5.25rem+env(safe-area-inset-bottom))]"
         )}
       >
         {/* Dynamic Water & Dot Matrix Backdrop with Interactive Riak Air */}
@@ -75,7 +100,9 @@ export function LandingShell({ children }: { children: ReactNode }) {
         <main className="flex flex-1 flex-col [&_.section-white+.section-white]:pt-0">
           {children}
         </main>
-        <SiteFooter compactMobile={showBottomNav} />
+        <div className={cn(isNativeScreen && "max-md:hidden")}>
+          <SiteFooter compactMobile={showBottomNav} />
+        </div>
         {showBottomNav ? <MobileBottomNav /> : null}
       </div>
     </>

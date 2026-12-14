@@ -34,6 +34,13 @@ export default async function CekTagihanPage({
     <HalamanPublik
       judul="Tagihan air Anda, transparan sampai ke rinciannya."
       lede="Masukkan 11 digit nomor langganan untuk memeriksa tagihan aktif, rincian komponen biaya air, serta riwayat pemakaian 12 bulan terakhir."
+      mobileAppHero={{
+        badge: "Rekening Resmi · Tirtawening",
+        title: "Cek Tagihan Air",
+        subtitle:
+          "Periksa rincian tagihan aktif, komponen biaya air, dan tren pemakaian bulanan secara transparan.",
+        panduanEyebrow: "Format Nomor Langganan & Kanal Pembayaran",
+      }}
       aside={
         <>
           <AsideBlok label="Di mana nomor langganan saya?">

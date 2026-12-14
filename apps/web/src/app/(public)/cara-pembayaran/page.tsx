@@ -33,6 +33,7 @@ export default async function CaraPembayaranPage() {
 
   return (
     <HalamanInfo
+      badge="Kanal Pembayaran Resmi"
       judul={data.judul || "Saluran & Cara Pembayaran"}
       deskripsi={
         data.deskripsi ||

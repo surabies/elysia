@@ -54,6 +54,13 @@ export default async function PengaduanPage({
     <HalamanPublik
       judul="Gangguan air bukan urusan Anda sendirian."
       lede="Laporkan kebocoran pipa, air keruh, aliran terhenti, atau kendala meter dan pantau progres penanganannya melalui nomor tiket. Terbuka bagi seluruh warga Bandung."
+      mobileAppHero={{
+        badge: "Siaga Reaksi Cepat · Tirtawening",
+        title: "Pengaduan & Lacak",
+        subtitle:
+          "Laporkan pipa bocor, air keruh, atau gangguan aliran dan pantau progres teknisi secara transparan.",
+        panduanEyebrow: "Standar Respons (SLA) & Hak Konfirmasi Warga",
+      }}
       aside={
         <>
           <AsideBlok label="Prioritas Reaksi Cepat (TRC)">
@@ -131,7 +138,7 @@ export default async function PengaduanPage({
         </>
       }
     >
-      <div className="rounded-2xl border border-border/80 bg-card p-4 text-card-foreground shadow-2xs sm:p-6">
+      <div className="rounded-[24px] border border-border/85 bg-card p-4 text-card-foreground shadow-[0_14px_34px_-12px_rgba(0,0,0,0.09)] ring-1 ring-black/[0.02] sm:rounded-3xl sm:p-6 dark:border-white/10 dark:bg-[#111215] dark:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] dark:ring-white/[0.04]">
         <PillTabs defaultValue={tabAwal} key={`${tabAwal}-${nomorAwal ?? ""}`}>
           <PillTabsList>
             <PillTabsTrigger value="lapor">

@@ -1,5 +1,3 @@
-// features/publik/components/hasil-tagihan/tab-info.tsx — profil sambungan
-// pelanggan: alamat, golongan tarif, stand meter terakhir, status sambungan.
 import { FieldLabel, FieldValue, StatusDot } from "./Atoms"
 import type { HasilCekTagihan } from "../../lib/api"
 
@@ -14,7 +12,9 @@ function InfoField({
 }) {
   return (
     <div
-      className={`rounded-xl border border-border/70 bg-muted/25 p-2.5 sm:p-3 min-w-0 ${colSpan ? "col-span-2" : ""}`}
+      className={`min-w-0 rounded-2xl border border-border/80 bg-muted/25 p-3 dark:border-white/8 dark:bg-zinc-900/45 ${
+        colSpan ? "col-span-2" : ""
+      }`}
     >
       <FieldLabel>{label}</FieldLabel>
       {value}
@@ -37,27 +37,27 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
   const aktif = pelanggan.status === "AKTIF"
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:gap-3">
+    <div className="grid grid-cols-2 gap-2.5">
       <InfoField
-        label="Nama pelanggan"
+        label="Nama Pelanggan"
         colSpan
-        value={<FieldValue>{pelanggan.nama}</FieldValue>}
+        value={<FieldValue className="font-semibold">{pelanggan.nama}</FieldValue>}
       />
       <InfoField
-        label="Alamat"
+        label="Alamat Sambungan"
         colSpan
         value={<FieldValue>{alamat || "—"}</FieldValue>}
       />
       <InfoField
-        label="Golongan tarif"
+        label="Kode Tarif"
         value={
-          <FieldValue mono>
+          <FieldValue mono className="font-semibold">
             {pelanggan.tarifGolongan?.kodeAsli ?? "—"}
           </FieldValue>
         }
       />
       <InfoField
-        label="Kategori"
+        label="Kategori Golongan"
         value={
           <FieldValue>{pelanggan.tarifGolongan?.kategori ?? "—"}</FieldValue>
         }
@@ -66,7 +66,7 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
       {terbaru?.standLalu != null && terbaru.standAkhir != null && (
         <>
           <InfoField
-            label="Stand meter lalu"
+            label="Stand Meter Lalu"
             value={
               <FieldValue mono>
                 {terbaru.standLalu.toLocaleString("id-ID")} m³
@@ -74,7 +74,7 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
             }
           />
           <InfoField
-            label="Stand meter terkini"
+            label="Stand Meter Terkini"
             value={
               <FieldValue mono>
                 {terbaru.standAkhir.toLocaleString("id-ID")} m³
@@ -85,13 +85,23 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
       )}
 
       <InfoField
-        label="Status sambungan"
+        label="Status Sambungan"
         colSpan
         value={
-          <div className="flex items-center gap-1.5">
-            <StatusDot className={aktif ? "bg-success" : "bg-destructive"} />
-            <FieldValue className={aktif ? "text-success" : "text-destructive"}>
-              {aktif ? "Aktif" : pelanggan.status}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <StatusDot
+              className={
+                aktif ? "bg-emerald-500" : "bg-red-500"
+              }
+            />
+            <FieldValue
+              className={
+                aktif
+                  ? "font-semibold text-emerald-700 dark:text-emerald-400"
+                  : "font-semibold text-red-700 dark:text-red-400"
+              }
+            >
+              {aktif ? "Sambungan Aktif" : pelanggan.status}
             </FieldValue>
           </div>
         }
