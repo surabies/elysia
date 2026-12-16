@@ -735,3 +735,49 @@ export function queryToFilterMandiri(
   }
   return { ...current, status, filterPemakaian };
 }
+
+/* -------------------------------------------------------------------------- */
+/*                     Query Lokal (kondisi belum lengkap)                    */
+/* -------------------------------------------------------------------------- */
+
+function tandaTangan(query: FilterQuery): string {
+  return JSON.stringify(
+    flattenFilterRules(query)
+      .filter((r) => {
+        const v = r.value as unknown;
+        return Array.isArray(v) ? v.length > 0 : v !== undefined && v !== "";
+      })
+      .map((r) => [r.path[0], Array.isArray(r.value) ? r.value[0] : r.value]),
+  );
+}
+
+/**
+ * Add Filter REUI membuat rule kosong (operator & nilai belum dipilih) lebih
+ * dulu. Jika query sepenuhnya diturunkan dari state filter tabel, rule kosong
+ * itu langsung hilang saat round-trip sehingga popover tidak pernah muncul.
+ * Hook ini menyimpan query lokal (termasuk rule belum lengkap) dan hanya
+ * meneruskan rule yang lengkap ke state filter tabel.
+ */
+export function useQueryFilterLokal(
+  turunan: FilterQuery,
+  normalisasi: (q: FilterQuery) => FilterQuery,
+  onTerapkan: (q: FilterQuery) => void,
+): [FilterQuery, (q: FilterQuery) => void] {
+  const [lokal, setLokal] = React.useState<FilterQuery | null>(null);
+  const sinkron =
+    lokal !== null && tandaTangan(normalisasi(lokal)) === tandaTangan(turunan);
+
+  React.useEffect(() => {
+    if (lokal !== null && !sinkron) setLokal(null);
+  }, [lokal, sinkron]);
+
+  const ubah = React.useCallback(
+    (next: FilterQuery) => {
+      setLokal(next);
+      onTerapkan(next);
+    },
+    [onTerapkan],
+  );
+
+  return [sinkron && lokal ? lokal : turunan, ubah];
+}

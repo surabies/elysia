@@ -50,6 +50,7 @@ import {
   buatSkemaFilterMandiri,
   filterMandiriToQuery,
   queryToFilterMandiri,
+  useQueryFilterLokal,
 } from "../toolbar/skema-filter";
 import { TEMA_TAB_AKTIF } from "../../lib/tema-verifikasi";
 
@@ -353,7 +354,18 @@ export function PanelTabelMandiri({
   }
 
   const filterSchema = React.useMemo(() => buatSkemaFilterMandiri(), []);
-  const filterQuery = filterMandiriToQuery(filter);
+  const [filterQuery, ubahQuery] = useQueryFilterLokal(
+    filterMandiriToQuery(filter),
+    (q) => filterMandiriToQuery(queryToFilterMandiri(q, filter)),
+    (q) => {
+      const updated = queryToFilterMandiri(q, filter);
+      setFilter((f) => ({
+        ...f,
+        status: updated.status,
+        filterPemakaian: updated.filterPemakaian,
+      }));
+    },
+  );
 
   const toolbarContent = (
     <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
@@ -411,14 +423,7 @@ export function PanelTabelMandiri({
           <Filters
             fields={filterSchema}
             query={filterQuery}
-            onQueryChange={(nextQuery) => {
-              const updated = queryToFilterMandiri(nextQuery, filter);
-              setFilter((f) => ({
-                ...f,
-                status: updated.status,
-                filterPemakaian: updated.filterPemakaian,
-              }));
-            }}
+            onQueryChange={ubahQuery}
             showClear
             size="sm"
           />

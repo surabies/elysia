@@ -25,6 +25,7 @@ import {
   buatSkemaFilter,
   filterVerifikasiToQuery,
   queryToFilterVerifikasi,
+  useQueryFilterLokal,
 } from "./skema-filter";
 import {
   KontrolTampilanTabel,
@@ -110,7 +111,11 @@ export function ToolbarVerifikasi({
   );
 
   // 2. State FilterQuery REUI disinkronkan dengan FilterVerifikasi
-  const filterQuery = filterVerifikasiToQuery(filter);
+  const [filterQuery, ubahQuery] = useQueryFilterLokal(
+    filterVerifikasiToQuery(filter),
+    (q) => filterVerifikasiToQuery(queryToFilterVerifikasi(q, filter)),
+    (q) => onGanti(queryToFilterVerifikasi(q, filter)),
+  );
 
   return (
     <div className="flex items-center justify-between w-full min-w-0 overflow-visible py-1 gap-2">
@@ -184,10 +189,7 @@ export function ToolbarVerifikasi({
             <Filters
               fields={filterSchema}
               query={filterQuery}
-              onQueryChange={(nextQuery) => {
-                const updated = queryToFilterVerifikasi(nextQuery, filter);
-                onGanti(updated);
-              }}
+              onQueryChange={ubahQuery}
               showClear
               size="sm"
             />
