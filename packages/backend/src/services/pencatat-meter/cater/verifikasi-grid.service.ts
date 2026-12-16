@@ -213,6 +213,19 @@ function whereStatus(value?: string) {
     case "DITOLAK":
     case "CEK_ULANG":
       return eq(caterBacaMeter.statusVerifikasi, "NEED_RESURVEY");
+    case "DIKOREKSI":
+      // Selaras dengan penanda isCorrected (baris ungu di tabel)
+      return sql`(
+        ${caterBacaMeter.stmlRevisi} IS NOT NULL
+        OR ${caterBacaMeter.stmaRevisi} IS NOT NULL
+        OR ${caterBacaMeter.standAngkatRevisi} IS NOT NULL
+        OR ${caterBacaMeter.standMeterBaruRevisi} IS NOT NULL
+        OR ${caterBacaMeter.pakaiM3Revisi} IS NOT NULL
+        OR ${caterBacaMeter.pakaiTagih} IS NOT NULL
+        OR ${caterBacaMeter.ketCatatRevisi} IS NOT NULL
+        OR ${caterBacaMeter.mbTanpaStandAngkat} = true
+        OR ${caterBacaMeter.digitRollover} IS NOT NULL
+      )`;
     default:
       return value ? eq(caterBacaMeter.statusVerifikasi, value) : undefined;
   }

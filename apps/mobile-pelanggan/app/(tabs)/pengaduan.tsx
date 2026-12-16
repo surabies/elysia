@@ -3,7 +3,6 @@ import { View } from "react-native";
 import {
   Clock,
   MessageSquareWarning,
-  Search,
   Send,
 } from "lucide-react-native";
 import { PageHeader, ScreenContainer } from "@/components/layout";
@@ -13,6 +12,7 @@ import {
   Icon,
   Input,
   Label,
+  SearchField,
   Tabs,
   TabsContent,
   TabsList,
@@ -105,22 +105,15 @@ export default function PengaduanScreen() {
               Masukkan nomor tiket pengaduan (contoh: BP0126-0041) atau 11 digit
               nomor langganan.
             </Text>
-            <View className="flex-row items-center gap-2">
-              <Input
-                value={nomorTiket}
-                onChangeText={setNomorTiket}
-                placeholder="Nomor tiket / 11 digit NOLG..."
-                className="flex-1 rounded-xl font-mono text-sm"
-              />
-              <Button className="rounded-xl px-4">
-                <Icon
-                  as={Search}
-                  size={15}
-                  className="text-primary-foreground"
-                />
-                <Text className="text-xs font-semibold">Lacak</Text>
-              </Button>
-            </View>
+            <SearchField
+              value={nomorTiket}
+              onChangeText={setNomorTiket}
+              autoCapitalize="characters"
+              placeholder="Nomor tiket / 11 digit NOLG"
+              className="font-mono"
+              onSubmit={() => {}}
+              submitLabel="Lacak tiket"
+            />
           </Card>
         </TabsContent>
       </Tabs>

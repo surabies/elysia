@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 // features/dashboard/verifikasi/components/panelTabelMandiri.tsx — tabel
 // laporan mandiri dengan kemampuan yang sama seperti halaman Petugas:
@@ -18,7 +18,6 @@ import {
   Task01Icon,
 } from "@/components/icons/ikon-lucide";
 import { HugeiconsIcon } from "@/components/icons/IconRenderer";
-import { TrendingDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -405,21 +404,6 @@ export function PanelTabelMandiri({
 
         {/* REUI Filters Bar (Status & Pemakaian Laporan Mandiri) */}
         <div className="flex items-center gap-1.5">
-          {!filter.filterPemakaian && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setFilter((f) => ({ ...f, filterPemakaian: "MINUS" }))
-              }
-              title="Tampilkan hanya laporan mandiri dengan pemakaian minus (< 0 m³)"
-              className="h-8 gap-1.5 px-2.5 text-xs font-normal border-border/60 bg-background hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer shrink-0"
-            >
-              <TrendingDown className="size-3.5 text-rose-500" />
-              <span>Minus (&lt; 0)</span>
-            </Button>
-          )}
           <Filters
             fields={filterSchema}
             query={filterQuery}

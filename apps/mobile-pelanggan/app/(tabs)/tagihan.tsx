@@ -1,6 +1,6 @@
 import * as React from "react";
 import { View } from "react-native";
-import { ReceiptText, Search, WalletCards } from "lucide-react-native";
+import { ReceiptText, WalletCards } from "lucide-react-native";
 import { PageHeader, ScreenContainer } from "@/components/layout";
 import {
   Badge,
@@ -9,7 +9,7 @@ import {
   CardContent,
   CardHeader,
   Icon,
-  Input,
+  SearchField,
   Separator,
   Text,
 } from "@/components/ui";
@@ -59,20 +59,19 @@ export default function TagihanScreen() {
         <Text className="mt-0.5 text-[11px] text-muted-foreground">
           Masukkan 11 digit nomor sambungan termasuk angka nol di depan.
         </Text>
-        <View className="mt-3 flex-row items-center gap-2">
-          <Input
-            value={nomorCari}
-            onChangeText={(val) => setNomorCari(val.replace(/\D/g, ""))}
-            keyboardType="number-pad"
-            maxLength={11}
-            placeholder="Contoh: 00401700010"
-            className="flex-1 rounded-xl font-mono text-sm"
-          />
-          <Button className="rounded-xl px-4">
-            <Icon as={Search} size={15} className="text-primary-foreground" />
-            <Text className="text-xs font-semibold">Cek</Text>
-          </Button>
-        </View>
+        <SearchField
+          containerClassName="mt-3"
+          value={nomorCari}
+          onChangeText={(val) => setNomorCari(val.replace(/\D/g, ""))}
+          keyboardType="number-pad"
+          maxLength={11}
+          placeholder="Contoh: 00401700010"
+          className="font-mono tracking-wider"
+          hint={`${nomorCari.length}/11`}
+          canSubmit={nomorCari.length === 11}
+          onSubmit={() => {}}
+          submitLabel="Cek tagihan"
+        />
       </Card>
 
       {/* Ringkasan Rincian Rekening Aktif */}

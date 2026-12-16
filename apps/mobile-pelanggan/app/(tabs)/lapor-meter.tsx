@@ -1,6 +1,6 @@
 import * as React from "react";
 import { View } from "react-native";
-import { Camera, CheckCircle2, Info } from "lucide-react-native";
+import { Camera, CheckCircle2, Gauge, Info } from "lucide-react-native";
 import { PageHeader, ScreenContainer } from "@/components/layout";
 import {
   Alert,
@@ -10,8 +10,8 @@ import {
   Button,
   Card,
   Icon,
-  Input,
   Label,
+  SearchField,
   Text,
 } from "@/components/ui";
 import { usePelangganStore } from "@/stores/use-pelanggan-store";
@@ -102,30 +102,36 @@ export default function LaporMeterScreen() {
           <Label nativeID="stand-baru" className="text-xs font-semibold">
             Angka Stand Meter Terkini (m³)
           </Label>
-          <Input
+          <SearchField
             aria-labelledby="stand-baru"
+            leftIcon={Gauge}
             value={angkaStand}
             onChangeText={(v) => setAngkaStand(v.replace(/\D/g, ""))}
             keyboardType="number-pad"
-            placeholder={`Minimal ${sambungan.standAkhir} m³`}
-            className="rounded-xl font-mono text-sm"
+            returnKeyType="done"
+            placeholder={`Minimal ${sambungan.standAkhir}`}
+            className="font-mono"
+            hint="m³"
           />
         </View>
 
         <View className="gap-2 pt-1">
-          <Button variant="outline" className="rounded-xl">
+          <Button
+            variant="outline"
+            className="h-11 flex-row items-center gap-2 rounded-xl"
+          >
             <Icon as={Camera} size={16} className="text-foreground" />
-            <Text className="text-xs font-semibold">
+            <Text numberOfLines={1} className="text-xs font-semibold">
               Ambil Foto Fisik Meter Air
             </Text>
           </Button>
-          <Button className="rounded-xl">
+          <Button className="h-11 flex-row items-center gap-2 rounded-xl">
             <Icon
               as={CheckCircle2}
               size={16}
               className="text-primary-foreground"
             />
-            <Text className="text-xs font-semibold">
+            <Text numberOfLines={1} className="text-xs font-semibold">
               Kirim Laporan ke Verifikator
             </Text>
           </Button>

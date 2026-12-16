@@ -320,7 +320,7 @@ export function UserMenu({
           {dropdownContent}
         </DropdownMenu>
       ) : (
-        <div className="flex items-center w-full gap-1.5">
+        <div className="flex items-center w-full gap-1.5 pr-1.5">
           <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
             <DropdownMenuTrigger asChild>
               <button

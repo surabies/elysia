@@ -20,6 +20,7 @@ export * from "./native-only-animated-view";
 export * from "./popover";
 export * from "./progress";
 export * from "./radio-group";
+export * from "./search-field";
 export * from "./select";
 export * from "./separator";
 export * from "./skeleton";

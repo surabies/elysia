@@ -6,7 +6,7 @@ import {
   History,
   Loader2,
   RefreshCw,
-  Search,
+  ArrowRight,
   Ticket,
   X,
 } from "lucide-react"
@@ -138,7 +138,7 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="relative flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
             <span
               aria-hidden="true"
@@ -159,13 +159,13 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
               disabled={pending}
               required
               size="lg"
-              className="h-12 w-full rounded-2xl border-border/85 bg-background/80 pr-9 pl-9 font-mono text-[15px] font-semibold tracking-wider uppercase shadow-2xs focus-visible:border-[#0070f3] focus-visible:ring-[#0070f3]/20 dark:bg-zinc-900/60"
+              className="h-12 w-full rounded-2xl border-border/85 bg-background/80 pr-[4.75rem] pl-9 font-mono text-[15px] font-semibold tracking-wider uppercase shadow-2xs focus-visible:border-[#0070f3] focus-visible:ring-[#0070f3]/20 dark:bg-zinc-900/60"
             />
             {nomor.length > 0 && !pending && (
               <button
                 type="button"
                 onClick={() => setNomor("")}
-                className="android-pressable absolute top-1/2 right-2.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-muted/85 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="android-pressable absolute top-1/2 right-12 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-muted/85 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 title="Hapus"
                 aria-label="Hapus kode tiket"
               >
@@ -177,15 +177,14 @@ export function LacakTiketForm({ nomorAwal }: { nomorAwal?: string } = {}) {
           <Button
             type="submit"
             size="lg"
-            className="android-pressable h-12 shrink-0 rounded-2xl px-4 text-xs font-semibold shadow-xs transition-all sm:px-5 sm:text-sm"
+            className="android-pressable absolute top-1/2 right-1.5 size-9 -translate-y-1/2 rounded-xl p-0 shadow-xs transition-all"
             disabled={pending || !nomor.trim()}
           >
             {pending ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
-              <Search className="size-4" />
+              <ArrowRight className="size-[18px]" />
             )}
-            <span className="ml-1.5">{pending ? "Melacak" : "Lacak"}</span>
           </Button>
         </div>
 

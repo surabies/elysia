@@ -78,6 +78,14 @@ export const STATUS_TONES: Tone[] = [
     badge:
       "border-rose-500/25 bg-rose-500/15 text-rose-800 dark:border-rose-400/30 dark:bg-rose-400/20 dark:text-rose-300",
   },
+  {
+    // Selaras dengan penanda baris ungu (#a855f7) di tabel
+    value: "DIKOREKSI",
+    label: "Dikoreksi",
+    dot: "bg-purple-500",
+    badge:
+      "border-purple-500/25 bg-purple-500/15 text-purple-800 dark:border-purple-400/30 dark:bg-purple-400/20 dark:text-purple-300",
+  },
 ];
 
 export const ANOMALI_TONES: Tone[] = [

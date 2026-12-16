@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 // components/tanstacktable/components/toolbar/ToolbarVerifikasi.tsx
 // Toolbar Navbar Verifikasi Modern, Terpadu, Compact & Mewah.
@@ -8,9 +8,7 @@
 import * as React from "react";
 import { CalendarDaysIcon } from "@/components/icons/ikon-lucide";
 import { HugeiconsIcon } from "@/components/icons/IconRenderer";
-import { AlertTriangle, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -156,36 +154,6 @@ export function ToolbarVerifikasi({
         {/* REUI Filters Bar (Petugas, Rute, Status, Pemakaian, Anomali, Kondisi, Asal Laporan) */}
         {!modeBelumDibaca && (
           <div className="flex items-center gap-1.5">
-            {!filter.filterPemakaian && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    onGanti({ ...filter, filterPemakaian: "MINUS" })
-                  }
-                  title="Tampilkan hanya laporan dengan pemakaian minus (< 0 m³)"
-                  className="h-8 gap-1.5 px-2.5 text-xs font-normal border-border/60 bg-background hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer shrink-0"
-                >
-                  <TrendingDown className="size-3.5 text-rose-500" />
-                  <span>Minus (&lt; 0)</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    onGanti({ ...filter, filterPemakaian: "PERLU_KOREKSI" })
-                  }
-                  title="Tampilkan semua bacaan yang memblokir Gate 4 closing"
-                  className="h-8 gap-1.5 px-2.5 text-xs font-normal border-border/60 bg-background hover:border-orange-500/40 hover:bg-orange-500/10 hover:text-orange-700 dark:hover:text-orange-300 transition-colors cursor-pointer shrink-0"
-                >
-                  <AlertTriangle className="size-3.5 text-orange-500" />
-                  <span>Perlu Koreksi</span>
-                </Button>
-              </>
-            )}
             <Filters
               fields={filterSchema}
               query={filterQuery}
