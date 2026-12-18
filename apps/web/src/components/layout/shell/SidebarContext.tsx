@@ -44,14 +44,10 @@ export function SidebarProvider({
 
     try {
       // Pastikan status & lebar konsisten di localStorage dan cookie untuk mencegah reload flash
-      const savedState = localStorage.getItem(STORAGE_KEY)
       const savedWidth = localStorage.getItem(WIDTH_STORAGE_KEY)
 
-      if (savedState !== null) {
-        document.cookie = `${SIDEBAR_STATE_COOKIE}=${savedState}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`
-      } else {
-        localStorage.setItem(STORAGE_KEY, String(isOpen))
-      }
+      localStorage.setItem(STORAGE_KEY, String(isOpen))
+      document.cookie = `${SIDEBAR_STATE_COOKIE}=${isOpen}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`
 
       if (savedWidth !== null) {
         document.cookie = `${SIDEBAR_WIDTH_COOKIE}=${savedWidth}; path=/; max-age=${COOKIE_MAX_AGE}; SameSite=Lax`

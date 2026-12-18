@@ -18,7 +18,7 @@ import "@/styles/dashboard.css"
 
 async function keluar() {
   "use server"
-  await signOut({ redirectTo: "/login" })
+  await signOut()
 }
 
 export default async function DashboardLayout({
@@ -55,10 +55,9 @@ export default async function DashboardLayout({
     redirect("/dashboard?error=forbidden")
   }
 
-  // Baca status & lebar sidebar dari cookie agar tidak ada flicker/berkedip saat reload
+  // Sidebar selalu terbuka saat memasuki dashboard; lebar tetap dipersistenkan.
   const cookieStore = await cookies()
-  const sidebarState = cookieStore.get("sidebar_state")?.value
-  const defaultOpen = sidebarState !== undefined ? sidebarState === "true" : true
+  const defaultOpen = true
   const rawWidth = cookieStore.get("sidebar_width")?.value
   const parsedWidth = rawWidth ? parseInt(rawWidth, 10) : 256
   const defaultWidth =

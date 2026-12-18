@@ -53,7 +53,7 @@ export function useRiwayatPelanggan(nolg: string | null | undefined) {
   }, [nomor, muatUlangKey])
 
   return {
-    data: nomor && data?.nolg === nomor ? data.payload : null,
+    data: nomor ? data?.payload ?? null : null,
     memuat: Boolean(nomor) && memuat,
     galat: nomor ? galat : null,
     cobaLagi,

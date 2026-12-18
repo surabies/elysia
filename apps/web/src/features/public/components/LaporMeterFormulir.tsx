@@ -714,7 +714,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
               label="2. Bukti Foto Meteran"
               deskripsi="Foto wajib memperlihatkan angka pada dial meteran dengan jelas."
               disabled={kirimPending}
-              mode="utuh"
+              mode="isi"
               dualKamera
             />
           </div>

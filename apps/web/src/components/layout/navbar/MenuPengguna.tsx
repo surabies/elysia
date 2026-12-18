@@ -57,6 +57,7 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { startNavigationProgress } from "../NavigationProgress"
 import { signOut as clientSignOut, useSession } from "@/lib/auth-client"
+import { toast } from "sonner"
 
 function inisial(nama: string | null, email: string): string {
   const sumber = nama?.trim() || email
@@ -115,18 +116,19 @@ export function UserMenu({
     if (isLoggingOut) return
     setIsLoggingOut(true)
     try {
-      await clientSignOut()
       if (onKeluar) {
         await onKeluar()
+      } else {
+        await clientSignOut()
       }
+
       startNavigationProgress("/login")
       router.push("/login")
-    } catch {
-      if (onKeluar) {
-        await onKeluar()
-      }
-      startNavigationProgress("/login")
-      router.push("/login")
+    } catch (error) {
+      console.error("[USER_MENU_LOGOUT_ERROR]", error)
+      toast.error("Gagal keluar. Silakan coba lagi.")
+    } finally {
+      setIsLoggingOut(false)
     }
   }, [isLoggingOut, onKeluar, router])
 

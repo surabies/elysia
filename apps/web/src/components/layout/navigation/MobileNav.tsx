@@ -34,6 +34,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { signOut as clientSignOut } from "@/lib/auth-client";
+import { startNavigationProgress } from "../NavigationProgress";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useRbac } from "@/components/layout/shell/RbacContext";
 import {
@@ -364,22 +366,16 @@ function MobileMenuPanel() {
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await clientSignOut({
-        fetchOptions: {
-          onSuccess: () => {
-            router.push("/login");
-          },
-        },
-      });
       if (onKeluar) {
         await onKeluar();
+      } else {
+        await clientSignOut();
       }
+      startNavigationProgress("/login");
       router.push("/login");
-    } catch {
-      if (onKeluar) {
-        await onKeluar();
-      }
-      router.push("/login");
+    } catch (error) {
+      console.error("[MOBILE_NAV_LOGOUT_ERROR]", error);
+      toast.error("Gagal keluar. Silakan coba lagi.");
     } finally {
       setSigningOut(false);
     }
