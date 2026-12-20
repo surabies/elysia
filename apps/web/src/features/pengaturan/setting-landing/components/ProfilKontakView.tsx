@@ -9,6 +9,7 @@ import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { PageContainer } from '@/components/layout/page/PageContainer';
 import { SettingLandingHeader } from './SettingLandingHeader';
 import { TabPerusahaanProfil } from '@/features/dashboard/pengaturan/components/TabPerusahaanProfil';
+import { assertCmsSaveResponsesSucceeded } from '../cms-save-response';
 import type {
   ProfilPerusahaanData,
   KontakLayananData,
@@ -45,62 +46,7 @@ const DEFAULT_KONTAK: KontakLayananData = {
     email: 'sekretariat@tirtawening.co.id',
     jamLayanan: 'Senin – Jumat: 08.00 – 15.00 WIB',
   },
-  kantorCabang: [
-    {
-      id: 'cabang-1',
-      nama: 'Kantor Pelayanan Wilayah 1 (Bandung Barat)',
-      wilayah: 'Bandung Barat',
-      alamat: 'Jl. Dr. Rum No. 12 / Jl. Pajajaran No. 80, Bandung',
-      kontak: '(022) 6000003',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Andir, Cicendo, Sukajadi, Sukasari',
-    },
-    {
-      id: 'cabang-2',
-      nama: 'Kantor Pelayanan Wilayah 2 (Bandung Tengah)',
-      wilayah: 'Bandung Tengah',
-      alamat: 'Jl. Badaksinga No. 10, Bandung',
-      kontak: '(022) 2509030',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Sumur Bandung, Bandung Wetan, Cibeunying',
-    },
-    {
-      id: 'cabang-3',
-      nama: 'Kantor Pelayanan Wilayah 3 (Bandung Utara)',
-      wilayah: 'Bandung Utara',
-      alamat: 'Jl. Ir. H. Juanda No. 290 / Jl. Siliwangi No. 12, Bandung',
-      kontak: '(022) 2500001',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Coblong, Cidadap, Dago & Sekitarnya',
-    },
-    {
-      id: 'cabang-4',
-      nama: 'Kantor Pelayanan Wilayah 4 (Bandung Selatan)',
-      wilayah: 'Bandung Selatan',
-      alamat: 'Jl. Moh. Toha No. 180 / Jl. BKR No. 45, Bandung',
-      kontak: '(022) 5200004',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Regol, Astana Anyar, Bojongloa Kaler & Kidul',
-    },
-    {
-      id: 'cabang-5',
-      nama: 'Kantor Pelayanan Wilayah 5 (Bandung Timur)',
-      wilayah: 'Bandung Timur',
-      alamat: 'Jl. Soekarno Hatta No. 450 / Posko Induk Gedebage, Bandung',
-      kontak: '(022) 7500002',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Rancasari, Buahbatu, Gedebage, Arcamanik, Cibiru',
-    },
-    {
-      id: 'cabang-6',
-      nama: 'Kantor Pelayanan Wilayah 6 (Bandung Tenggara)',
-      wilayah: 'Bandung Tenggara',
-      alamat: 'Jl. Ibrahim Adjie No. 118, Bandung',
-      kontak: '(022) 7300005',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Kiaracondong, Batununggal, Lengkong',
-    },
-  ],
+  kantorCabang: [],
   daruratPipa: 'Hubungi Call Center 24 Jam di (022) 2509030 atau lapor melalui menu Pengaduan Online.',
 };
 
@@ -109,21 +55,36 @@ export function ProfilKontakView() {
   const [profil, setProfil] = React.useState<ProfilPerusahaanData>(DEFAULT_PROFIL);
   const [kontak, setKontak] = React.useState<KontakLayananData>(DEFAULT_KONTAK);
   const [sedangMenyimpan, setSedangMenyimpan] = React.useState(false);
+  const [sedangMemuat, setSedangMemuat] = React.useState(true);
+  const [gagalMemuat, setGagalMemuat] = React.useState(false);
   const [toastMessage, setToastMessage] = React.useState<{ title: string; desc: string; type?: 'success' | 'error' } | null>(null);
 
   React.useEffect(() => {
     let aktif = true;
     async function muatData() {
       try {
-        const res = await fetch('/api/public/pengaturan');
-        if (!res.ok) return;
+        const res = await fetch('/api/pengaturan');
+        if (!res.ok) {
+          throw new Error(`Pengaturan request failed with status ${res.status}`);
+        }
         const json = await res.json();
-        if (aktif && json.success && json.data) {
-          if (json.data.profilPerusahaan) setProfil(json.data.profilPerusahaan);
-          if (json.data.kontakLayanan) setKontak(json.data.kontakLayanan);
+        if (
+          !json.success ||
+          !json.data?.profilPerusahaan ||
+          !json.data?.kontakLayanan
+        ) {
+          throw new Error('Respons pengaturan profil dan kontak tidak valid.');
+        }
+        if (aktif) {
+          setProfil(json.data.profilPerusahaan);
+          setKontak(json.data.kontakLayanan);
+          setGagalMemuat(false);
         }
       } catch (err) {
         console.warn('[PROFIL_KONTAK_VIEW] Gagal mengambil konfigurasi backend:', err);
+        if (aktif) setGagalMemuat(true);
+      } finally {
+        if (aktif) setSedangMemuat(false);
       }
     }
     muatData();
@@ -140,6 +101,7 @@ export function ProfilKontakView() {
   };
 
   const handleSimpan = async () => {
+    if (sedangMemuat || gagalMemuat) return;
     setSedangMenyimpan(true);
     try {
       const items = [
@@ -147,7 +109,7 @@ export function ProfilKontakView() {
         { kunci: 'kontak_layanan', nilai: kontak, kategori: 'cms' },
       ];
 
-      await Promise.all(
+      const responses = await Promise.all(
         items.map((item) =>
           fetch('/api/pengaturan', {
             method: 'POST',
@@ -156,10 +118,11 @@ export function ProfilKontakView() {
           })
         )
       );
+      await assertCmsSaveResponsesSucceeded(responses);
 
       triggerToast(
         'Profil & Kontak Berhasil Disimpan',
-        'Data identitas perusahaan, alamat kantor pusat, dan 6 kantor pelayanan wilayah telah diperbarui secara publik.'
+        'Data identitas perusahaan dan kantor pelayanan telah diperbarui secara publik.'
       );
       router.refresh();
     } catch (err: any) {
@@ -178,6 +141,20 @@ export function ProfilKontakView() {
           description="Konfigurasi identitas resmi PERUMDA Tirtawening, sejarah, visi misi, kontak call center, serta alamat dan nomor kantor pelayanan cabang Wilayah 1–6."
           badge="Modul Mandiri Profil"
         />
+
+        {sedangMemuat ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Memuat profil dan data kantor pelayanan...
+          </p>
+        ) : gagalMemuat ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-sm text-rose-800 dark:text-rose-300"
+          >
+            Data profil dan kantor pelayanan gagal dimuat. Simpan dinonaktifkan
+            agar nilai cadangan tidak menimpa data yang tersimpan.
+          </div>
+        ) : null}
 
         {toastMessage && (
           <div className="animate-in fade-in slide-in-from-top-2">
@@ -208,6 +185,7 @@ export function ProfilKontakView() {
           onChangeKontak={setKontak}
           onSimpanSemua={handleSimpan}
           sedangMenyimpan={sedangMenyimpan}
+          disableSimpan={sedangMemuat || gagalMemuat}
         />
       </div>
     </PageContainer>

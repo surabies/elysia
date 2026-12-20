@@ -6,9 +6,14 @@
 import { sql } from "drizzle-orm";
 import { db, type MultiPolygonGeometry } from "@cater/db";
 import {
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
+import {
   dashboardService,
   effectiveReadingVolumeSql,
   formatPeriodeInfo,
+  type DashboardScopeOptions,
   type PeriodeOption,
 } from "./dashboard.service";
 
@@ -132,7 +137,17 @@ export class AnalyticsService {
   async getDailyTrends(
     thbl: string,
     totalTarget: number,
+    options?: DashboardScopeOptions,
   ): Promise<DailyTrendItem[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getDailyTrends",
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT 
         to_char(c.tgl_catat, 'YYYY-MM-DD') as tanggal,
@@ -142,7 +157,7 @@ export class AnalyticsService {
         count(CASE WHEN c.is_anomali = true THEN 1 END)::int as anomali,
         coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as kubikasi
       FROM cater_baca_meter c
-      WHERE c.thbl = ${thbl} AND c.tgl_catat IS NOT NULL
+      WHERE c.thbl = ${thbl} AND c.tgl_catat IS NOT NULL AND ${cPwCond}
       GROUP BY to_char(c.tgl_catat, 'YYYY-MM-DD'), to_char(c.tgl_catat, 'DD')
       ORDER BY tanggal ASC
     `);
@@ -176,7 +191,19 @@ export class AnalyticsService {
   /**
    * Mengambil histogram sebaran konsumsi kubikasi (Latency-style buckets)
    */
-  async getConsumptionBuckets(thbl: string): Promise<ConsumptionBucket[]> {
+  async getConsumptionBuckets(
+    thbl: string,
+    options?: DashboardScopeOptions,
+  ): Promise<ConsumptionBucket[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getConsumptionBuckets",
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT
         CASE 
@@ -190,7 +217,7 @@ export class AnalyticsService {
         count(*)::int as jumlah_sl,
         coalesce(sum(${effectiveReadingVolumeSql}), 0)::float as total_m3
       FROM cater_baca_meter c
-      WHERE c.thbl = ${thbl}
+      WHERE c.thbl = ${thbl} AND ${cPwCond}
       GROUP BY kategori
     `);
 
@@ -240,7 +267,23 @@ export class AnalyticsService {
    * Mengambil ranking performa & produktivitas Petugas Cater lapangan
    * (Laporan mandiri pelanggan dikecualikan agar tidak mendistorsi beban kerja petugas)
    */
-  async getOfficersProductivity(thbl: string): Promise<OfficerProductivity[]> {
+  async getOfficersProductivity(
+    thbl: string,
+    options?: DashboardScopeOptions,
+  ): Promise<OfficerProductivity[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getOfficersProductivity",
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT 
         p.id as kodepetugas,
@@ -252,8 +295,9 @@ export class AnalyticsService {
       LEFT JOIN cater_baca_meter c
         ON c.petugas_id = p.id
         AND c.thbl = ${thbl}
+        AND ${cPwCond}
         AND upper(trim(coalesce(c.sumber_catat, ''))) NOT IN ('MANDIRI_WEB', 'MANDIRI_APP')
-      WHERE p.aktif = true
+      WHERE p.aktif = true AND ${pPwCond}
       GROUP BY p.id, p.nama
       ORDER BY total_baca DESC, p.id ASC
     `);
@@ -281,7 +325,19 @@ export class AnalyticsService {
   }
 
   /** Mengambil tren pembacaan harian per kecamatan dan kelurahan. */
-  async getRegionalTrends(thbl: string): Promise<RegionalDailyTrend[]> {
+  async getRegionalTrends(
+    thbl: string,
+    options?: DashboardScopeOptions,
+  ): Promise<RegionalDailyTrend[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getRegionalTrends",
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(c.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT 
         to_char(c.tgl_catat, 'YYYY-MM-DD') as tanggal,
@@ -298,7 +354,7 @@ export class AnalyticsService {
       INNER JOIN pelanggan p ON p.nolg = c.nolg
       INNER JOIN kelurahan kel ON kel.kode = p.kelurahan_kode
       INNER JOIN kecamatan kec ON kec.kode = kel.kecamatan_kode
-      WHERE c.thbl = ${thbl} AND c.tgl_catat IS NOT NULL
+      WHERE c.thbl = ${thbl} AND c.tgl_catat IS NOT NULL AND ${cPwCond}
       GROUP BY
         to_char(c.tgl_catat, 'YYYY-MM-DD'),
         to_char(c.tgl_catat, 'DD'),
@@ -363,7 +419,31 @@ export class AnalyticsService {
   }
 
   /** Menghitung indikator tinjauan pembacaan untuk tiap poligon area layanan. */
-  async getServiceAreaRisks(thbl: string): Promise<ServiceAreaRisk[]> {
+  async getServiceAreaRisks(
+    thbl: string,
+    options?: DashboardScopeOptions,
+  ): Promise<ServiceAreaRisk[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getServiceAreaRisks",
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(c.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
+    const areaPwCond =
+      effectivePws === null
+        ? sql`TRUE`
+        : sql`(
+            ${buildRawSqlWilayahCondition(sql`a.wilayah_pelayanan_kode`, effectivePws)}
+            OR EXISTS (
+              SELECT 1
+              FROM wilayah_pelayanan_kelurahan wpk
+              WHERE wpk.kelurahan_kode = coalesce(a.kelurahan_kode, a.kode_desa)
+                AND ${buildRawSqlWilayahCondition(sql`wpk.wilayah_pelayanan_kode`, effectivePws)}
+            )
+          )`;
     const raw = await db.execute<ServiceAreaRiskQueryRow>(sql`
       WITH reading_metrics AS (
         SELECT
@@ -387,7 +467,7 @@ export class AnalyticsService {
         FROM cater_baca_meter c
         INNER JOIN pelanggan p ON p.nolg = c.nolg
         INNER JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE c.thbl = ${thbl}
+        WHERE c.thbl = ${thbl} AND ${cPwCond}
         GROUP BY upper(trim(k.nama))
       )
       SELECT
@@ -402,6 +482,7 @@ export class AnalyticsService {
       FROM area_layanan a
       LEFT JOIN reading_metrics r
         ON upper(trim(a.kelurahan)) = r.kelurahan_key
+      WHERE ${areaPwCond}
       ORDER BY a.kecamatan, a.kelurahan
     `);
 
@@ -434,7 +515,19 @@ export class AnalyticsService {
   /**
    * Mengambil breakdown anomali & kelainan meter
    */
-  async getAnomalyBreakdown(thbl: string): Promise<AnomalyCategory[]> {
+  async getAnomalyBreakdown(
+    thbl: string,
+    options?: DashboardScopeOptions,
+  ): Promise<AnomalyCategory[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getAnomalyBreakdown",
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT
         coalesce(c.kode_anomali_utama, 'NORMAL') AS kode,
@@ -443,7 +536,7 @@ export class AnalyticsService {
       FROM cater_baca_meter AS c
       LEFT JOIN aturan_anomali AS a
         ON c.kode_anomali_utama = a.kode
-      WHERE c.thbl = ${thbl}
+      WHERE c.thbl = ${thbl} AND ${cPwCond}
       GROUP BY c.kode_anomali_utama, a.nama, a.urutan
       ORDER BY coalesce(a.urutan, 999) ASC, count(*) DESC
     `);
@@ -465,10 +558,19 @@ export class AnalyticsService {
   /**
    * Orkestrasi lengkap data analitik untuk halaman /analytics
    */
-  async getAnalyticsPageData(requestedThbl?: string): Promise<AnalyticsPageData> {
+  async getAnalyticsPageData(
+    requestedThbl?: string,
+    options?: DashboardScopeOptions,
+  ): Promise<AnalyticsPageData> {
+    resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "analytics.getAnalyticsPageData",
+    );
+
     const [latestActivePeriode, availablePeriods] = await Promise.all([
-      dashboardService.getActivePeriod(),
-      dashboardService.getAvailablePeriods(),
+      dashboardService.getActivePeriod(options),
+      dashboardService.getAvailablePeriods(options),
     ]);
 
     const isValidRequested =
@@ -477,7 +579,7 @@ export class AnalyticsService {
       ? formatPeriodeInfo(requestedThbl!.trim())
       : latestActivePeriode;
 
-    const summary = await dashboardService.getExecutiveSummary(periode.thbl);
+    const summary = await dashboardService.getExecutiveSummary(periode.thbl, options);
 
     const [
       dailyTrends,
@@ -487,12 +589,12 @@ export class AnalyticsService {
       serviceAreaRisks,
       anomalies,
     ] = await Promise.all([
-      this.getDailyTrends(periode.thbl, summary.targetDpm),
-      this.getConsumptionBuckets(periode.thbl),
-      this.getOfficersProductivity(periode.thbl),
-      this.getRegionalTrends(periode.thbl),
-      this.getServiceAreaRisks(periode.thbl),
-      this.getAnomalyBreakdown(periode.thbl),
+      this.getDailyTrends(periode.thbl, summary.targetDpm, options),
+      this.getConsumptionBuckets(periode.thbl, options),
+      this.getOfficersProductivity(periode.thbl, options),
+      this.getRegionalTrends(periode.thbl, options),
+      this.getServiceAreaRisks(periode.thbl, options),
+      this.getAnomalyBreakdown(periode.thbl, options),
     ]);
 
     const totalHari = dailyTrends.length || 1;

@@ -42,6 +42,7 @@ export function PindahRuteDialog({
   const [ruteBaru, setRuteBaru] = useState("");
   const [menyimpan, setMenyimpan] = useState(false);
   const [openTerakhir, setOpenTerakhir] = useState(open);
+  const ruteTujuanTerpilih = opsi.find((option) => option.value === ruteBaru);
 
   if (open && !openTerakhir) {
     setOpenTerakhir(true);
@@ -86,7 +87,7 @@ export function PindahRuteDialog({
         <DialogHeader>
           <DialogTitle>Pindahkan pelanggan ke rute lain</DialogTitle>
           <DialogDescription>
-            {pelanggan.length} pelanggan dari rute {ruteAsal} akan dipindahkan.
+            {pelanggan.length} pelanggan dari {pelanggan[0]?.wilayahPelayananKode ?? "PW tidak diketahui"} · rute {ruteAsal} akan dipindahkan.
           </DialogDescription>
         </DialogHeader>
 
@@ -127,9 +128,13 @@ export function PindahRuteDialog({
 
         {ruteBaru && (
           <div className="flex items-center justify-center gap-3 rounded-lg border border-dashed bg-muted/40 px-3 py-2 font-mono text-xs">
-            <span>{ruteAsal}</span>
+            <span>
+              {pelanggan[0]?.wilayahPelayananKode ?? "PW—"} · {ruteAsal}
+            </span>
             <ArrowRight className="size-3.5 text-muted-foreground" />
-            <span className="font-semibold">{ruteBaru}</span>
+            <span className="font-semibold">
+              {ruteTujuanTerpilih?.wilayahPelayananKode ?? "PW—"} · {ruteBaru}
+            </span>
             <span className="text-muted-foreground">· {pelanggan.length} pelanggan</span>
           </div>
         )}

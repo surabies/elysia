@@ -445,7 +445,14 @@ export function ImportLapDataMeterView() {
           setTimeout(resolve, IMPORT_LIMITS.progressSettleMs),
         );
 
-        if (isForceReset) {
+        if (totalGagal > 0) {
+          const pesan = `${totalCreated.toLocaleString("id-ID")} baru, ${totalUpdated.toLocaleString("id-ID")} diperbarui, ${totalSkipped.toLocaleString("id-ID")} dilewati, dan ${totalGagal.toLocaleString("id-ID")} gagal.`;
+          if (totalCreated + totalUpdated > 0) {
+            toast.warning("Impor selesai dengan kegagalan", { description: pesan });
+          } else {
+            toast.error("Impor gagal", { description: pesan });
+          }
+        } else if (isForceReset) {
           toast.success(
             `Sukses Pemulihan! ${totalCreated.toLocaleString("id-ID")} data baru dibuat, ${totalUpdated.toLocaleString("id-ID")} data stand ditimpa & diverifikasi ulang.`,
           );

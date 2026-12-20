@@ -1,9 +1,15 @@
 // apps/web/src/app/api/public/wilayah-cakupan/route.ts
-// Endpoint Publik untuk Agregasi Data Spasial & Statistik Riil Wilayah Pelayanan 5 (PW5)
+// Endpoint Cakupan Wilayah Pelayanan Multiwilayah (PW1 s.d. PW6)
+// Mengembalikan statistik database riil per wilayah pelayanan tanpa angka fallback statis.
 
-import { NextResponse } from 'next/server';
-import { db } from '@cater/db';
-import { sql } from 'drizzle-orm';
+import { NextRequest, NextResponse } from 'next/server';
+import { asc, eq, sql } from 'drizzle-orm';
+import { db, wilayahPelayanan } from '@cater/db';
+import {
+  WilayahValidationError,
+  parseWilayahFilterParam,
+  type WilayahPelayananKode,
+} from '@cater/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,186 +23,303 @@ export interface KecamatanCakupan {
   id: string;
   nama: string;
   namaSingkat: string;
-  kantor: string;
-  kontak: string;
-  status: 'Normal' | 'Optimal' | 'Siaga';
-  lat: number;
-  lng: number;
+  kantor: string | null;
+  kontak: string | null;
+  status: 'Aktif' | 'Belum Ada Data';
+  lat: number | null;
+  lng: number | null;
   totalPelanggan: number;
   kelurahanList: KelurahanStatistik[];
 }
 
-export interface WilayahPelayanan5Response {
+export interface WilayahPelayananRingkasanItem {
+  kode: WilayahPelayananKode;
+  wpNomor: string;
+  nama: string;
+  namaKantor: string | null;
+  alamatKantor: string | null;
+  teleponKantor: string | null;
+  lat: number | null;
+  lng: number | null;
+  totalPelanggan: number;
+  totalKecamatan: number;
+  totalKelurahan: number;
+  totalRuteCater: number;
+}
+
+export interface WilayahCakupanResponse {
+  kodeWilayah: WilayahPelayananKode | 'ALL';
   wilayah: string;
   label: string;
-  unitKerja: string;
+  unitKerja: string | null;
   totalPelanggan: number;
   totalKecamatan: number;
   totalKelurahan: number;
   totalRuteCater: number;
   poskoInduk: {
     nama: string;
-    alamat: string;
-    telepon: string;
-    whatsapp: string;
-    lat: number;
-    lng: number;
-  };
+    alamat: string | null;
+    telepon: string | null;
+    whatsapp: string | null;
+    lat: number | null;
+    lng: number | null;
+  } | null;
+  daftarWilayah: WilayahPelayananRingkasanItem[];
   kecamatan: KecamatanCakupan[];
 }
 
-// Koordinat referensi akurat kantor/pusat kecamatan di Kota Bandung
-const KECAMATAN_META: Record<
-  string,
-  {
-    lat: number;
-    lng: number;
-    kantor: string;
-    kontak: string;
-    status: 'Normal' | 'Optimal' | 'Siaga';
-  }
-> = {
-  REGOL: {
-    lat: -6.9362,
-    lng: 107.6085,
-    kantor: 'Posko Pelayanan Regol - Jl. BKR No. 45',
-    kontak: '(022) 5200004',
-    status: 'Normal',
-  },
-  'ASTANA ANYAR': {
-    lat: -6.9318,
-    lng: 107.5992,
-    kantor: 'Kantor Layanan Wilayah Astana Anyar - Jl. Pagarsih',
-    kontak: '(022) 5201102',
-    status: 'Normal',
-  },
-  'BOJONGLOA KIDUL': {
-    lat: -6.9495,
-    lng: 107.5954,
-    kantor: 'Posko Distribusi Bojongloa Kidul - Jl. Kopo No. 120',
-    kontak: '(022) 5408891',
-    status: 'Optimal',
-  },
-  LENGKONG: {
-    lat: -6.9304,
-    lng: 107.6251,
-    kantor: 'Posko Teknis Lengkong - Jl. Buah Batu No. 110',
-    kontak: '(022) 7300005',
-    status: 'Normal',
-  },
-  ANDIR: {
-    lat: -6.9152,
-    lng: 107.5905,
-    kantor: 'Unit Pelayanan Andir - Jl. Pajajaran No. 80',
-    kontak: '(022) 6000003',
-    status: 'Optimal',
-  },
-  'SUMUR BANDUNG': {
-    lat: -6.9175,
-    lng: 107.6105,
-    kantor: 'Kantor Distribusi Sumur Bandung - Jl. Lembong No. 14',
-    kontak: '(022) 4209981',
-    status: 'Normal',
-  },
-  'BANDUNG WETAN': {
-    lat: -6.9022,
-    lng: 107.6108,
-    kantor: 'Posko Wilayah Tamansari - Jl. Tamansari No. 34',
-    kontak: '(022) 2509030',
-    status: 'Normal',
-  },
-};
-
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    // 1. Ambil agregasi riil pelanggan per kecamatan & kelurahan dari basis data
-    const perKelurahanQuery: any = await db.execute(sql`
-      SELECT 
+    const rawPw =
+      request.nextUrl.searchParams.get('pw') ??
+      request.nextUrl.searchParams.get('wilayah');
+    const parsedFilter = parseWilayahFilterParam(rawPw, 'pw');
+    const selectedPw: WilayahPelayananKode | 'ALL' = parsedFilter ?? 'ALL';
+
+    const masterList = await db
+      .select()
+      .from(wilayahPelayanan)
+      .where(eq(wilayahPelayanan.aktif, true))
+      .orderBy(asc(wilayahPelayanan.urutan));
+
+    const pwSummaryRows = (await db.execute(sql`
+      SELECT
+        wp.kode,
+        COALESCE(pel.cnt, 0)::int AS total_pelanggan,
+        COALESCE(pel.kec_cnt, 0)::int AS total_kecamatan,
+        COALESCE(pel.kel_cnt, 0)::int AS total_kelurahan,
+        COALESCE(rt.rute_cnt, 0)::int AS total_rute
+      FROM wilayah_pelayanan wp
+      LEFT JOIN (
+        SELECT
+          p.wilayah_pelayanan_kode AS kode,
+          COUNT(p.nolg)::int AS cnt,
+          COUNT(DISTINCT k.kecamatan_kode)::int AS kec_cnt,
+          COUNT(DISTINCT p.kelurahan_kode)::int AS kel_cnt
+        FROM pelanggan p
+        LEFT JOIN kelurahan k ON p.kelurahan_kode = k.kode
+        WHERE p.wilayah_pelayanan_kode IS NOT NULL
+        GROUP BY p.wilayah_pelayanan_kode
+      ) pel ON pel.kode = wp.kode
+      LEFT JOIN (
+        SELECT
+          r.wilayah_pelayanan_kode AS kode,
+          COUNT(r.kode)::int AS rute_cnt
+        FROM rute_cater r
+        WHERE r.aktif = true AND r.wilayah_pelayanan_kode IS NOT NULL
+        GROUP BY r.wilayah_pelayanan_kode
+      ) rt ON rt.kode = wp.kode
+      ORDER BY wp.urutan ASC
+    `)) as unknown as Array<Record<string, unknown>>;
+
+    const summaryByPw = new Map(
+      pwSummaryRows.map((row) => [
+        String(row.kode),
+        {
+          totalPelanggan: Number(row.total_pelanggan ?? 0),
+          totalKecamatan: Number(row.total_kecamatan ?? 0),
+          totalKelurahan: Number(row.total_kelurahan ?? 0),
+          totalRuteCater: Number(row.total_rute ?? 0),
+        },
+      ])
+    );
+
+    const daftarWilayah: WilayahPelayananRingkasanItem[] = masterList.map((m) => {
+      const s = summaryByPw.get(m.kode);
+      return {
+        kode: m.kode as WilayahPelayananKode,
+        wpNomor: m.wpNomor,
+        nama: m.nama,
+        namaKantor: m.namaKantor,
+        alamatKantor: m.alamatKantor,
+        teleponKantor: m.teleponKantor,
+        lat: m.latitude,
+        lng: m.longitude,
+        totalPelanggan: s?.totalPelanggan ?? 0,
+        totalKecamatan: s?.totalKecamatan ?? 0,
+        totalKelurahan: s?.totalKelurahan ?? 0,
+        totalRuteCater: s?.totalRuteCater ?? 0,
+      };
+    });
+
+    const pwWhereClause =
+      selectedPw === 'ALL'
+        ? sql`p.wilayah_pelayanan_kode IS NOT NULL`
+        : sql`p.wilayah_pelayanan_kode = ${selectedPw}`;
+
+    const perKelurahanQuery = (await db.execute(sql`
+      SELECT
+        kc.kode AS kecamatan_kode,
         kc.nama AS kecamatan_nama,
         k.kode AS kelurahan_kode,
         k.nama AS kelurahan_nama,
-        COUNT(p.nolg)::int AS jumlah_pelanggan
+        COUNT(p.nolg)::int AS jumlah_pelanggan,
+        AVG(ST_Y(p.titik_lokasi::geometry))::float8 AS avg_lat,
+        AVG(ST_X(p.titik_lokasi::geometry))::float8 AS avg_lng
       FROM pelanggan p
       JOIN kelurahan k ON p.kelurahan_kode = k.kode
       JOIN kecamatan kc ON k.kecamatan_kode = kc.kode
-      GROUP BY kc.nama, k.kode, k.nama
+      WHERE ${pwWhereClause}
+      GROUP BY kc.kode, kc.nama, k.kode, k.nama
       ORDER BY kc.nama ASC, jumlah_pelanggan DESC
-    `);
+    `)) as unknown as Array<Record<string, unknown>>;
 
-    // 2. Kelompokkan per kecamatan
-    const kecMap = new Map<string, { total: number; kelurahan: KelurahanStatistik[] }>();
+    const kecMap = new Map<
+      string,
+      {
+        total: number;
+        latSum: number;
+        lngSum: number;
+        coordWeight: number;
+        kelurahan: KelurahanStatistik[];
+      }
+    >();
 
     let grandTotalPelanggan = 0;
     for (const row of perKelurahanQuery) {
-      const kecNama = (row.kecamatan_nama || '').toUpperCase();
+      const kecNama = String(row.kecamatan_nama || '').trim().toUpperCase();
+      if (!kecNama) continue;
       const jml = Number(row.jumlah_pelanggan) || 0;
+      const avgLat =
+        row.avg_lat !== null && row.avg_lat !== undefined ? Number(row.avg_lat) : null;
+      const avgLng =
+        row.avg_lng !== null && row.avg_lng !== undefined ? Number(row.avg_lng) : null;
+
       grandTotalPelanggan += jml;
 
       if (!kecMap.has(kecNama)) {
-        kecMap.set(kecNama, { total: 0, kelurahan: [] });
+        kecMap.set(kecNama, {
+          total: 0,
+          latSum: 0,
+          lngSum: 0,
+          coordWeight: 0,
+          kelurahan: [],
+        });
       }
 
       const item = kecMap.get(kecNama)!;
       item.total += jml;
+      if (
+        avgLat !== null &&
+        avgLng !== null &&
+        Number.isFinite(avgLat) &&
+        Number.isFinite(avgLng)
+      ) {
+        item.latSum += avgLat * jml;
+        item.lngSum += avgLng * jml;
+        item.coordWeight += jml;
+      }
       item.kelurahan.push({
-        kode: row.kelurahan_kode,
-        nama: row.kelurahan_nama,
+        kode: String(row.kelurahan_kode),
+        nama: String(row.kelurahan_nama),
         jumlahPelanggan: jml,
       });
     }
 
-    // 3. Susun daftar kecamatan dengan metadata
     const daftarKecamatan: KecamatanCakupan[] = [];
     for (const [namaKec, dataKec] of kecMap.entries()) {
-      const meta = KECAMATAN_META[namaKec] || {
-        lat: -6.9175,
-        lng: 107.6191,
-        kantor: `Posko Pelayanan Kec. ${namaKec}`,
-        kontak: '(022) 2509030',
-        status: 'Normal' as const,
-      };
+      const centroidLat =
+        dataKec.coordWeight > 0
+          ? Number((dataKec.latSum / dataKec.coordWeight).toFixed(6))
+          : null;
+      const centroidLng =
+        dataKec.coordWeight > 0
+          ? Number((dataKec.lngSum / dataKec.coordWeight).toFixed(6))
+          : null;
 
       daftarKecamatan.push({
         id: `kec-${namaKec.toLowerCase().replace(/\s+/g, '-')}`,
         nama: `Kecamatan ${namaKec}`,
         namaSingkat: namaKec,
-        kantor: meta.kantor,
-        kontak: meta.kontak,
-        status: meta.status,
-        lat: meta.lat,
-        lng: meta.lng,
+        kantor: null,
+        kontak: null,
+        status: dataKec.total > 0 ? 'Aktif' : 'Belum Ada Data',
+        lat: centroidLat,
+        lng: centroidLng,
         totalPelanggan: dataKec.total,
         kelurahanList: dataKec.kelurahan,
       });
     }
 
-    // Urutkan berdasarkan total sambungan pelanggan terbanyak
     daftarKecamatan.sort((a, b) => b.totalPelanggan - a.totalPelanggan);
 
-    const hasil: WilayahPelayanan5Response = {
-      wilayah: 'Wilayah Pelayanan 5 (PW5)',
-      label: 'Bandung Timur & Aglomerasi Pelayanan',
-      unitKerja: 'Kantor Bagian Distribusi & Pengaliran Wilayah 5',
-      totalPelanggan: grandTotalPelanggan || 22549,
-      totalKecamatan: daftarKecamatan.length || 7,
-      totalKelurahan: perKelurahanQuery.length || 21,
-      totalRuteCater: 126,
-      poskoInduk: {
-        nama: 'Posko Induk Pelayanan Wilayah 5 (Gedebage)',
-        alamat: 'Jl. Soekarno Hatta No. 450, Gedebage, Kota Bandung',
-        telepon: '(022) 7500002',
-        whatsapp: '0811-200-0020',
-        lat: -6.9452,
-        lng: 107.6754,
-      },
+    if (selectedPw !== 'ALL') {
+      const currentMaster = daftarWilayah.find((w) => w.kode === selectedPw);
+      const [unlinkedPelRow] = (await db.execute(sql`
+        SELECT COUNT(nolg)::int AS total
+        FROM pelanggan
+        WHERE wilayah_pelayanan_kode = ${selectedPw}
+      `)) as unknown as Array<{ total: number }>;
+
+      const totalPelangganPw = Number(unlinkedPelRow?.total ?? grandTotalPelanggan);
+
+      const hasil: WilayahCakupanResponse = {
+        kodeWilayah: selectedPw,
+        wilayah: `${currentMaster?.nama ?? selectedPw} (${selectedPw})`,
+        label: currentMaster?.nama ?? selectedPw,
+        unitKerja: currentMaster?.namaKantor ?? null,
+        totalPelanggan: totalPelangganPw,
+        totalKecamatan: daftarKecamatan.length,
+        totalKelurahan: perKelurahanQuery.length,
+        totalRuteCater: currentMaster?.totalRuteCater ?? 0,
+        poskoInduk: currentMaster?.namaKantor
+          ? {
+              nama: currentMaster.namaKantor,
+              alamat: currentMaster.alamatKantor,
+              telepon: currentMaster.teleponKantor,
+              whatsapp: null,
+              lat: currentMaster.lat,
+              lng: currentMaster.lng,
+            }
+          : null,
+        daftarWilayah,
+        kecamatan: daftarKecamatan,
+      };
+
+      return NextResponse.json({ success: true, data: hasil });
+    }
+
+    // Mode ALL (seluruh wilayah pelayanan aktif dari master)
+    const [allTotalsRow] = (await db.execute(sql`
+      SELECT
+        (SELECT COUNT(nolg)::int FROM pelanggan WHERE wilayah_pelayanan_kode IS NOT NULL) AS total_pelanggan,
+        (SELECT COUNT(kode)::int FROM rute_cater WHERE aktif = true AND wilayah_pelayanan_kode IS NOT NULL) AS total_rute
+    `)) as unknown as Array<{ total_pelanggan: number; total_rute: number }>;
+
+    const hasilAll: WilayahCakupanResponse = {
+      kodeWilayah: 'ALL',
+      wilayah: 'Seluruh Wilayah Pelayanan Aktif',
+      label: 'Cakupan Pelayanan Terpadu',
+      unitKerja: null,
+      totalPelanggan: Number(allTotalsRow?.total_pelanggan ?? grandTotalPelanggan),
+      totalKecamatan: daftarKecamatan.length,
+      totalKelurahan: new Set(perKelurahanQuery.map((r) => String(r.kelurahan_kode))).size,
+      totalRuteCater: Number(allTotalsRow?.total_rute ?? 0),
+      poskoInduk: null,
+      daftarWilayah,
       kecamatan: daftarKecamatan,
     };
 
-    return NextResponse.json({ success: true, data: hasil });
+    return NextResponse.json({ success: true, data: hasilAll });
   } catch (error) {
+    if (
+      error instanceof WilayahValidationError ||
+      (error as { name?: string })?.name === 'WilayahValidationError'
+    ) {
+      const wErr = error as WilayahValidationError;
+      return NextResponse.json(
+        {
+          success: false,
+          code: wErr.code,
+          error: wErr.message,
+        },
+        { status: wErr.statusCode || 400 }
+      );
+    }
+
     console.error('[API_WILAYAH_CAKUPAN_ERROR]', error);
     return NextResponse.json(
-      { success: false, error: 'Gagal memuat cakupan wilayah pelayanan 5 dari basis data' },
+      { success: false, error: 'Gagal memuat cakupan wilayah pelayanan dari basis data' },
       { status: 500 }
     );
   }

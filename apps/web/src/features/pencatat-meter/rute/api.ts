@@ -94,8 +94,10 @@ export const ruteApi = {
   },
 
   /** Mengambil rute-rute yang ditugaskan ke petugas tertentu */
-  async getRuteByPetugas(petugasId: string): Promise<OpsiItem[]> {
-    const res = await fetch(`/api/rute/daftar?petugasId=${encodeURIComponent(petugasId)}`);
+  async getRuteByPetugas(petugasId: string, pw?: string): Promise<OpsiItem[]> {
+    const params = new URLSearchParams({ petugasId });
+    if (pw) params.set("pw", pw);
+    const res = await fetch(`/api/rute/daftar?${params.toString()}`);
     const json = await res.json();
     if (!res.ok || !json.success) {
       throw new Error(getApiErrorMessage(json.error, "Gagal memuat rute petugas"));
@@ -104,9 +106,10 @@ export const ruteApi = {
   },
 
   /** Mengambil daftar rute tujuan transfer (mengecualikan rute asal) */
-  async getRuteTujuan(kecuali?: string): Promise<OpsiItem[]> {
+  async getRuteTujuan(kecuali?: string, pw?: string): Promise<OpsiItem[]> {
     const params = new URLSearchParams();
     if (kecuali) params.append("kecuali", kecuali);
+    if (pw) params.append("pw", pw);
     const res = await fetch(`/api/rute/tujuan?${params.toString()}`);
     const json = await res.json();
     if (!res.ok || !json.success) {

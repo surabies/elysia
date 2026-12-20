@@ -42,37 +42,13 @@ import {
 } from "@/config/periode";
 import { useAvailablePeriods } from "@/hooks/use-available-periods";
 import Link from "next/link";
+import {
+  parseGisMonitoringResponse,
+  type GisPointItem,
+  type GisSummary,
+} from "../lib/gis-monitoring-response";
 
-export interface GisPointItem {
-  nolg: string;
-  nama: string;
-  alamat: string | null;
-  tarifKode: string | null;
-  ruteKode: string | null;
-  pelangganCoord: [number, number] | null;
-  caterCoord: [number, number] | null;
-  jarakMeter: number | null;
-  isGeofenceAlert: boolean;
-  isTercatat: boolean;
-  isAnomali: boolean;
-  stml: number | null;
-  stma: number | null;
-  pakaiM3: number | null;
-  ketCatat: string;
-  statusVerifikasi: string;
-  fotoMeterUrl: string | null;
-  petugasId: string | null;
-  namaPetugas: string;
-  tglCatat: string | null;
-}
-
-export interface GisSummary {
-  totalTitik: number;
-  tercatat: number;
-  belumTercatat: number;
-  anomali: number;
-  geofenceAlert: number;
-}
+export type { GisPointItem, GisSummary } from "../lib/gis-monitoring-response";
 
 type FilterMode = "semua" | "geofence" | "anomali";
 
@@ -80,6 +56,7 @@ export function PetaMonitoringSpasial() {
   const mapContainerRef = React.useRef<HTMLDivElement>(null);
   const mapRef = React.useRef<any>(null);
   const markersRef = React.useRef<any[]>([]);
+  const fetchRequestIdRef = React.useRef(0);
 
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<GisPointItem[]>([]);
@@ -90,6 +67,7 @@ export function PetaMonitoringSpasial() {
     anomali: 0,
     geofenceAlert: 0,
   });
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -105,7 +83,9 @@ export function PetaMonitoringSpasial() {
 
   // Fetch data
   const fetchData = React.useCallback(async () => {
+    const requestId = ++fetchRequestIdRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams({ thbl: periode });
       if (filterMode === "geofence") params.set("hanyaGeofenceAlert", "true");
@@ -115,15 +95,41 @@ export function PetaMonitoringSpasial() {
       const res = await fetch(
         `/api/peta-spasial/gis-monitoring?${params.toString()}`,
       );
-      const json = await res.json();
-      if (json.success && json.data) {
-        setData(json.data.items);
-        setSummary(json.data.summary);
+      const payload: unknown = await res.json();
+      if (requestId !== fetchRequestIdRef.current) return;
+      if (!res.ok) {
+        const apiError =
+          typeof payload === "object" &&
+          payload !== null &&
+          "error" in payload &&
+          typeof payload.error === "string"
+            ? payload.error
+            : `Permintaan gagal (HTTP ${res.status}).`;
+        throw new Error(apiError);
       }
+      const result = parseGisMonitoringResponse(payload);
+      setData(result.items);
+      setSummary(result.summary);
+      setSelectedPoint(null);
     } catch (err) {
+      if (requestId !== fetchRequestIdRef.current) return;
       console.error("Failed to load GIS data:", err);
+      setData([]);
+      setSummary({
+        totalTitik: 0,
+        tercatat: 0,
+        belumTercatat: 0,
+        anomali: 0,
+        geofenceAlert: 0,
+      });
+      setSelectedPoint(null);
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan saat memuat data pemetaan.",
+      );
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestIdRef.current) setLoading(false);
     }
   }, [periode, filterMode, ruteKode]);
 
@@ -422,6 +428,26 @@ export function PetaMonitoringSpasial() {
           ref={mapContainerRef}
           className="h-full w-full bg-(--ds-gray-100)"
         />
+        {loadError && (
+          <div
+            role="alert"
+            className="absolute inset-x-4 top-4 z-20 flex justify-center"
+          >
+            <div className="flex items-center gap-3 rounded-lg border border-destructive/40 bg-background/95 px-4 py-2 text-xs text-destructive shadow-md">
+              <span>{loadError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={fetchData}
+                disabled={loading}
+                className="h-7"
+              >
+                Coba lagi
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Floating KPI Legend Pill (Top Left - Geist Material Menu Surface) */}
         <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-2">

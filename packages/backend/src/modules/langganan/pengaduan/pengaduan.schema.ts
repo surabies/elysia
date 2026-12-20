@@ -46,6 +46,7 @@ export const klasifikasiPengaduanSchema = t.Union([
 export const createPengaduanBodySchema = t.Object({
   clientRequestId: t.Optional(t.String()),
   nomorLangganan: t.Optional(t.String({ maxLength: 20 })),
+  wilayahPelayananKode: t.Optional(t.String({ maxLength: 20 })),
   klasifikasi: t.Optional(klasifikasiPengaduanSchema),
   jenis: jenisPengaduanSchema,
   judul: t.Optional(t.String({ maxLength: 255 })),
@@ -106,6 +107,7 @@ export const listPengaduanQuerySchema = t.Object({
   prioritas: t.Optional(prioritasPengaduanSchema),
   jenis: t.Optional(jenisPengaduanSchema),
   periode: t.Optional(t.String()),
+  pw: t.Optional(t.String()),
   sortBy: t.Optional(t.String()),
   sortDir: t.Optional(t.String()),
   ditugaskanKeId: t.Optional(t.String()),

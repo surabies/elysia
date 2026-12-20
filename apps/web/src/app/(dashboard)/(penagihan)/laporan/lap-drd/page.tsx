@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { applyWilayahSelection } from "@cater/backend/lib/auth/wilayah-scope";
+import { auth } from "@/lib/auth/index";
 import { drdService } from "@/server/services/dashboard/drd.service";
 import { DrdConsoleView } from "@/features/penagihan/drd";
 
@@ -17,8 +21,19 @@ export default async function LaporanDrdPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const params = await searchParams;
+  const [session, cookieStore, params] = await Promise.all([
+    auth(),
+    cookies(),
+    searchParams,
+  ]);
+  if (!session?.user) redirect("/login");
+
+  const scope = applyWilayahSelection(
+    session.user.wilayahScope,
+    cookieStore.get("cater_pw")?.value,
+  );
   const data = await drdService.getPageData({
+    scope,
     thbl: firstValue(params.periode),
     tab: firstValue(params.tab),
     page: firstValue(params.page),

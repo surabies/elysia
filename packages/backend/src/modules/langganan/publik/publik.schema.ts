@@ -17,6 +17,7 @@ export const inquiryTagihanParamsSchema = t.Object({
 export const publicCreatePengaduanBodySchema = t.Object({
   clientRequestId: t.String({ minLength: 8, description: 'ID unik idempotensi dari klien' }),
   nomorLangganan: t.Optional(t.String({ maxLength: 20 })),
+  wilayahPelayananKode: t.Optional(t.String({ maxLength: 20 })),
   klasifikasi: t.Optional(klasifikasiPengaduanSchema),
   jenis: jenisPengaduanSchema,
   judul: t.Optional(t.String({ maxLength: 255 })),

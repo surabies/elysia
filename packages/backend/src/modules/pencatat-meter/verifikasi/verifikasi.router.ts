@@ -21,7 +21,16 @@ import {
   zonaDistribusi,
   type AppRole,
 } from "@cater/db";
+import {
+  assertRecordWithinWilayahFilter,
+  WilayahValidationError,
+} from "@cater/types";
 import { authPlugin } from "@cater/backend/plugins/auth";
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import { caterVerifikasiService } from "@/server/services/cater/cater-verifikasi.service";
 import { mandiriService } from "@/server/services/mandiri/mandiri.service";
 import {
@@ -79,6 +88,7 @@ const gridQuerySchema = t.Object({
   pelangganId: t.Optional(t.String()),
   meterId: t.Optional(t.String()),
   periodeSebelum: t.Optional(t.Numeric()),
+  pw: t.Optional(t.String()),
 });
 
 const errorMessage = (error: unknown) =>
@@ -123,13 +133,17 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
 
   .get(
     "/laporan-harian/stats",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         return {
           success: true,
-          data: await verifikasiGridService.getLaporanStats(query.periode),
+          data: await verifikasiGridService.getLaporanStats(query.periode, {
+            scope: wilayahScope,
+            pw: query.pw,
+          }),
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -139,14 +153,20 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
     },
     {
       requireRole: READ_ROLES,
-      query: t.Object({ periode: t.Optional(t.Numeric()) }),
+      query: t.Object({
+        periode: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
+      }),
     },
   )
   .get(
     "/laporan-harian/belum-dibaca",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const result = await verifikasiGridService.getBelumDibaca(query);
+        const result = await verifikasiGridService.getBelumDibaca({
+          ...query,
+          scope: wilayahScope,
+        });
         return sendList(
           result.rows,
           result.total,
@@ -154,6 +174,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           Number(query.page),
         );
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -165,9 +186,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/laporan-harian",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const result = await verifikasiGridService.getLaporanRows(query);
+        const result = await verifikasiGridService.getLaporanRows({
+          ...query,
+          scope: wilayahScope,
+        });
         return sendList(
           result.rows,
           result.total,
@@ -175,6 +199,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           Number(query.page),
         );
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -186,11 +211,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/laporan-harian/:id",
-    async ({ params, set }) => {
+    async ({ params, wilayahScope, set }) => {
       try {
         const result = await verifikasiGridService.getLaporanRows({
           id: params.id,
           pageSize: 1,
+          scope: wilayahScope,
         });
         if (!result.rows[0]) {
           set.status = 404;
@@ -201,6 +227,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         }
         return { success: true, data: result.rows[0] };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -213,13 +240,17 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
 
   .get(
     "/laporan-mandiri/stats",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         return {
           success: true,
-          data: await verifikasiGridService.getMandiriStats(query.periode),
+          data: await verifikasiGridService.getMandiriStats(query.periode, {
+            scope: wilayahScope,
+            pw: query.pw,
+          }),
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -229,14 +260,20 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
     },
     {
       requireRole: READ_ROLES,
-      query: t.Object({ periode: t.Optional(t.Numeric()) }),
+      query: t.Object({
+        periode: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
+      }),
     },
   )
   .get(
     "/laporan-mandiri",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const result = await verifikasiGridService.getMandiriRows(query);
+        const result = await verifikasiGridService.getMandiriRows({
+          ...query,
+          scope: wilayahScope,
+        });
         return sendList(
           result.rows,
           result.total,
@@ -244,6 +281,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           Number(query.page),
         );
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -255,11 +293,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/laporan-mandiri/:id",
-    async ({ params, set }) => {
+    async ({ params, wilayahScope, set }) => {
       try {
         const result = await verifikasiGridService.getMandiriRows({
           id: params.id,
           pageSize: 1,
+          scope: wilayahScope,
         });
         if (!result.rows[0]) {
           set.status = 404;
@@ -273,6 +312,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         }
         return { success: true, data: result.rows[0] };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -285,11 +325,15 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
 
   .get(
     "/pencatat",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const { pencatats } = await verifikasiGridService.getMasterOptions();
+        const { pencatats } = await verifikasiGridService.getMasterOptions({
+          scope: wilayahScope,
+          pw: query.pw,
+        });
         return sendList(pencatats, pencatats.length, pencatats.length, 0);
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -297,20 +341,55 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         };
       }
     },
-    { requireRole: READ_ROLES },
+    {
+      requireRole: READ_ROLES,
+      query: t.Object({ pw: t.Optional(t.String()) }),
+    },
   )
   .get(
     "/rute",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const { rutes } = await verifikasiGridService.getMasterOptions();
+        const { rutes } = await verifikasiGridService.getMasterOptions({
+          scope: wilayahScope,
+          pw: query.pw,
+        });
         const rows = rutes.map((route) => ({
           id: route.kode,
           kode: route.kode,
+          wilayahPelayananKode: route.wilayahPelayananKode,
           seksiCater: { wilayahDistId: route.seksiKode },
         }));
         return sendList(rows, rows.length, rows.length, 0);
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
+        set.status = 500;
+        return {
+          success: false,
+          error: { code: "LOOKUP", message: errorMessage(error) },
+        };
+      }
+    },
+    {
+      requireRole: READ_ROLES,
+      query: t.Object({ pw: t.Optional(t.String()) }),
+    },
+  )
+  .get(
+    "/wilayah-pelayanan",
+    async ({ wilayahScope, set }) => {
+      try {
+        const { wilayahPelayanan } = await verifikasiGridService.getMasterOptions({
+          scope: wilayahScope,
+        });
+        return sendList(
+          wilayahPelayanan,
+          wilayahPelayanan.length,
+          wilayahPelayanan.length,
+          0
+        );
+      } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -407,9 +486,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/kelurahan",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const { kelurahan } = await verifikasiGridService.getMasterOptions();
+        const { kelurahan } = await verifikasiGridService.getMasterOptions({
+          scope: wilayahScope,
+          pw: query.pw,
+        });
         const rows = kelurahan.map((row) => ({
           id: row.kode,
           kode: row.kode,
@@ -418,6 +500,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         }));
         return sendList(rows, rows.length, rows.length, 0);
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -425,17 +508,24 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         };
       }
     },
-    { requireRole: READ_ROLES },
+    {
+      requireRole: READ_ROLES,
+      query: t.Object({ pw: t.Optional(t.String()) }),
+    },
   )
   .get(
     "/penugasan-rute/opsi-filter",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         return {
           success: true,
-          data: await verifikasiGridService.getAssignments(query.periode),
+          data: await verifikasiGridService.getAssignments(query.periode, {
+            scope: wilayahScope,
+            pw: query.pw,
+          }),
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -445,16 +535,23 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
     },
     {
       requireRole: READ_ROLES,
-      query: t.Object({ periode: t.Optional(t.Numeric()) }),
+      query: t.Object({
+        periode: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
+      }),
     },
   )
   .get(
     "/pembacaan",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const rows = await verifikasiGridService.getReadingHistory(query);
+        const rows = await verifikasiGridService.getReadingHistory({
+          ...query,
+          scope: wilayahScope,
+        });
         return sendList(rows, rows.length, Number(query.pageSize), 0);
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -466,13 +563,15 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/meter",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const rows = await verifikasiGridService.getMeters(
           query.pelangganId ?? "",
+          { scope: wilayahScope }
         );
         return sendList(rows, rows.length, rows.length, 0);
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -487,16 +586,18 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/manual-add/cari-pelanggan",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         return {
           success: true,
           data: await verifikasiGridService.searchManualCustomers(
             query.nomor,
             query.periode,
+            { scope: wilayahScope, pw: query.pw }
           ),
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -512,18 +613,29 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
       query: t.Object({
         nomor: t.String({ minLength: 1 }),
         periode: t.Numeric(),
+        pw: t.Optional(t.String()),
       }),
     },
   )
   .get(
     "/manual-add/riwayat",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
+        const effectivePws = resolveScopedWilayahList(
+          wilayahScope,
+          query.pw,
+          "verifikasi.manual.riwayat"
+        );
+        const caterCond = buildDrizzleWilayahCondition(
+          caterBacaMeter.wilayahPelayananKode,
+          effectivePws
+        );
         const thbl = String(query.periode ?? "202611");
         const search = query.q ? `%${query.q.trim()}%` : undefined;
 
         const baseWhere = and(
           eq(caterBacaMeter.thbl, thbl),
+          caterCond,
           or(
             eq(caterBacaMeter.sumberCatat, "MANUAL"),
             eq(caterBacaMeter.metodeCatat, "OFFSITE"),
@@ -587,6 +699,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           },
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -602,17 +715,22 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
       query: t.Object({
         periode: t.Optional(t.Numeric()),
         q: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     },
   )
   // Options Filter Petugas & Rute untuk Manual ADD Masal
   .get(
     "/manual-add/masal/options",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const data = await manualAddMasalService.getFilterOptions();
+        const data = await manualAddMasalService.getFilterOptions({
+          scope: wilayahScope,
+          pw: query.pw,
+        });
         return { success: true, data };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -622,12 +740,13 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
     },
     {
       requireRole: READ_ROLES,
+      query: t.Object({ pw: t.Optional(t.String()) }),
     },
   )
   // Pratinjau Taksasi Masal (Petugas Berhalangan / Rute Tertentu)
   .get(
     "/manual-add/masal/preview",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const thbl = String(query.periode ?? "202611");
         const petugasId = query.petugasId
@@ -648,9 +767,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           ruteKode,
           hanyaBelumBaca,
           limit,
+          scope: wilayahScope,
+          pw: query.pw,
         });
         return { success: true, data };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -667,22 +789,27 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         ruteKode: t.Optional(t.String()),
         hanyaBelumBaca: t.Optional(t.String()),
         limit: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
       }),
     },
   )
   // Eksekusi Taksasi Masal
   .post(
     "/manual-add/masal/eksekusi",
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
-        const result = await manualAddMasalService.eksekusiTaksasiMasal({
-          periode: String(body.periode),
-          alasanKategori: body.alasanKategori,
-          catatanBeritaAcara: body.catatanBeritaAcara,
-          items: body.items,
-        });
+        const result = await manualAddMasalService.eksekusiTaksasiMasal(
+          {
+            periode: String(body.periode),
+            alasanKategori: body.alasanKategori,
+            catatanBeritaAcara: body.catatanBeritaAcara,
+            items: body.items,
+          },
+          { scope: wilayahScope }
+        );
         return { success: true, data: result };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -710,13 +837,17 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/closing/periode-kerja",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         return {
           success: true,
-          data: await verifikasiGridService.getWorkPeriods(),
+          data: await verifikasiGridService.getWorkPeriods({
+            scope: wilayahScope,
+            pw: query.pw,
+          }),
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,
@@ -724,12 +855,15 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
         };
       }
     },
-    { requireRole: READ_ROLES },
+    {
+      requireRole: READ_ROLES,
+      query: t.Object({ pw: t.Optional(t.String()) }),
+    },
   )
 
   .patch(
     "/laporan-harian/:id/verifikasi-langsung",
-    async ({ params, user, userRoles, set }) => {
+    async ({ params, user, userRoles, wilayahScope, set }) => {
       try {
         const ring = maxRing(userRoles ?? []);
         if (!ring) {
@@ -747,18 +881,22 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             ? await caterVerifikasiService.verifikasiV3(
                 { caterId: params.id },
                 user!.id,
+                { scope: wilayahScope }
               )
             : ring === 2
               ? await caterVerifikasiService.verifikasiV2(
                   { caterId: params.id, action: "APPROVE" },
                   user!.id,
+                  { scope: wilayahScope }
                 )
               : await caterVerifikasiService.verifikasiV1(
                   { caterId: params.id, action: "APPROVE" },
                   user!.id,
+                  { scope: wilayahScope }
                 );
         return { success: true, data: { ring, laporan: result } };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -770,7 +908,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .post(
     "/laporan-harian/verif-massal",
-    async ({ body, user, userRoles, set }) => {
+    async ({ body, user, userRoles, wilayahScope, set }) => {
       const allowed =
         body.ring === 1
           ? hasRole(userRoles ?? [], "VERIFIKATOR_1") ||
@@ -815,16 +953,19 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
                 await caterVerifikasiService.verifikasiV3(
                   { caterId: id },
                   user!.id,
+                  { scope: wilayahScope }
                 );
               else if (body.ring === 2)
                 await caterVerifikasiService.verifikasiV2(
                   { caterId: id, action: "APPROVE" },
                   user!.id,
+                  { scope: wilayahScope }
                 );
               else
                 await caterVerifikasiService.verifikasiV1(
                   { caterId: id, action: "APPROVE" },
                   user!.id,
+                  { scope: wilayahScope }
                 );
               result.berhasil++;
             } catch (error) {
@@ -853,7 +994,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-harian/:id/reject",
-    async ({ params, body, user, set }) => {
+    async ({ params, body, user, wilayahScope, set }) => {
       try {
         const result = await caterVerifikasiService.verifikasiV1(
           {
@@ -862,9 +1003,11 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             catatan: body.catatanVerif,
           },
           user!.id,
+          { scope: wilayahScope }
         );
         return { success: true, data: result };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -880,7 +1023,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-harian/:id/unverify",
-    async ({ params, user, userRoles, set }) => {
+    async ({ params, user, userRoles, wilayahScope, set }) => {
       const [row] = await db
         .select()
         .from(caterBacaMeter)
@@ -892,6 +1035,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           error: { code: "NOT_FOUND", message: "Pembacaan tidak ditemukan." },
         };
       }
+      assertScopedRecordAccess(
+        wilayahScope,
+        row.wilayahPelayananKode,
+        `Pembacaan ${row.id}`,
+        "verifikasi.laporan.unverify"
+      );
       if (row.statusVerifikasi === "LOCKED_BILLING") {
         set.status = 409;
         return {
@@ -1020,7 +1169,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-harian/:id/koreksi",
-    async ({ params, body, user, set }) => {
+    async ({ params, body, user, wilayahScope, set }) => {
       const [row] = await db
         .select()
         .from(caterBacaMeter)
@@ -1032,6 +1181,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           error: { code: "NOT_FOUND", message: "Pembacaan tidak ditemukan." },
         };
       }
+      assertScopedRecordAccess(
+        wilayahScope,
+        row.wilayahPelayananKode,
+        `Koreksi pembacaan ${row.id}`,
+        "verifikasi.laporan.koreksi"
+      );
       if (row.statusVerifikasi === "LOCKED_BILLING") {
         set.status = 409;
         return {
@@ -1609,7 +1764,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .post(
     "/laporan-harian/:id/kondisi-foto",
-    async ({ params, body, user, set }) => {
+    async ({ params, body, user, wilayahScope, set }) => {
       const [row] = await db
         .select()
         .from(caterBacaMeter)
@@ -1621,6 +1776,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           error: { code: "NOT_FOUND", message: "Pembacaan tidak ditemukan." },
         };
       }
+      assertScopedRecordAccess(
+        wilayahScope,
+        row.wilayahPelayananKode,
+        `Review foto pembacaan ${row.id}`,
+        "verifikasi.laporan.kondisi_foto"
+      );
       await db.insert(caterVerifikasiLog).values({
         caterId: row.id,
         userId: user!.id,
@@ -1644,16 +1805,20 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-mandiri/:id/verify",
-    async ({ params, body, user, set }) => {
+    async ({ params, body, user, wilayahScope, set }) => {
       try {
-        const result = await mandiriService.verifikasiLaporanMandiri({
-          mandiriId: params.id,
-          action: "APPROVE",
-          standDilaporkan: body.standDilaporkan,
-          userId: user!.id,
-        });
+        const result = await mandiriService.verifikasiLaporanMandiri(
+          {
+            mandiriId: params.id,
+            action: "APPROVE",
+            standDilaporkan: body.standDilaporkan,
+            userId: user!.id,
+          },
+          { scope: wilayahScope }
+        );
         return { success: true, data: result };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -1669,16 +1834,20 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-mandiri/:id/reject",
-    async ({ params, body, user, set }) => {
+    async ({ params, body, user, wilayahScope, set }) => {
       try {
-        const result = await mandiriService.verifikasiLaporanMandiri({
-          mandiriId: params.id,
-          action: "REJECT",
-          alasanPenolakan: body.alasanDitolak,
-          userId: user!.id,
-        });
+        const result = await mandiriService.verifikasiLaporanMandiri(
+          {
+            mandiriId: params.id,
+            action: "REJECT",
+            alasanPenolakan: body.alasanDitolak,
+            userId: user!.id,
+          },
+          { scope: wilayahScope }
+        );
         return { success: true, data: result };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -1694,14 +1863,16 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .patch(
     "/laporan-mandiri/:id/unverify",
-    async ({ params, set, user }) => {
+    async ({ params, wilayahScope, set, user }) => {
       const [row] = await db
         .select({
           status: caterMandiriPelanggan.statusVerifikasi,
           caterId: caterBacaMeter.id,
           caterStatus: caterBacaMeter.statusVerifikasi,
+          pelPw: pelanggan.wilayahPelayananKode,
         })
         .from(caterMandiriPelanggan)
+        .leftJoin(pelanggan, eq(caterMandiriPelanggan.nolg, pelanggan.nolg))
         .leftJoin(
           caterBacaMeter,
           eq(caterMandiriPelanggan.id, caterBacaMeter.caterMandiriId),
@@ -1717,6 +1888,12 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           },
         };
       }
+      assertScopedRecordAccess(
+        wilayahScope,
+        row.pelPw,
+        `Laporan mandiri ${params.id}`,
+        "verifikasi.mandiri.unverify"
+      );
       if (
         row.caterId &&
         row.caterStatus &&
@@ -1832,8 +2009,32 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .post(
     "/manual-add/satuan",
-    async ({ body, user, set }) => {
+    async ({ body, user, wilayahScope, set }) => {
       try {
+        const effectivePws = resolveScopedWilayahList(
+          wilayahScope,
+          undefined,
+          "verifikasi.manual-add.satuan"
+        );
+        const [customer] = await db
+          .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+          .from(pelanggan)
+          .where(eq(pelanggan.nolg, body.pelangganId))
+          .limit(1);
+        if (customer) {
+          assertScopedRecordAccess(
+            wilayahScope,
+            customer.wilayahPelayananKode,
+            `Pelanggan ${body.pelangganId}`,
+            "verifikasi.manual-add.satuan"
+          );
+          assertRecordWithinWilayahFilter(
+            effectivePws,
+            customer.wilayahPelayananKode,
+            `Pelanggan ${body.pelangganId}`
+          );
+        }
+
         const [existing] = await db
           .select({
             id: caterBacaMeter.id,
@@ -1858,19 +2059,24 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             },
           };
         }
-        const result = await caterVerifikasiService.submitReading({
-          thbl: String(body.periode),
-          nolg: body.pelangganId,
-          stml: body.standAwal,
-          stma: body.standAkhir,
-          pakaiM3Override: body.pemakaian,
-          kondisiCatat: body.kondisiCatat || "NORMAL",
-          metodeCatat: "OFFSITE",
-          sumberCatat: "MANUAL",
-          catatan: body.alasanManual,
-        });
+        const result = await caterVerifikasiService.submitReading(
+          {
+            thbl: String(body.periode),
+            nolg: body.pelangganId,
+            operatorUserId: user?.id,
+            stml: body.standAwal,
+            stma: body.standAkhir,
+            pakaiM3Override: body.pemakaian,
+            kondisiCatat: body.kondisiCatat || "NORMAL",
+            metodeCatat: "OFFSITE",
+            sumberCatat: "MANUAL",
+            catatan: body.alasanManual,
+          },
+          { scope: wilayahScope }
+        );
         return { success: true, data: result };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 400;
         return {
           success: false,
@@ -1893,7 +2099,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
   )
   .get(
     "/pelanggan/:nolg/riwayat",
-    async ({ params, set }) => {
+    async ({ params, wilayahScope, set }) => {
       try {
         const nolg = params.nolg.trim();
         const [cust] = await db
@@ -1904,6 +2110,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             status: pelanggan.status,
             isMbr: pelanggan.isMbr,
             noTelp: pelanggan.noTelp,
+            wilayahPelayananKode: pelanggan.wilayahPelayananKode,
             tarifKode: pelanggan.tarifKode,
             tarifNama: golonganTarif.nama,
             alamat: pelanggan.alamat,
@@ -1961,6 +2168,13 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
             },
           };
         }
+
+        assertScopedRecordAccess(
+          wilayahScope,
+          cust.wilayahPelayananKode,
+          `Riwayat pelanggan ${nolg}`,
+          "verifikasi.pelanggan.riwayat"
+        );
 
         const [latestMutasi] = await db
           .select({
@@ -2127,8 +2341,13 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
               rw: cust.rw,
               kelurahan: cust.kelurahanNama,
               kecamatan: cust.kecamatanNama,
+              wilayahPelayananKode: cust.wilayahPelayananKode ?? null,
               wilayahPelayanan:
-                cust.wildistNama ?? cust.wilayahNama ?? cust.seksiNama ?? null,
+                cust.wilayahPelayananKode ??
+                cust.wildistNama ??
+                cust.wilayahNama ??
+                cust.seksiNama ??
+                null,
               wilayahSeksi: cust.wilseksiNama ?? cust.seksiNama ?? null,
               zona: cust.zonaNama ?? cust.zonaKode ?? null,
               dma: cust.pelangganDmaKode ?? cust.zonaDmaKode ?? null,
@@ -2159,6 +2378,7 @@ export const verifikasiRouter = new Elysia({ prefix: "/v1" })
           },
         };
       } catch (error) {
+        if (error instanceof WilayahValidationError) throw error;
         set.status = 500;
         return {
           success: false,

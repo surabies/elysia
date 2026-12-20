@@ -13,6 +13,11 @@ import {
   user,
   waterMeterMutasi,
 } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export type JenisKoreksiStand =
   | 'METER_BARU'
@@ -65,7 +70,20 @@ export interface LaporanKoreksiResult {
 }
 
 export class LaporanKoreksiService {
-  async getLaporanKoreksi(thbl: string = '202611'): Promise<LaporanKoreksiResult> {
+  async getLaporanKoreksi(
+    thbl: string = '202611',
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<LaporanKoreksiResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'laporan.koreksi'
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     const rows = await db
       .select({
         id: caterBacaMeter.id,
@@ -108,6 +126,7 @@ export class LaporanKoreksiService {
       .where(
         and(
           eq(caterBacaMeter.thbl, thbl),
+          caterCond,
           or(
             isNotNull(caterBacaMeter.stmlRevisi),
             isNotNull(caterBacaMeter.stmaRevisi),

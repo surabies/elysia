@@ -8,23 +8,10 @@ export type WilayahPelayananId =
   | 'WILAYAH_4'
   | 'WILAYAH_5'
   | 'WILAYAH_6'
-  | 'KANTOR_PUSAT';
-
-export interface WilayahOption {
-  value: WilayahPelayananId;
-  label: string;
-  description: string;
-}
-
-export const DAFTAR_WILAYAH_PELAYANAN: WilayahOption[] = [
-  { value: 'WILAYAH_1', label: 'Pelayanan Wilayah 1', description: 'Cibeunying, Bandung Wetan, Sumur Bandung' },
-  { value: 'WILAYAH_2', label: 'Pelayanan Wilayah 2', description: 'Rancasari, Buahbatu, Gedebage' },
-  { value: 'WILAYAH_3', label: 'Pelayanan Wilayah 3', description: 'Arcamanik, Antapani, Ujungberung' },
-  { value: 'WILAYAH_4', label: 'Pelayanan Wilayah 4', description: 'Coblong, Cidadap, Sukasari' },
-  { value: 'WILAYAH_5', label: 'Pelayanan Wilayah 5', description: 'Andir, Sukajadi, Cicendo' },
-  { value: 'WILAYAH_6', label: 'Pelayanan Wilayah 6', description: 'Regol, Lengkong, Bandung Kidul' },
-  { value: 'KANTOR_PUSAT', label: 'Kantor Pusat (Seluruh Wilayah)', description: 'Otoritas Seluruh Wilayah Kota Bandung' },
-];
+  | 'KANTOR_PUSAT'
+  | 'MULTI_WILAYAH'
+  | 'TANPA_PENUGASAN'
+  | (string & {});
 
 export interface ProfilPenggunaConfig {
   fotoProfil: string | null;

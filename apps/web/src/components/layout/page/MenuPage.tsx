@@ -20,9 +20,6 @@ import { notFound } from "next/navigation"
 import { findNavItem } from "@/config/navigasi"
 import { PageContainer } from "./PageContainer"
 
-// Label kartu ringkasan placeholder. Ubah di sini jika ingin mengganti isi.
-const SUMMARY_LABELS = ["Total", "Hari ini", "Menunggu tindakan"] as const
-
 export function MenuPage({
   href,
   className,
@@ -39,41 +36,15 @@ export function MenuPage({
 
   return (
     <PageContainer className={className}>
-      {/* Banner status pengembangan */}
+      {/* Banner status eksplisit — tidak menampilkan angka atau data palsu */}
       <div className="mb-6 rounded-lg border border-(--ds-blue-300) bg-(--ds-blue-100) p-4 text-copy-13 text-(--ds-blue-900) sm:mb-6 sm:p-5 dark:border-(--ds-blue-400) dark:bg-(--ds-blue-100) dark:text-(--ds-blue-900)">
-        <p className="text-label-14 font-semibold">Halaman dalam tahap pengembangan</p>
+        <p className="text-label-14 font-semibold">Modul belum tersedia</p>
         <p className="mt-1 text-copy-13">
-          Kerangka modul sudah tersedia. Konten dan integrasi data akan
-          ditambahkan pada tahap berikutnya.
+          Halaman ini belum memiliki workflow operasional atau sumber data
+          yang terverifikasi. Tidak ada data pelanggan, wilayah, atau transaksi
+          yang ditampilkan sebagai hasil nyata.
         </p>
       </div>
-
-      {/* Kartu ringkasan (placeholder; "—" = data belum tersedia) */}
-      <section aria-label={`Ringkasan ${item.title}`}>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {SUMMARY_LABELS.map((label) => (
-            <div
-              key={label}
-              className="min-w-0 rounded-lg border border-border bg-card p-5"
-            >
-              <p className="text-label-13 text-muted-foreground">{label}</p>
-              <p className="mt-2 font-mono text-heading-24 tabular-nums">&mdash;</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Area data (placeholder; ganti dengan tabel/grafik modul) */}
-      <section className="mt-5 rounded-lg border border-border bg-card p-5 sm:mt-6">
-        <h2 className="text-heading-16 text-foreground">Data {item.title}</h2>
-        <p className="mt-1 text-copy-13 text-muted-foreground">
-          Data untuk modul ini akan ditampilkan di sini.
-        </p>
-        <div
-          aria-hidden="true"
-          className="mt-4 h-48 rounded-md border border-dashed border-border bg-(--ds-gray-100) sm:h-64"
-        />
-      </section>
     </PageContainer>
   )
 }

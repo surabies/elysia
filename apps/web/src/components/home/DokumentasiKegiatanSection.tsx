@@ -15,7 +15,6 @@ import {
 import { cn } from '@/lib/utils'
 import { Container } from '@/components/shared/Container'
 import { BroadcastDetailModal } from '@/components/home/BroadcastDetailModal'
-import { DAFTAR_BROADCAST_AWAL } from '@/data/broadcast'
 import type { BroadcastGangguanItem } from '@/types/broadcast'
 
 interface KegiatanCardItemProps {
@@ -169,11 +168,11 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
             </>
           )}
 
-          {/* Tag Lokasi Unit Pelayanan 5 — Aman Tidak Menabrak Dots */}
+          {/* Tag lokasi */}
           <div className="absolute bottom-2.5 left-2.5 z-20 flex max-w-[calc(100%-5rem)] items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-1 text-[10px] sm:text-[11px] font-medium text-white border border-white/10 shadow-xs">
             <MapPin className="size-3 text-emerald-400 shrink-0" />
             <span className="truncate">
-              {item.lokasiWilayah || 'Pelayanan Wilayah 5'}
+              {item.lokasiWilayah || 'Lokasi belum diisi'}
             </span>
           </div>
 
@@ -246,9 +245,8 @@ function KegiatanCardItem({ item, index, onOpenModal }: KegiatanCardItemProps) {
 }
 
 export function DokumentasiKegiatanSection() {
-  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>(() =>
-    DAFTAR_BROADCAST_AWAL.filter((item) => item.kategori === 'KEGIATAN' && item.aktif)
-  )
+  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>([])
+  const [loadError, setLoadError] = React.useState(false)
   const [kategoriFilter, setKategoriFilter] = React.useState<string>('SEMUA')
   const [modalItem, setModalItem] = React.useState<BroadcastGangguanItem | null>(null)
   const [modalBuka, setModalBuka] = React.useState(false)
@@ -302,54 +300,36 @@ export function DokumentasiKegiatanSection() {
     return () => clearInterval(timer)
   }, [isMobilePaused, daftarTerfilter.length])
 
-  // Sinkronisasi data publik dari backend & event perubahan operator di dashboard
+  // The backend is the source of truth; never substitute demo or cached broadcasts.
   React.useEffect(() => {
-    try {
-      let tersimpan = localStorage.getItem('elysia_broadcast_items')
-      if (tersimpan && tersimpan.includes('hero.jpg')) {
-        tersimpan = tersimpan.replaceAll('/images/hero.jpg', '/images/features/Pusat-Kendali.png')
-        localStorage.setItem('elysia_broadcast_items', tersimpan)
-      }
-    } catch (error) {
-      console.warn('[LANDING_KEGIATAN_CACHE_READ]', error)
-    }
-
-    fetch('/api/broadcast/public')
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          const kegiatanOnly = json.data.filter(
-            (b: BroadcastGangguanItem) => b.aktif && b.kategori === 'KEGIATAN'
-          )
-          if (kegiatanOnly.length > 0) {
-            setDaftar(kegiatanOnly)
-          }
-        }
-      })
-      .catch((error) => console.warn('[BROADCAST_PUBLIC_FETCH]', error))
-
-    function handleUpdate() {
+    let active = true
+    void (async () => {
       try {
-        const tersimpan = localStorage.getItem('elysia_broadcast_items')
-        if (tersimpan) {
-          const parsed = JSON.parse(tersimpan)
-          if (Array.isArray(parsed)) {
-            const kegiatanOnly = parsed.filter(
-              (b: BroadcastGangguanItem) => b.aktif && b.kategori === 'KEGIATAN'
-            )
-            setDaftar(kegiatanOnly)
-          }
+        const response = await fetch('/api/broadcast/public')
+        if (!response.ok) {
+          throw new Error(`Broadcast request failed with status ${response.status}`)
         }
+        const json = await response.json()
+        if (!json.success || !Array.isArray(json.data)) {
+          throw new Error('Respons siaran publik tidak valid.')
+        }
+        if (!active) return
+        setDaftar(
+          json.data.filter(
+            (item: BroadcastGangguanItem) =>
+              item.aktif && item.kategori === 'KEGIATAN',
+          ),
+        )
+        setLoadError(false)
       } catch (error) {
-        console.warn('[LANDING_KEGIATAN_CACHE_SYNC]', error)
+        if (!active) return
+        console.error('[BROADCAST_PUBLIC_FETCH]', error)
+        setDaftar([])
+        setLoadError(true)
       }
-    }
-
-    window.addEventListener('storage', handleUpdate)
-    window.addEventListener('elysia:broadcast-updated', handleUpdate)
+    })()
     return () => {
-      window.removeEventListener('storage', handleUpdate)
-      window.removeEventListener('elysia:broadcast-updated', handleUpdate)
+      active = false
     }
   }, [])
 
@@ -368,11 +348,17 @@ export function DokumentasiKegiatanSection() {
 
 
 
-  if (daftar.length === 0) return null
+  if (daftar.length === 0) {
+    return loadError ? (
+      <p role="alert" className="mx-auto max-w-360 px-4 py-4 text-sm text-destructive">
+        Dokumentasi kegiatan belum dapat dimuat. Coba muat ulang halaman.
+      </p>
+    ) : null
+  }
 
   return (
     <section
-      id="dokumentasi-wilayah-5"
+      id="dokumentasi-wilayah"
       aria-labelledby="dokumentasi-wilayah-title"
       className="section-white relative overflow-hidden py-7 sm:py-14 md:py-18 bg-transparent text-foreground"
     >
@@ -389,7 +375,7 @@ export function DokumentasiKegiatanSection() {
               id="dokumentasi-wilayah-title"
               className="text-xl sm:text-heading-28 md:text-heading-32 font-bold tracking-tight text-foreground"
             >
-              Pelayanan Wilayah 5
+              Dokumentasi Kegiatan
             </h2>
           </div>
 

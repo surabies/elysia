@@ -1,6 +1,6 @@
 import { pgTable, text, varchar, integer, numeric, boolean, timestamp, index, unique } from 'drizzle-orm/pg-core';
 import { pelanggan } from './pelanggan';
-import { ruteCater, petugasCater } from './wilayah';
+import { wilayahPelayanan, ruteCater, petugasCater } from './wilayah';
 
 // DPM (Daftar Pelanggan Menjadi) - Target Beban Catat Meter Periode Berjalan
 export const daftarCatat = pgTable(
@@ -13,6 +13,10 @@ export const daftarCatat = pgTable(
     nolg: varchar('nolg', { length: 20 })
       .notNull()
       .references(() => pelanggan.nolg, { onDelete: 'cascade' }),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
     ruteKode: varchar('rute_kode', { length: 20 }).references(() => ruteCater.kode, { onDelete: 'set null' }),
     petugasId: varchar('petugas_id', { length: 50 }).references(() => petugasCater.id, { onDelete: 'set null' }),
     urutan: integer('urutan').notNull().default(0),
@@ -31,6 +35,7 @@ export const daftarCatat = pgTable(
   },
   (table) => [
     unique('daftar_catat_periode_nolg_unique').on(table.periode, table.nolg),
+    index('daftar_catat_periode_wilayah_idx').on(table.periode, table.wilayahPelayananKode),
     index('daftar_catat_periode_petugas_idx').on(table.periode, table.petugasId),
     index('daftar_catat_periode_rute_idx').on(table.periode, table.ruteKode),
     index('daftar_catat_periode_status_idx').on(table.periode, table.status),

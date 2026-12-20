@@ -5,12 +5,15 @@ import {
   caterVerifikasiLog,
   daftarCatat,
   pelanggan,
+  ruteCater,
   golonganTarif,
   masterKondisiCatat,
   waterMeter,
   waterMeterMutasi,
   riwayatRNomor,
 } from "@cater/db";
+import type { WilayahScopeContext } from "@cater/types";
+import { assertScopedRecordAccess } from "@cater/backend/lib/auth/wilayah-scope";
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
 import { evaluasiGuardBacaanMeter } from "@cater/backend/domain/cater/guard-bacaan.engine";
 import { aturanAnomaliService } from "./aturan-anomali.service";
@@ -92,7 +95,10 @@ export class CaterVerifikasiService {
    * Menyimpan / memperbarui pembacaan meter dari aplikasi mobile petugas
    * Menggunakan Domain Engine untuk evaluasi anomali
    */
-  async submitReading(input: SubmitReadingInput) {
+  async submitReading(
+    input: SubmitReadingInput,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const {
       thbl,
       nolg,
@@ -118,19 +124,22 @@ export class CaterVerifikasiService {
 
     // 1. Muat konfigurasi mode_hitung dari master_kondisi_catat, pemakaian_minimum_m3 dari golongan_tarif,
     //    serta stand_awal, pakai_lalu, dan akumulasi_taksasi_m3 dari daftar_catat (DPM)
-    const [dpmRow, pelRow, kondisiRows, existingCaterRow] = await Promise.all([
+    const [dpmRow, pelRow, kondisiRows, existingCaterRow, ruteRow] = await Promise.all([
       db
         .select({
           standAwal: daftarCatat.standAwal,
           pakaiLalu: daftarCatat.pakaiLalu,
           akumulasiTaksasiM3: daftarCatat.akumulasiTaksasiM3,
           akumulasiPerluVerifikasi: daftarCatat.akumulasiPerluVerifikasi,
+          wilayahPelayananKode: daftarCatat.wilayahPelayananKode,
         })
         .from(daftarCatat)
         .where(and(eq(daftarCatat.periode, thbl), eq(daftarCatat.nolg, nolg)))
         .limit(1),
       db
         .select({
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+          ruteKode: pelanggan.ruteKode,
           tarifKode: pelanggan.tarifKode,
           ukuranMeter: pelanggan.ukuranMeter,
           jumlahDigit: waterMeter.jumlahDigit,
@@ -154,7 +163,28 @@ export class CaterVerifikasiService {
         .from(caterBacaMeter)
         .where(and(eq(caterBacaMeter.thbl, thbl), eq(caterBacaMeter.nolg, nolg)))
         .limit(1),
+      ruteKode
+        ? db
+            .select({ wilayahPelayananKode: ruteCater.wilayahPelayananKode })
+            .from(ruteCater)
+            .where(eq(ruteCater.kode, ruteKode))
+            .limit(1)
+        : Promise.resolve([]),
     ]);
+
+    const snapshotWilayahKode =
+      dpmRow[0]?.wilayahPelayananKode ??
+      pelRow[0]?.wilayahPelayananKode ??
+      ruteRow[0]?.wilayahPelayananKode ??
+      existingCaterRow[0]?.wilayahPelayananKode ??
+      null;
+
+    assertScopedRecordAccess(
+      options?.scope,
+      snapshotWilayahKode,
+      `Pembacaan pelanggan ${nolg}`,
+      "cater.readings.submit"
+    );
 
     const existingCater = existingCaterRow[0];
     if (existingCater) {
@@ -445,6 +475,7 @@ export class CaterVerifikasiService {
           id,
           thbl,
           nolg,
+          wilayahPelayananKode: snapshotWilayahKode,
           ruteKode,
           petugasId,
           stml: String(stml),
@@ -474,6 +505,9 @@ export class CaterVerifikasiService {
         .onConflictDoUpdate({
           target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
           set: {
+            ...(snapshotWilayahKode
+              ? { wilayahPelayananKode: snapshotWilayahKode }
+              : {}),
             ruteKode,
             petugasId,
             stml: String(stml),
@@ -631,10 +665,32 @@ export class CaterVerifikasiService {
     return row;
   }
 
+  private async assertCaterScopeAccessible(
+    cater: typeof caterBacaMeter.$inferSelect,
+    scope: WilayahScopeContext | undefined,
+    contextLabel: string
+  ) {
+    if (!scope) return;
+    let pw = cater.wilayahPelayananKode;
+    if (!pw) {
+      const [pel] = await db
+        .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, cater.nolg))
+        .limit(1);
+      pw = pel?.wilayahPelayananKode ?? null;
+    }
+    assertScopedRecordAccess(scope, pw, `Bacaan meter ${cater.id}`, contextLabel);
+  }
+
   /**
    * Verifikasi V1 - Supervisor Seksi / Rute
    */
-  async verifikasiV1(input: VerifyV1Input, userId: string) {
+  async verifikasiV1(
+    input: VerifyV1Input,
+    userId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { caterId, action, catatan } = input;
 
     let cater: typeof caterBacaMeter.$inferSelect | undefined;
@@ -651,6 +707,8 @@ export class CaterVerifikasiService {
     if (!cater) {
       throw new Error("Data baca meter tidak ditemukan");
     }
+
+    await this.assertCaterScopeAccessible(cater, options?.scope, "cater.verify.v1");
 
     const nextStatus = action === "APPROVE" ? "VERIFIED_L1" : "NEED_RESURVEY";
 
@@ -691,7 +749,11 @@ export class CaterVerifikasiService {
   /**
    * Verifikasi V2 - Manager Cabang / Wilayah
    */
-  async verifikasiV2(input: VerifyV2Input, userId: string) {
+  async verifikasiV2(
+    input: VerifyV2Input,
+    userId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { caterId, action, stmaKoreksi, catatan } = input;
 
     let cater: typeof caterBacaMeter.$inferSelect | undefined;
@@ -708,6 +770,8 @@ export class CaterVerifikasiService {
     if (!cater) {
       throw new Error("Data baca meter tidak ditemukan");
     }
+
+    await this.assertCaterScopeAccessible(cater, options?.scope, "cater.verify.v2");
 
     let stmaSesudah = cater.stma;
     let pakaiSesudah = cater.pakaiM3;
@@ -791,10 +855,15 @@ export class CaterVerifikasiService {
   /**
    * Verifikasi V3 - Senior Manager / Direksi (Final Approval)
    */
-  async verifikasiV3(input: VerifyV3Input, userId: string) {
+  async verifikasiV3(
+    input: VerifyV3Input,
+    userId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { caterId, catatan } = input;
 
     const cater = await this.assertLolosGuardPersetujuan(caterId);
+    await this.assertCaterScopeAccessible(cater, options?.scope, "cater.verify.v3");
 
     const nextStatus = "APPROVED_FINAL";
 
@@ -834,7 +903,11 @@ export class CaterVerifikasiService {
    * Koreksi Administratif Pasca-Verifikasi oleh Staff
    * Syarat: Data harus sudah memiliki histori verifikasi sebelumnya dan belum closing DRD
    */
-  async koreksiStaff(input: StaffCorrectionInput, userId: string) {
+  async koreksiStaff(
+    input: StaffCorrectionInput,
+    userId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { caterId, stmaBaru, pakaiM3Baru, nomorTiketKomplain, alasan } =
       input;
 
@@ -846,6 +919,8 @@ export class CaterVerifikasiService {
     if (!cater) {
       throw new Error("Data baca meter tidak ditemukan");
     }
+
+    await this.assertCaterScopeAccessible(cater, options?.scope, "cater.staff.correct");
 
     // Guard: Wajib memiliki minimal 1 histori log verifikasi
     const logs = await db
@@ -912,6 +987,7 @@ export class CaterVerifikasiService {
   async resolusiAnomaliKreditTaksasi(
     input: ResolusiKreditTaksasiInput,
     userId: string,
+    options?: { scope?: WilayahScopeContext }
   ) {
     const { caterId, action, akumulasiTaksasiBaru, stmaKoreksi, alasan } =
       input;
@@ -929,6 +1005,12 @@ export class CaterVerifikasiService {
     if (!cater) {
       throw new Error("Data baca meter tidak ditemukan");
     }
+
+    await this.assertCaterScopeAccessible(
+      cater,
+      options?.scope,
+      "cater.resolusi.kredit_taksasi"
+    );
 
     const [dpmRow, pelRow, kondisiKelebihanRow] = await Promise.all([
       db

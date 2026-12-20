@@ -1,6 +1,6 @@
 import { pgTable, varchar, text, boolean, integer, timestamp, index, geometry } from 'drizzle-orm/pg-core';
 import { golonganTarif } from './tarif';
-import { kelurahan, ruteCater, zonaDistribusi } from './wilayah';
+import { wilayahPelayanan, kelurahan, ruteCater, zonaDistribusi } from './wilayah';
 import { waterMeter } from './meter';
 
 // Master Data Pelanggan PDAM
@@ -8,6 +8,10 @@ export const pelanggan = pgTable(
   'pelanggan',
   {
     nolg: varchar('nolg', { length: 20 }).primaryKey(), // Nomor Langganan
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
     nprs: varchar('nprs', { length: 30 }),               // Nomor Pelanggan Rute Sambungan
     nama: varchar('nama', { length: 150 }).notNull(),
     alamat: text('alamat').notNull(),
@@ -42,6 +46,8 @@ export const pelanggan = pgTable(
   },
   (table) => [
     index('pelanggan_titik_lokasi_idx').using('gist', table.titikLokasi),
+    index('pelanggan_wilayah_pelayanan_idx').on(table.wilayahPelayananKode),
+    index('pelanggan_wilayah_rute_idx').on(table.wilayahPelayananKode, table.ruteKode),
     index('pelanggan_rute_kode_idx').on(table.ruteKode),
     index('pelanggan_tarif_kode_idx').on(table.tarifKode),
     index('pelanggan_kelurahan_kode_idx').on(table.kelurahanKode),

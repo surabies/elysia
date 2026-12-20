@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { sql } from 'drizzle-orm';
-import { db } from './client';
-import { areaLayanan, type MultiPolygonGeometry } from './schema';
+import { inArray, sql } from 'drizzle-orm';
+import { db, type DBExecutor } from './client';
+import { areaLayanan, kelurahan, type MultiPolygonGeometry } from './schema';
+
+const AREA_LAYANAN_BATCH_SIZE = 500;
 
 interface AreaLayananFeature {
   type: 'Feature';
@@ -14,7 +16,7 @@ interface AreaLayananFeature {
   geometry: MultiPolygonGeometry | null;
 }
 
-interface AreaLayananCollection {
+export interface AreaLayananCollection {
   type: 'FeatureCollection';
   features: AreaLayananFeature[];
 }
@@ -38,22 +40,50 @@ function isMultiPolygonGeometry(value: unknown): value is MultiPolygonGeometry {
       Array.isArray(polygon) &&
       polygon.length > 0 &&
       polygon.every(
-        (ring) =>
-          Array.isArray(ring) &&
-          ring.length >= 4 &&
-          ring.every(
-            (position) =>
-              Array.isArray(position) &&
-              position.length >= 2 &&
-              position.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate)),
-          ),
+        (ring) => {
+          if (
+            !Array.isArray(ring) ||
+            ring.length < 4 ||
+            !ring.every(
+              (position) =>
+                Array.isArray(position) &&
+                position.length >= 2 &&
+                typeof position[0] === 'number' &&
+                Number.isFinite(position[0]) &&
+                position[0] >= -180 &&
+                position[0] <= 180 &&
+                typeof position[1] === 'number' &&
+                Number.isFinite(position[1]) &&
+                position[1] >= -90 &&
+                position[1] <= 90 &&
+                position.every(
+                  (coordinate) =>
+                    typeof coordinate === 'number' && Number.isFinite(coordinate),
+                ),
+            )
+          ) {
+            return false;
+          }
+
+          const first = ring[0];
+          const last = ring[ring.length - 1];
+          return (
+            Array.isArray(first) &&
+            Array.isArray(last) &&
+            first[0] === last[0] &&
+            first[1] === last[1]
+          );
+        },
       ),
   );
 }
 
-function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
+export function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
   if (!isRecord(value) || value.type !== 'FeatureCollection' || !Array.isArray(value.features)) {
-    throw new Error('Area layanan GeoJSON must be a FeatureCollection.');
+    throw new Error('GeoJSON area layanan harus berupa FeatureCollection.');
+  }
+  if (value.features.length === 0) {
+    throw new Error('GeoJSON area layanan harus memiliki setidaknya satu feature.');
   }
 
   const features = value.features.map((feature, index): AreaLayananFeature => {
@@ -63,7 +93,7 @@ function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
       !isRecord(feature.properties) ||
       !isRecord(feature.geometry)
     ) {
-      throw new Error(`Invalid area layanan feature at index ${index}.`);
+      throw new Error(`Feature area layanan pada indeks ${index} tidak valid.`);
     }
 
     const { KODE_DESA, DESA_KELUR, KECAMATAN } = feature.properties;
@@ -78,7 +108,9 @@ function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
       geometry.type !== 'MultiPolygon' ||
       !Array.isArray(geometry.coordinates)
     ) {
-      throw new Error(`Area layanan feature ${index} is missing required fields or geometry.`);
+      throw new Error(
+        `Feature area layanan pada indeks ${index} kekurangan properti atau geometri.`,
+      );
     }
 
     const validGeometry =
@@ -88,7 +120,7 @@ function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
           ? geometry
           : null;
     if (geometry.coordinates.length > 0 && validGeometry === null) {
-      throw new Error(`Area layanan feature ${index} has invalid MultiPolygon coordinates.`);
+      throw new Error(`Koordinat MultiPolygon pada feature indeks ${index} tidak valid.`);
     }
 
     return {
@@ -104,10 +136,72 @@ function parseAreaLayananCollection(value: unknown): AreaLayananCollection {
 
   const codes = new Set(features.map((feature) => feature.properties.KODE_DESA));
   if (codes.size !== features.length) {
-    throw new Error('Area layanan GeoJSON contains duplicate KODE_DESA values.');
+    throw new Error('GeoJSON area layanan memiliki nilai KODE_DESA duplikat.');
   }
 
   return { type: 'FeatureCollection', features };
+}
+
+export async function upsertAreaLayanan(
+  collection: AreaLayananCollection,
+  database: DBExecutor = db,
+) {
+  const missingGeometry = collection.features.filter(
+    (feature) => feature.geometry === null,
+  );
+
+  const candidateCodes = collection.features
+    .map((f) => f.properties.KODE_DESA)
+    .filter((code) => code.length <= 10);
+  const existingKelSet = new Set<string>();
+  if (candidateCodes.length > 0) {
+    const matchedKels = await database
+      .select({ kode: kelurahan.kode })
+      .from(kelurahan)
+      .where(inArray(kelurahan.kode, candidateCodes));
+    for (const k of matchedKels) {
+      existingKelSet.add(k.kode);
+    }
+  }
+
+  for (
+    let offset = 0;
+    offset < collection.features.length;
+    offset += AREA_LAYANAN_BATCH_SIZE
+  ) {
+    const batch = collection.features.slice(
+      offset,
+      offset + AREA_LAYANAN_BATCH_SIZE,
+    );
+    await database
+      .insert(areaLayanan)
+      .values(
+        batch.map((feature) => ({
+          kodeDesa: feature.properties.KODE_DESA,
+          kelurahanKode: existingKelSet.has(feature.properties.KODE_DESA)
+            ? feature.properties.KODE_DESA
+            : null,
+          kelurahan: feature.properties.DESA_KELUR,
+          kecamatan: feature.properties.KECAMATAN,
+          geometry: feature.geometry,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: areaLayanan.kodeDesa,
+        set: {
+          kelurahanKode: sql`COALESCE(excluded."kelurahan_kode", ${areaLayanan.kelurahanKode})`,
+          kelurahan: sql`excluded."kelurahan"`,
+          kecamatan: sql`excluded."kecamatan"`,
+          geometry: sql`excluded."geometry"`,
+          updatedAt: new Date(),
+        },
+      });
+  }
+
+  return {
+    areaCount: collection.features.length,
+    missingGeometryCount: missingGeometry.length,
+  };
 }
 
 async function seedAreaLayanan() {
@@ -125,32 +219,16 @@ async function seedAreaLayanan() {
     return;
   }
 
-  await db
-    .insert(areaLayanan)
-    .values(
-      collection.features.map((feature) => ({
-        kodeDesa: feature.properties.KODE_DESA,
-        kelurahan: feature.properties.DESA_KELUR,
-        kecamatan: feature.properties.KECAMATAN,
-        geometry: feature.geometry,
-      })),
-    )
-    .onConflictDoUpdate({
-      target: areaLayanan.kodeDesa,
-      set: {
-        kelurahan: sql`excluded."kelurahan"`,
-        kecamatan: sql`excluded."kecamatan"`,
-        geometry: sql`excluded."geometry"`,
-        updatedAt: new Date(),
-      },
-    });
+  await upsertAreaLayanan(collection);
 
   console.log(
     `Seeded ${collection.features.length} service areas; ${missingGeometry.length} have empty geometry (${missingGeometry.map((feature) => feature.properties.DESA_KELUR).join(', ')}).`,
   );
 }
 
-seedAreaLayanan().catch((error: unknown) => {
-  console.error('Area layanan seeding failed:', error);
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  seedAreaLayanan().catch((error: unknown) => {
+    console.error('Area layanan seeding failed:', error);
+    process.exitCode = 1;
+  });
+}

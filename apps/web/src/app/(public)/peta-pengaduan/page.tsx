@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { cookies } from "next/headers"
 import { PetaPengaduanView } from "@/features/peta-pengaduan"
 import {
   batasKecamatanFC,
@@ -8,6 +9,7 @@ import {
 import { pengaduanService } from "@/server/services/pengaduan/pengaduan.service"
 import { petakanBarisDbKePengaduan } from "@/features/peta-pengaduan/lib/ApiPengaduan"
 import { auth } from "@/lib/auth/index"
+import { applyWilayahSelection } from "@cater/backend/lib/auth/wilayah-scope"
 
 export const metadata: Metadata = {
   title: "Peta Kendali Layanan Air | PERUMDA Tirtawening",
@@ -40,7 +42,7 @@ interface PageProps {
 
 export default async function PetaPengaduanPage({ searchParams }: PageProps) {
   const resolvedParams = searchParams ? await searchParams : {}
-  const session = await auth()
+  const [session, cookieStore] = await Promise.all([auth(), cookies()])
   const userRoles = session?.user?.roles ?? []
   const memilikiAksesOperator = userRoles.some((r) =>
     DAFTAR_ROLE_OPERATOR.includes(r as string)
@@ -49,14 +51,24 @@ export default async function PetaPengaduanPage({ searchParams }: PageProps) {
   // Hanya pengguna internal dengan role operasional yang dapat melihat panel kendali operator.
   // Warga/pelanggan publik tanpa hak akses operator secara ketat dibatasi ke mode pelanggan publik.
   const isOperator = memilikiAksesOperator && resolvedParams.mode !== "publik"
+  const wilayahScope = session?.user
+    ? applyWilayahSelection(
+        session.user.wilayahScope,
+        cookieStore.get("cater_pw")?.value,
+      )
+    : undefined
 
   const [kelurahan, kecamatan, pelanggan, rawPengaduan] = await Promise.all([
     batasKelurahanFC().catch(() => null),
     batasKecamatanFC().catch(() => null),
-    titikPelangganFC(10000).catch(() => null),
+    isOperator
+      ? titikPelangganFC(10000, { scope: wilayahScope }).catch(() => null)
+      : Promise.resolve(null),
     // Ambil data antrean tiket aduan dan riwayat tindakan HANYA jika viewer adalah operator internal
     isOperator
-      ? pengaduanService.getPengaduanPetaOperator().catch(() => [])
+      ? pengaduanService
+          .getPengaduanPetaOperator({ scope: wilayahScope })
+          .catch(() => [])
       : Promise.resolve([]),
   ])
 

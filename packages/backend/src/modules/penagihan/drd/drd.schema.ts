@@ -6,6 +6,7 @@ export const coveragePopulationBodySchema = t.Object({
 });
 
 export const drdConsoleQuerySchema = t.Object({
+  pw: t.Optional(t.String()),
   periode: t.Optional(t.String()),
   tab: t.Optional(t.String()),
   page: t.Optional(t.String()),
@@ -23,6 +24,7 @@ export const drdRekeningParamsSchema = t.Object({
 });
 
 export const drdExportQuerySchema = t.Object({
+  pw: t.Optional(t.String()),
   periode: t.Optional(t.String()),
   mode: t.Optional(t.Union([t.Literal("tab"), t.Literal("workbook")])),
   tab: t.Optional(t.String()),

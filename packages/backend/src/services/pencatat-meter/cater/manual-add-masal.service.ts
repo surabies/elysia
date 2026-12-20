@@ -3,7 +3,7 @@
  * Lapisan: 2. Service Layer (Orkestrasi Drizzle ORM & Domain Engine Taksasi)
  */
 
-import { eq, and, sql, desc, inArray, isNotNull, or, ilike } from 'drizzle-orm';
+import { eq, and, sql, desc, inArray, isNotNull } from 'drizzle-orm';
 import {
   db,
   caterBacaMeter,
@@ -14,7 +14,17 @@ import {
   kelurahan,
   getActivePeriode,
   periodePenagihan,
+  periodePenagihanWilayah,
 } from '@cater/db';
+import {
+  assertRecordWithinWilayahFilter,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { acquirePeriodeLockInTx } from '../../penagihan/closing/closing-lock';
 import { PEMAKAIAN_MINIMUM_PERDIR } from "@cater/backend/domain/taksasi/taksasi.engine";
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
@@ -77,7 +87,25 @@ export class ManualAddMasalService {
   /**
    * Mengambil daftar pilihan Petugas dan Rute untuk dropdown filter dinamis
    */
-  async getFilterOptions(): Promise<{ petugas: PetugasOption[]; rute: RuteOption[] }> {
+  async getFilterOptions(options?: {
+    scope?: WilayahScopeContext;
+    pw?: string;
+  }): Promise<{ petugas: PetugasOption[]; rute: RuteOption[] }> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'cater.manual_add.options'
+    );
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     const [petugasRows, ruteRows, bacaRuteRows] = await Promise.all([
       db
         .select({
@@ -85,7 +113,7 @@ export class ManualAddMasalService {
           nama: petugasCater.nama,
         })
         .from(petugasCater)
-        .where(eq(petugasCater.aktif, true))
+        .where(and(eq(petugasCater.aktif, true), petugasCond))
         .orderBy(petugasCater.nama),
       db
         .select({
@@ -94,7 +122,7 @@ export class ManualAddMasalService {
           pencatatDefault: ruteCater.pencatatDefault,
         })
         .from(ruteCater)
-        .where(eq(ruteCater.aktif, true))
+        .where(and(eq(ruteCater.aktif, true), ruteCond))
         .orderBy(ruteCater.kode),
       db
         .selectDistinct({
@@ -105,7 +133,8 @@ export class ManualAddMasalService {
         .where(
           and(
             isNotNull(caterBacaMeter.ruteKode),
-            isNotNull(caterBacaMeter.petugasId)
+            isNotNull(caterBacaMeter.petugasId),
+            caterCond
           )
         ),
     ]);
@@ -135,34 +164,55 @@ export class ManualAddMasalService {
     ruteKode?: string;
     hanyaBelumBaca?: boolean;
     limit?: number;
+    scope?: WilayahScopeContext;
+    pw?: string;
   }): Promise<PreviewTaksasiResult> {
     const {
       petugasId,
       ruteKode,
       hanyaBelumBaca = true,
       limit,
+      scope,
+      pw,
     } = params;
-    const thbl = params.thbl || (await getActivePeriode());
+    const effectivePws = resolveScopedWilayahList(scope, pw, 'cater.manual_add.preview');
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const thbl = params.thbl || (await getActivePeriode(db, singlePw));
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
 
     // 1. Tentukan rute-rute yang menjadi target
     let targetRuteList: string[] = [];
 
     if (ruteKode && ruteKode !== 'all') {
       const [ruteAktif] = await db
-        .select({ kode: ruteCater.kode })
+        .select({
+          kode: ruteCater.kode,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+        })
         .from(ruteCater)
         .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)));
       if (!ruteAktif) {
         throw new Error(`Rute ${ruteKode} tidak ditemukan atau sudah diarsipkan.`);
       }
+      assertScopedRecordAccess(
+        scope,
+        ruteAktif.wilayahPelayananKode,
+        `Rute ${ruteKode}`,
+        'cater.manual_add.preview'
+      );
+      assertRecordWithinWilayahFilter(
+        effectivePws,
+        ruteAktif.wilayahPelayananKode,
+        `Rute ${ruteKode}`
+      );
       targetRuteList = [ruteKode];
     } else if (petugasId && petugasId !== 'all') {
-      // Ambil seluruh rute yang ditugaskan ke petugas ini (baik dari ruteCater maupun riwayat baca)
       const [rutes, bacaRutes] = await Promise.all([
         db
           .select({ kode: ruteCater.kode })
           .from(ruteCater)
-          .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true))),
+          .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true), ruteCond)),
         db
           .selectDistinct({ kode: caterBacaMeter.ruteKode })
           .from(caterBacaMeter)
@@ -170,7 +220,8 @@ export class ManualAddMasalService {
             ruteCater,
             and(
               eq(caterBacaMeter.ruteKode, ruteCater.kode),
-              eq(ruteCater.aktif, true)
+              eq(ruteCater.aktif, true),
+              ruteCond
             )
           )
           .where(
@@ -189,6 +240,7 @@ export class ManualAddMasalService {
 
     // 2. Ambil seluruh pelanggan di rute target
     const conditions: any[] = [];
+    if (pelCond) conditions.push(pelCond);
     if (targetRuteList.length > 0) {
       conditions.push(inArray(pelanggan.ruteKode, targetRuteList));
     }
@@ -352,9 +404,15 @@ export class ManualAddMasalService {
    * Eksekusi penyimpanan masal Manual ADD (Taksasi Perdir)
    */
   async eksekusiTaksasiMasal(
-    input: EksekusiTaksasiInput
+    input: EksekusiTaksasiInput,
+    options?: { scope?: WilayahScopeContext }
   ): Promise<{ success: boolean; totalDiproses: number; periode: string }> {
     const { periode, alasanKategori, catatanBeritaAcara, items } = input;
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      undefined,
+      'cater.manual_add.execute'
+    );
 
     if (!items || items.length === 0) {
       return { success: true, totalDiproses: 0, periode };
@@ -378,6 +436,52 @@ export class ManualAddMasalService {
       }
 
       const targetNolgs = items.map((item) => item.nolg);
+      const pelWilayahRows = await tx
+        .select({
+          nolg: pelanggan.nolg,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+          ruteKode: pelanggan.ruteKode,
+        })
+        .from(pelanggan)
+        .where(inArray(pelanggan.nolg, targetNolgs));
+      const pelWilayahMap = new Map(pelWilayahRows.map((p) => [p.nolg, p.wilayahPelayananKode]));
+      const touchedPws = new Set<string>();
+      for (const row of pelWilayahRows) {
+        assertScopedRecordAccess(
+          options?.scope,
+          row.wilayahPelayananKode,
+          `Taksasi pelanggan ${row.nolg}`,
+          'cater.manual_add.execute'
+        );
+        assertRecordWithinWilayahFilter(
+          effectivePws,
+          row.wilayahPelayananKode,
+          `Taksasi pelanggan ${row.nolg}`
+        );
+        if (row.wilayahPelayananKode) touchedPws.add(row.wilayahPelayananKode);
+      }
+
+      if (touchedPws.size > 0) {
+        const lockedPwRows = await tx
+          .select({ pw: periodePenagihanWilayah.wilayahPelayananKode })
+          .from(periodePenagihanWilayah)
+          .where(
+            and(
+              eq(periodePenagihanWilayah.periode, periode),
+              inArray(
+                periodePenagihanWilayah.wilayahPelayananKode,
+                Array.from(touchedPws)
+              ),
+              eq(periodePenagihanWilayah.status, 'TERKUNCI')
+            )
+          );
+        if (lockedPwRows.length > 0) {
+          throw new Error(
+            `Periode ${periode} (${lockedPwRows[0]!.pw}) sudah dikunci (TERKUNCI). Eksekusi taksasi masal ditolak.`
+          );
+        }
+      }
+
       const lockedReadings = await tx
         .select({ nolg: caterBacaMeter.nolg })
         .from(caterBacaMeter)
@@ -398,6 +502,7 @@ export class ManualAddMasalService {
       // Batch upsert per pelanggan & sinkronkan status DPM daftar_catat
       for (const item of items) {
         const caterId = `cater-${periode}-${item.nolg}`;
+        const snapshotPw = pelWilayahMap.get(item.nolg) ?? null;
 
         const evalRes = evaluasiAnomaliBaris(
           {
@@ -418,6 +523,7 @@ export class ManualAddMasalService {
             id: caterId,
             thbl: periode,
             nolg: item.nolg,
+            wilayahPelayananKode: snapshotPw,
             ruteKode: item.ruteKode ?? undefined,
             stml: String(item.stml),
             stma: String(item.stml),
@@ -438,6 +544,7 @@ export class ManualAddMasalService {
           .onConflictDoUpdate({
             target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
             set: {
+              ...(snapshotPw ? { wilayahPelayananKode: snapshotPw } : {}),
               stml: String(item.stml),
               stma: String(item.stml),
               pakaiM3: String(item.pakaiM3),

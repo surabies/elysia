@@ -3,8 +3,13 @@
  * Lapisan: 2. Service Layer (Drizzle ORM)
  */
 
-import { eq, and, sql, desc, isNotNull } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
 import { db, caterBacaMeter, pelanggan, kelurahan } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface StandAwalAkhirItem {
   id: string;
@@ -36,8 +41,19 @@ export interface LaporanStandAwalAkhirResult {
 export class LaporanStandAwalAkhirService {
   async getStandAwalAkhir(
     thbl: string = '202610',
-    limit: number = 100
+    limit: number = 100,
+    options?: { scope?: WilayahScopeContext; pw?: string }
   ): Promise<LaporanStandAwalAkhirResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'laporan.stand'
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     const rows = await db
       .select({
         id: caterBacaMeter.id,
@@ -57,7 +73,7 @@ export class LaporanStandAwalAkhirService {
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
       .leftJoin(kelurahan, eq(pelanggan.kelurahanKode, kelurahan.kode))
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), caterCond))
       .orderBy(desc(caterBacaMeter.updatedAt))
       .limit(limit);
 

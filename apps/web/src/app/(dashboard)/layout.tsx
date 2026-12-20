@@ -18,6 +18,8 @@ import "@/styles/dashboard.css"
 
 async function keluar() {
   "use server"
+  const cookieStore = await cookies()
+  cookieStore.delete("cater_pw")
   await signOut()
 }
 

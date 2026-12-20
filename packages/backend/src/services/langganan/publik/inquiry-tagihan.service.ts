@@ -12,32 +12,49 @@ import {
   caterBacaMeter,
   pengaduan,
 } from '@cater/db';
+import { verifikasiEmpatDigitKontak, cekBatasPercobaan, catatKegagalanPercobaan, resetPercobaan, PublicLookupError } from '@cater/backend/lib/public-rate-limiter';
 
 export class InquiryTagihanService {
   /**
    * Inquiry Lengkap Rekening Air Publik (Form Cek Tagihan Warga)
    * Menyinkronkan Profil Pelanggan + Tagihan DRD + Bukti Catat Meter + Tiket Pengaduan Terbuka
    */
-  async inquiryTagihan(nolg: string) {
+  async inquiryTagihan(nolg: string, empatDigitKontak: string, ip: string) {
     // 1. Profil Pelanggan
+    const cleanNolg = nolg.trim().toUpperCase();
+    const batas = cekBatasPercobaan(ip, cleanNolg);
+    if (!batas.boleh) {
+      throw new PublicLookupError(
+        `Terlalu banyak percobaan verifikasi. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
+        429
+      );
+    }
+
     const [cust] = await db
       .select({
         nolg: pelanggan.nolg,
         nprs: pelanggan.nprs,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         tarifKode: pelanggan.tarifKode,
         tarifNama: golonganTarif.nama,
         status: pelanggan.status,
         noMeter: pelanggan.noMeter,
+        noTelp: pelanggan.noTelp,
       })
       .from(pelanggan)
       .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
-      .where(eq(pelanggan.nolg, nolg));
+      .where(eq(pelanggan.nolg, cleanNolg));
 
-    if (!cust) {
-      throw new Error(`Nomor langganan ${nolg} tidak ditemukan dalam database.`);
+    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
+      catatKegagalanPercobaan(ip, cleanNolg);
+      throw new PublicLookupError(
+        'Nomor langganan atau verifikasi kontak tidak valid.',
+        403
+      );
     }
+    resetPercobaan(ip, cleanNolg);
 
     // 2. Daftar Tagihan Belum Lunas (DRD)
     const tagihanBelumLunas = await db
@@ -54,7 +71,7 @@ export class InquiryTagihanService {
         statusLunas: rekeningDrd.statusLunas,
       })
       .from(rekeningDrd)
-      .where(and(eq(rekeningDrd.nolg, nolg), eq(rekeningDrd.statusLunas, false)))
+      .where(and(eq(rekeningDrd.nolg, cust.nolg), eq(rekeningDrd.statusLunas, false)))
       .orderBy(rekeningDrd.thbl);
 
     // 3. Bukti Pencatatan Meter Terakhir (Pilar Cater)
@@ -72,7 +89,7 @@ export class InquiryTagihanService {
         statusVerifikasi: caterBacaMeter.statusVerifikasi,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.nolg, nolg))
+      .where(eq(caterBacaMeter.nolg, cust.nolg))
       .orderBy(desc(caterBacaMeter.thbl))
       .limit(1);
 
@@ -91,7 +108,7 @@ export class InquiryTagihanService {
       .from(pengaduan)
       .where(
         and(
-          eq(pengaduan.nomorLangganan, nolg),
+          eq(pengaduan.nomorLangganan, cust.nolg),
           inArray(pengaduan.status, [
             'BARU',
             'TERVERIFIKASI',
@@ -112,7 +129,17 @@ export class InquiryTagihanService {
     );
 
     return {
-      pelanggan: cust,
+      pelanggan: {
+        nolg: cust.nolg,
+        nprs: cust.nprs,
+        nama: cust.nama,
+        alamat: cust.alamat,
+        wilayahPelayananKode: cust.wilayahPelayananKode,
+        tarifKode: cust.tarifKode,
+        tarifNama: cust.tarifNama,
+        status: cust.status,
+        noMeter: cust.noMeter,
+      },
       ringkasan: {
         totalLembarTagihan: tagihanBelumLunas.length,
         totalNominalTagihan: totalTagihanNominal,

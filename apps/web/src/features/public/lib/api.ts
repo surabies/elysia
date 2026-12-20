@@ -96,8 +96,13 @@ export interface HasilCekTagihan {
   totalTunggakan: number
 }
 
-export async function cekTagihan(input: { nomorLangganan: string }): Promise<HasilCekTagihan> {
-  const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(input.nomorLangganan)}`)
+export async function cekTagihan(input: {
+  nomorLangganan: string
+  empatDigitKontak: string
+}): Promise<HasilCekTagihan> {
+  const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(input.nomorLangganan)}`, {
+    headers: { "x-verifikasi-kontak": input.empatDigitKontak },
+  })
   const json = await tangani<any>(res)
 
   return {
@@ -159,13 +164,16 @@ export interface PelangganPratinjau extends PelangganPublik {
 
 export async function cariPelanggan(
   nomorLangganan: string,
-  _periodeUji?: number
+  _periodeUji: number | undefined,
+  empatDigitKontak: string
 ): Promise<PelangganPratinjau> {
   const sekarang = new Date()
   const wib = new Date(sekarang.getTime() + 7 * 60 * 60 * 1000)
   const periodeDefault = wib.getUTCFullYear() * 100 + (wib.getUTCMonth() + 1)
   const periodeAktif = _periodeUji ?? periodeDefault
-  const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(nomorLangganan)}`)
+  const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(nomorLangganan)}`, {
+    headers: { "x-verifikasi-kontak": empatDigitKontak },
+  })
   const json = await tangani<any>(res)
 
   // Cek apakah sudah pernah lapor mandiri di periode target
@@ -176,7 +184,8 @@ export async function cariPelanggan(
 
   try {
     const statusRes = await fetch(
-      `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}`
+      `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}`,
+      { headers: { "x-verifikasi-kontak": empatDigitKontak } }
     )
     if (statusRes.ok) {
       const statusJson = await statusRes.json()
@@ -452,7 +461,10 @@ export async function ambilPeriodeUjiLaporMandiri(): Promise<PeriodeUjiLaporMete
   }
 }
 
-export async function laporMeter(form: FormData): Promise<HasilLaporMeter> {
+export async function laporMeter(
+  form: FormData,
+  empatDigitKontak: string,
+): Promise<HasilLaporMeter> {
   const sekarang = new Date()
   const wib = new Date(sekarang.getTime() + 7 * 60 * 60 * 1000)
   const periodeDefault = `${wib.getUTCFullYear()}${String(wib.getUTCMonth() + 1).padStart(2, "0")}`
@@ -497,7 +509,10 @@ export async function laporMeter(form: FormData): Promise<HasilLaporMeter> {
 
   const res = await fetch("/api/cater/mandiri/public", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-verifikasi-kontak": empatDigitKontak,
+    },
     body: JSON.stringify(payload),
   })
   const data = await tangani<any>(res)

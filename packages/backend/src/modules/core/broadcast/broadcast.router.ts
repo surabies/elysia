@@ -2,6 +2,10 @@ import { Elysia, t } from 'elysia';
 import type { AppRole } from '@cater/db';
 import { authPlugin } from "@cater/backend/plugins/auth";
 import { broadcastService } from "@/server/services/broadcast/broadcast.service";
+import {
+  assertBroadcastGlobalMutationAllowed,
+  assertBroadcastReadableInScope,
+} from "@/server/services/broadcast/broadcast-scope";
 
 const BROADCAST_ADMIN_ROLES: AppRole[] = [
   'SUPERADMIN',
@@ -15,8 +19,10 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   // === ENDPOINT PUBLIK (Read-only untuk tampilan Landing Page) ===
 
   // 1. Ambil siaran aktif untuk konsumsi publik
-  .get('/public', async () => {
-    const data = await broadcastService.getPublicBroadcasts();
+  .get('/public', async ({ query }) => {
+    const data = await broadcastService.getPublicBroadcasts(
+      (query as { pw?: string })?.pw
+    );
     return {
       success: true,
       data,
@@ -38,8 +44,11 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   })
 
   // 3. Ambil semua siaran (Dashboard Admin)
-  .get('/', async () => {
-    const data = await broadcastService.getAllBroadcasts();
+  .get('/', async ({ query, wilayahScope }) => {
+    const data = await broadcastService.getAllBroadcasts({
+      scope: wilayahScope,
+      pw: (query as { pw?: string })?.pw,
+    });
     return {
       success: true,
       data,
@@ -49,8 +58,12 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   // 4. Simpan & Reset Konten Seksi Landing Page
   .put(
     '/landing-sections',
-    async ({ body, set }) => {
+    async ({ body, set, wilayahScope }) => {
       try {
+        assertBroadcastGlobalMutationAllowed(
+          wilayahScope,
+          'broadcast.landing.update'
+        );
         const data = await broadcastService.updateLandingCMS(body as any);
         return {
           success: true,
@@ -58,7 +71,7 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
           data,
         };
       } catch (err: any) {
-        set.status = 400;
+        set.status = err?.statusCode ?? 500;
         return {
           success: false,
           error: err.message || 'Gagal menyimpan konten seksi Landing Page',
@@ -69,31 +82,49 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
       body: t.Any(),
     }
   )
-  .post('/landing-sections/reset', async () => {
-    const data = await broadcastService.resetLandingCMS();
-    return {
-      success: true,
-      message: 'Konten seksi Landing Page berhasil di-reset ke default',
-      data,
-    };
+  .post('/landing-sections/reset', async ({ set, wilayahScope }) => {
+    try {
+      assertBroadcastGlobalMutationAllowed(
+        wilayahScope,
+        'broadcast.landing.reset'
+      );
+      const data = await broadcastService.resetLandingCMS();
+      return {
+        success: true,
+        message: 'Konten seksi Landing Page berhasil di-reset ke default',
+        data,
+      };
+    } catch (err: any) {
+      set.status = err?.statusCode ?? 500;
+      return {
+        success: false,
+        error: err.message || 'Gagal mereset konten seksi Landing Page',
+      };
+    }
   })
 
   // 3. Detail broadcast spesifik
-  .get('/:id', async ({ params: { id }, set }) => {
+  .get('/:id', async ({ params: { id }, set, wilayahScope }) => {
     const item = await broadcastService.getBroadcastById(id);
     if (!item) {
       set.status = 404;
       return { success: false, error: 'Broadcast tidak ditemukan' };
     }
+    assertBroadcastReadableInScope(
+      wilayahScope,
+      item.wilayahPelayananKode
+    );
     return { success: true, data: item };
   })
 
   // 4. Tambah broadcast baru
   .post(
     '/',
-    async ({ body, set }) => {
+    async ({ body, set, wilayahScope }) => {
       try {
-        const item = await broadcastService.createBroadcast(body as any);
+        const item = await broadcastService.createBroadcast(body as any, {
+          scope: wilayahScope,
+        });
         set.status = 201;
         return {
           success: true,
@@ -101,7 +132,7 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
           data: item,
         };
       } catch (err: any) {
-        set.status = 400;
+        set.status = err?.statusCode ?? 500;
         return { success: false, error: err.message || 'Gagal membuat siaran' };
       }
     },
@@ -140,6 +171,7 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
         tipeGambarUtama: t.Optional(t.String()),
         galeriMedia: t.Optional(t.Any()),
         promoDetails: t.Optional(t.Any()),
+        wilayahPelayananKode: t.Optional(t.Nullable(t.String())),
         lokasiWilayah: t.Optional(t.String()),
         aktif: t.Optional(t.Boolean()),
         tampilkanDiTicker: t.Optional(t.Boolean()),
@@ -152,16 +184,18 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   // 5. Update broadcast
   .put(
     '/:id',
-    async ({ params: { id }, body, set }) => {
+    async ({ params: { id }, body, set, wilayahScope }) => {
       try {
-        const item = await broadcastService.updateBroadcast(id, body as any);
+        const item = await broadcastService.updateBroadcast(id, body as any, {
+          scope: wilayahScope,
+        });
         return {
           success: true,
           message: 'Siaran berhasil diperbarui',
           data: item,
         };
       } catch (err: any) {
-        set.status = 400;
+        set.status = err?.statusCode ?? 500;
         return { success: false, error: err.message || 'Gagal memperbarui siaran' };
       }
     },
@@ -205,6 +239,7 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
         tipeGambarUtama: t.Optional(t.String()),
         galeriMedia: t.Optional(t.Any()),
         promoDetails: t.Optional(t.Any()),
+        wilayahPelayananKode: t.Optional(t.Nullable(t.String())),
         lokasiWilayah: t.Optional(t.String()),
         aktif: t.Optional(t.Boolean()),
         tampilkanDiTicker: t.Optional(t.Boolean()),
@@ -215,37 +250,43 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   )
 
   // 6. Saklar Cepat Toggle Status Aktif
-  .patch('/:id/toggle', async ({ params: { id }, set }) => {
+  .patch('/:id/toggle', async ({ params: { id }, set, wilayahScope }) => {
     try {
-      const item = await broadcastService.toggleAktif(id);
+      const item = await broadcastService.toggleAktif(id, {
+        scope: wilayahScope,
+      });
       return {
         success: true,
         message: `Status siaran diubah menjadi ${item.aktif ? 'AKTIF' : 'NONAKTIF'}`,
         data: item,
       };
     } catch (err: any) {
-      set.status = 400;
+      set.status = err?.statusCode ?? 500;
       return { success: false, error: err.message || 'Gagal mengubah status siaran' };
     }
   })
 
-  // 7. Reset data ke default Tirtawening
-  .post('/reset', async () => {
-    const data = await broadcastService.resetToDefault();
+  // 7. Reset template lama dinonaktifkan; endpoint lama tidak boleh menulis data demo kembali.
+  .post('/reset', async ({ set }) => {
+    set.status = 410;
     return {
-      success: true,
-      message: 'Data siaran berhasil di-reset ke default Tirtawening',
-      data,
+      success: false,
+      error: {
+        code: 'BROADCAST_RESET_REMOVED',
+        message: 'Reset ke template siaran lama telah dinonaktifkan.',
+      },
     };
   })
 
   // 8. Hapus broadcast
-  .delete('/:id', async ({ params: { id }, set }) => {
+  .delete('/:id', async ({ params: { id }, set, wilayahScope }) => {
     try {
-      const success = await broadcastService.deleteBroadcast(id);
+      const success = await broadcastService.deleteBroadcast(id, {
+        scope: wilayahScope,
+      });
       if (!success) {
         set.status = 404;
-        return { success: false, error: 'Broadcast tidak ditemukan atau gagal dihapus' };
+        return { success: false, error: 'Broadcast tidak ditemukan' };
       }
       return { success: true, message: 'Siaran berhasil dihapus' };
     } catch (err: any) {

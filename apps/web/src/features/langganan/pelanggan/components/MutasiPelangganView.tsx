@@ -105,13 +105,19 @@ export function MutasiPelangganView() {
 
   // Stage 2: Eksekusi Lapangan (Zona / Distribusi)
   const [tglEksekusiFisik, setTglEksekusiFisik] = React.useState(new Date().toISOString().slice(0, 10));
-  const [standAngkat, setStandAngkat] = React.useState<number>(0);
+  const [standAngkat, setStandAngkat] = React.useState('');
   const [noSegelPasang, setNoSegelPasang] = React.useState('');
-  const [petugasTeknisiZona, setPetugasTeknisiZona] = React.useState('Ahmad Syarif (Distribusi)');
-  const [fotoBuktiEksekusi, setFotoBuktiEksekusi] = React.useState('meter-cabut-bukti.jpg');
+  const [petugasTeknisiZona, setPetugasTeknisiZona] = React.useState('');
+  const [fotoBuktiEksekusi, setFotoBuktiEksekusi] = React.useState('');
 
   // Form Fields: Mutasi Wilayah / Rute Pelayanan Lain
-  const [ruteList, setRuteList] = React.useState<Array<{ kode: string; nama?: string }>>([]);
+  const [ruteList, setRuteList] = React.useState<
+    Array<{
+      kode: string;
+      nama?: string;
+      wilayahPelayananKode: string | null;
+    }>
+  >([]);
   const [ruteBaruKode, setRuteBaruKode] = React.useState('');
   const [noUrutRuteBaru, setNoUrutRuteBaru] = React.useState<string>('');
   const [alasanMutasiWilayah, setAlasanMutasiWilayah] = React.useState('Pemekaran & Penataan Zona Pelayanan');
@@ -167,6 +173,8 @@ export function MutasiPelangganView() {
         const p = data.pelanggan;
         setNamaBaru(p.nama);
         setNikKtpBaru('');
+        setNoKtpPemohonPemutusan('');
+        setSuratPermohonanBermaterai('');
         setNoHpBaru(p.noTelp ?? '');
         setNoDokumen('');
         setLampiranDokumen('');
@@ -179,8 +187,11 @@ export function MutasiPelangganView() {
         setNoUrutRuteBaru(p.noUrutRute != null ? String(p.noUrutRute) : '');
         setNoSuratMutasiWilayah(`BA-MUTASI-WIL/${new Date().getFullYear()}/${p.nolg}`);
         setCatatanBeritaAcara('');
-        setStandAngkat(0);
+        setTglEksekusiFisik(new Date().toISOString().slice(0, 10));
+        setStandAngkat('');
         setNoSegelPasang('');
+        setPetugasTeknisiZona('');
+        setFotoBuktiEksekusi('');
       }
     } catch (err: any) {
       toast.error(err.message || 'Gagal memuat profil pelanggan');
@@ -237,23 +248,37 @@ export function MutasiPelangganView() {
           catatan: catatanBeritaAcara.trim() || undefined,
         };
       } else if (confirmType === 'ORDER_PEMUTUSAN') {
+        if (!noKtpPemohonPemutusan.trim() || !suratPermohonanBermaterai.trim()) {
+          toast.error('Nomor KTP pemohon dan nomor surat permohonan wajib diisi.');
+          return;
+        }
         payload = {
           tipePemutusan: tipePemutusan === 'SEMENTARA' ? 'Segel Stop Kran Sementara' : 'Cabut Water Meter Permanen',
           alasanPemutusan,
           tahapPemutusan: 'ORDER_LANGGANAN',
-          nikKtp: noKtpPemohonPemutusan.trim() || 'KTP-TERLAMPIR',
-          noDokumen: suratPermohonanBermaterai.trim() || 'Surat Permohonan Bermaterai',
-          lampiranUrl: 'Berkas Fisik Bermaterai di Loket Langganan',
+          nikKtp: noKtpPemohonPemutusan.trim(),
+          noDokumen: suratPermohonanBermaterai.trim(),
           catatan: catatanBeritaAcara.trim() || undefined,
         };
       } else if (confirmType === 'EKSEKUSI_ZONA') {
+        const standAngkatNumber = Number(standAngkat);
+        if (
+          !standAngkat.trim() ||
+          !Number.isFinite(standAngkatNumber) ||
+          standAngkatNumber < 0 ||
+          !petugasTeknisiZona.trim() ||
+          !fotoBuktiEksekusi.trim()
+        ) {
+          toast.error('Stand angkat, nama petugas, dan referensi bukti foto wajib diisi dengan benar.');
+          return;
+        }
         payload = {
           tahapPemutusan: 'EKSEKUSI_ZONA',
           tglEksekusi: tglEksekusiFisik,
-          standAngkat: Number(standAngkat),
-          noSegel: noSegelPasang.trim() || 'SEGAL-MERAH-DIST',
-          petugasEksekusi: petugasTeknisiZona,
-          fotoBuktiUrl: fotoBuktiEksekusi.trim() || 'bukti-foto-eksekusi.jpg',
+          standAngkat: standAngkatNumber,
+          noSegel: noSegelPasang.trim() || undefined,
+          petugasEksekusi: petugasTeknisiZona.trim(),
+          fotoBuktiUrl: fotoBuktiEksekusi.trim(),
           catatan: catatanBeritaAcara.trim() || undefined,
         };
       } else if (confirmType === 'PENGESAHAN_MANAGER') {
@@ -370,6 +395,9 @@ export function MutasiPelangganView() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline" size="sm" className="font-mono">
+                    {res.wilayahPelayananKode ?? 'PW—'}
+                  </Badge>
                     <Badge
                       variant={res.status === 'PELANGGAN AKTIF' ? 'green-subtle' : 'gray-subtle'}
                       size="sm"
@@ -411,6 +439,9 @@ export function MutasiPelangganView() {
                 size="sm"
               >
                 {cust.status}
+              </Badge>
+              <Badge variant="outline" size="sm" className="font-mono">
+                {cust.wilayahPelayananKode ?? 'PW belum dipetakan'}
               </Badge>
             </div>
 
@@ -790,7 +821,8 @@ export function MutasiPelangganView() {
                           id="standAngkat"
                           type="number"
                           value={standAngkat}
-                          onChange={(e) => setStandAngkat(Number(e.target.value))}
+                          onChange={(e) => setStandAngkat(e.target.value)}
+                          min={0}
                           className="h-9 text-copy-12 font-mono font-bold"
                         />
                       </div>
@@ -819,12 +851,12 @@ export function MutasiPelangganView() {
                     </div>
 
                     <div className="space-y-1">
-                      <Label htmlFor="fotoBukti" className="text-label-12 font-medium">File Bukti Foto Meter</Label>
+                      <Label htmlFor="fotoBukti" className="text-label-12 font-medium">Referensi Bukti Foto Meter *</Label>
                       <Input
                         id="fotoBukti"
                         value={fotoBuktiEksekusi}
                         onChange={(e) => setFotoBuktiEksekusi(e.target.value)}
-                        placeholder="foto-segel-lapangan.jpg"
+                        placeholder="URL atau nama berkas bukti foto"
                         className="h-9 text-copy-12 font-mono"
                       />
                     </div>
@@ -921,7 +953,7 @@ export function MutasiPelangganView() {
                       <SelectContent>
                         {ruteList.map((r) => (
                           <SelectItem key={r.kode} value={r.kode} className="text-copy-12">
-                            {r.kode} - {r.nama || r.kode}
+                            [{r.wilayahPelayananKode ?? 'PW—'}] {r.kode} - {r.nama || r.kode}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1190,7 +1222,7 @@ export function MutasiPelangganView() {
                 <div className="space-y-1">
                   <div>
                     <span className="text-muted-foreground">Stand Angkat Akhir: </span>
-                    <span className="font-mono font-bold text-foreground">{standAngkat} m³</span>
+                    <span className="font-mono font-bold text-foreground">{standAngkat || 'Belum diisi'} m³</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground">Teknisi Lapangan: </span>
@@ -1219,7 +1251,9 @@ export function MutasiPelangganView() {
                   {ruteBaruKode && (
                     <div>
                       <span className="text-muted-foreground">Rute Baru: </span>
-                      <span className="font-mono font-semibold text-foreground">{ruteBaruKode} {noUrutRuteBaru ? `(Urut #${noUrutRuteBaru})` : ''}</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        [{ruteList.find((route) => route.kode === ruteBaruKode)?.wilayahPelayananKode ?? 'PW—'}] {ruteBaruKode} {noUrutRuteBaru ? `(Urut #${noUrutRuteBaru})` : ''}
+                      </span>
                     </div>
                   )}
                   {alamatBaru && (

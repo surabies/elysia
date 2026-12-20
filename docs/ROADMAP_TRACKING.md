@@ -6,6 +6,12 @@ Dokumen ini melacak kemajuan (*progress tracking*), arsitektur keputusan, hasil 
 
 ## 1. Status Terkini (Current State)
 
+### Progress siap produksi multiwilayah PW1-PW6
+
+**Progress saat ini: 84%.** 19 route placeholder dialihkan, wilayah kini master-dinamis termasuk `KA/TB/CA/PW7/PW12`, build/typecheck dan 35 tes dinamis lulus, serta dry-run wilayah tersedia berhasil. Detail tercatat di [ROADMAP_MULTI_WILAYAH_PW1_PW6.md](./ROADMAP_MULTI_WILAYAH_PW1_PW6.md) bagian 20.
+
+Status 80% dibentuk dari implementasi fondasi, scope backend dinamis, UI, audit route, tes, build, dokumentasi, dan penutupan route placeholder. Ketidakhadiran atau nama/kode wilayah arbitrer tidak menghambat aplikasi. Sistem belum siap produksi karena browser/e2e lintas-role, database nonproduksi, formula KPI, audit aktor, pemetaan GIS/DRD, dan ekspor volume besar belum lengkap.
+
 | Komponen | Status | Catatan Teknis |
 | :--- | :---: | :--- |
 | **Hirarki Kepegawaian (HR Level)** | ✅ **Selesai** | 6 Tingkat: Direksi $\rightarrow$ Senior Manager $\rightarrow$ Manager $\rightarrow$ Supervisor $\rightarrow$ Staff $\rightarrow$ Pelaksana. |
@@ -20,7 +26,20 @@ Dokumen ini melacak kemajuan (*progress tracking*), arsitektur keputusan, hasil 
 | **Penyelarasan Modul Aurora Sidebar**| ✅ **Selesai** | 9 Modul sidebar Aurora terpetakan dan terpasang penuh di backend Elysia. |
 | **Pengujian Otomatis (Unit & Integration)**| ✅ **Selesai** | 91 Pengujian lulus 100% (0 error) mencakup 6 kasus bisnis kritis & sidebar. |
 | **Standarisasi Arsitektur api.ts (Fase 1)**| ✅ **Selesai** | Modul `rute`, `master`, `pelanggan`, `cater/capaian`, dan `kpi` telah memakai `api.ts`. Detail di `docs/STANDAR_API_CLIENT_DAN_MIGRASI.md`. |
+| **Audit scope KPI & dashboard multiwilayah** | ⚠️ **Keputusan produk diperlukan** | Scorecard SSR/API menyamarkan aktual korporat untuk scope PW; scoped sync tidak menulis ke `kpi_realisasi`. Nilai sementara hanya memakai hitungan terukur: read rate, GPS `<15m`, produktivitas, approval V2 / pembacaan, locked billing / pembacaan, dan approved GWM / mutasi. SLA V1, penyelesaian re-survey, ketepatan waktu closing, collection ratio, dan konversi DK→mandiri ditampilkan `null` sampai sumber/formula yang tepat disetujui. `kpi_realisasi` tidak berdimensi PW; owner tetap harus mengesahkan denominator serta arti rasio approval/lock/GWM. **Jangan perlakukan scoped score sebagai nilai resmi.** |
 | **Pengembangan & Migrasi Frontend Lanjutan** | 🚀 **Dalam Pengerjaan** | Migrasi `api.ts` Fase 2: Pengaturan, Progres, Laporan, Setting Landing. |
+| **Rekonsiliasi bacaan DPM (PBPK & pratinjau closing)** | ✅ **GET read-only; POST eksplisit** | Kedua GET tidak lagi menulis DPM. Operator menekan aksi konfirmasi pada PBPK atau Monitoring Tutup Bulan; POST menerapkan scope PW, validasi snapshot pelanggan/bacaan/DPM, dan guard periode terkunci, dengan insert idempotent. Aksi pratinjau tersedia dari Monitoring Tutup Bulan; tab Stand Angkat/Perbandingan hanya membaca pratinjau. |
+
+---
+
+### Perilaku rekonsiliasi bacaan ke DPM
+
+- `GET /closing/pbpk/:periode` dan `GET /closing/pratinjau/:periode` hanya membaca; prefetch/navigation tidak lagi membuat atau memperbarui baris DPM.
+- Penambahan dari laporan bacaan dijalankan melalui POST terpisah setelah konfirmasi operator. Endpoint mewajibkan sesi aktif dan peran eksekutor; service menghitung scope PW dari konteks otorisasi saat request dan memeriksa status periode/PW terkini.
+- Aksi PBPK mempertahankan aturan lama `status != 'DICABUT'` (bukan hanya status aktif), hanya untuk pelanggan yang memiliki bacaan dan belum ada di DPM. Aksi pratinjau mempertahankan pengecualian `NON AKTIF`/`NON AKTIF (R)` kecuali `R_NOMOR` dan memperbarui baris `BELUM_DICATAT` yang memiliki bacaan. **Kebijakan lock all-or-nothing:** jika satu atau lebih PW target terkunci, seluruh POST ditolak dengan daftar PW terkunci sebelum perubahan; pengguna harus memilih scope terbuka. Keduanya menolak mismatch wilayah snapshot yang terdeteksi; insert memakai conflict-do-nothing agar aman diulang.
+- Rekonsiliasi pratinjau tidak menulis jika periode/scoped-period row belum tersedia; scope multi-PW harus memiliki row periode untuk semua wilayah terpilih. Preview menghitung progress hanya dari DPM dan menampilkan blocker `DPM_BELUM_DIREKONSILIASI` saat bacaan ada tetapi DPM kosong; kondisi itu tidak dapat ditutup sebelum rekonsiliasi eksplisit.
+- Insert DPM menggunakan waktu aksi (`NOW()`) pada `created_at`/`updated_at`. **Batasan audit:** konteks user ada untuk otorisasi POST, tetapi `daftar_catat` tidak memiliki kolom aktor dan tidak ditemukan audit store umum yang sesuai untuk aksi rekonsiliasi. `cater_verifikasi_log` hanya mencatat perubahan verifikasi bacaan, bukan perubahan DPM; karenanya belum ada jejak aktor persisten untuk aksi ini dan tidak diklaim sebagai actor-level audit.
+- **Batasan operasional:** aksi untuk rekonsiliasi pratinjau hanya ditampilkan di Monitoring Tutup Bulan; tab Stand Angkat dan Perbandingan yang memuat pratinjau tidak menjalankan sinkronisasi otomatis. Bila DPM perlu diperbarui, operator harus membuka Monitoring Tutup Bulan dan mengonfirmasi aksi di sana. Validasi ini tidak menjalankan query terhadap database operasional; verifikasi integrasi dan hasil aktual tetap perlu dilakukan sesuai prosedur rilis.
 
 ---
 

@@ -6,19 +6,27 @@
   "types": "./src/index.ts",
   "scripts": {
     "db:generate": "drizzle-kit generate",
+    "db:setup": "bun run src/setup.ts",
     "db:migrate": "bun run src/migrate.ts",
     "db:clean": "bun run src/clean.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "bun run src/seed.ts",
+    "db:seed:tirtawening": "bun run src/seed.ts --profile=tirtawening",
     "db:seed:accounts": "bun run src/seed-accounts.ts",
+    "db:seed:accounts:tirtawening": "bun run src/seed-accounts.ts --profile=tirtawening",
     "db:seed:kondisi": "bun run src/seed-kondisi.ts",
     "db:seed:area-layanan": "bun run src/seed-area-layanan.ts",
     "db:seed:transaksi": "bun run src/seed-transaksi.ts",
     "db:seed:periode": "bun run src/seed-periode.ts",
-    "db:seed:pengaduan": "bun run src/seed-pengaduan.ts"
+    "db:seed:pengaduan": "bun run src/seed-pengaduan.ts",
+    "db:seed:wilayah-pelayanan": "bun run src/seed-wilayah-pelayanan.ts",
+    "db:backfill:wilayah:preview": "bun run src/backfill-wilayah-pelayanan.ts",
+    "db:backfill:wilayah": "bun run src/backfill-wilayah-pelayanan.ts --apply",
+    "etl:cater:dry-run": "bun run src/etl/import-progres-cater.ts --orchestrate-all --dry-run"
   },
   "dependencies": {
     "@cater/types": "workspace:*",
+    "better-auth": "^1.7.18",
     "dotenv": "^18.0.9",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.0.0"

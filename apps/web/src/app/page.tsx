@@ -18,7 +18,6 @@ import {
   ticketingContent,
   topEventsContent,
 } from '@/data/home'
-
 export default function HomePage() {
   return (
     <>
@@ -41,7 +40,7 @@ export default function HomePage() {
         <TopEventsSection content={topEventsContent} />
       </div>
 
-      {/* 4. Dokumentasi Kegiatan Pelayanan Wilayah 5 Dinamis */}
+      {/* 4. Dokumentasi kegiatan operasional dari sumber siaran */}
       <DokumentasiKegiatanSection />
 
       {/* 5. Interactive Tariff & Consumption Simulator */}

@@ -1,8 +1,8 @@
 // apps/web/src/server/services/pengaturan/pengaturan.service.ts
 // Layanan Pengelolaan Profil Perusahaan & CMS Konten Dinamis Terpadu
 
-import { db, pengaturanKonten } from '@cater/db';
-import { eq } from 'drizzle-orm';
+import { db, pengaturanKonten, wilayahPelayanan } from '@cater/db';
+import { asc, eq } from 'drizzle-orm';
 import type {
   ProfilPerusahaanData,
   KontakLayananData,
@@ -45,62 +45,7 @@ export const DEFAULT_KONTAK_LAYANAN: KontakLayananData = {
     email: 'sekretariat@tirtawening.co.id',
     jamLayanan: 'Senin – Jumat: 08.00 – 15.00 WIB',
   },
-  kantorCabang: [
-    {
-      id: 'cabang-1',
-      nama: 'Kantor Pelayanan Wilayah 1 (Bandung Barat)',
-      wilayah: 'Bandung Barat',
-      alamat: 'Jl. Dr. Rum No. 12 / Jl. Pajajaran No. 80, Bandung',
-      kontak: '(022) 6000003',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Andir, Cicendo, Sukajadi, Sukasari',
-    },
-    {
-      id: 'cabang-2',
-      nama: 'Kantor Pelayanan Wilayah 2 (Bandung Tengah)',
-      wilayah: 'Bandung Tengah',
-      alamat: 'Jl. Badaksinga No. 10, Bandung',
-      kontak: '(022) 2509030',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Sumur Bandung, Bandung Wetan, Cibeunying',
-    },
-    {
-      id: 'cabang-3',
-      nama: 'Kantor Pelayanan Wilayah 3 (Bandung Utara)',
-      wilayah: 'Bandung Utara',
-      alamat: 'Jl. Ir. H. Juanda No. 290 / Jl. Siliwangi No. 12, Bandung',
-      kontak: '(022) 2500001',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Coblong, Cidadap, Dago & Sekitarnya',
-    },
-    {
-      id: 'cabang-4',
-      nama: 'Kantor Pelayanan Wilayah 4 (Bandung Selatan)',
-      wilayah: 'Bandung Selatan',
-      alamat: 'Jl. Moh. Toha No. 180 / Jl. BKR No. 45, Bandung',
-      kontak: '(022) 5200004',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Regol, Astana Anyar, Bojongloa Kaler & Kidul',
-    },
-    {
-      id: 'cabang-5',
-      nama: 'Kantor Pelayanan Wilayah 5 (Bandung Timur)',
-      wilayah: 'Bandung Timur',
-      alamat: 'Jl. Soekarno Hatta No. 450 / Posko Induk Gedebage, Bandung',
-      kontak: '(022) 7500002',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Rancasari, Buahbatu, Gedebage, Arcamanik, Cibiru',
-    },
-    {
-      id: 'cabang-6',
-      nama: 'Kantor Pelayanan Wilayah 6 (Bandung Tenggara)',
-      wilayah: 'Bandung Tenggara',
-      alamat: 'Jl. Ibrahim Adjie No. 118, Bandung',
-      kontak: '(022) 7300005',
-      jamLayanan: 'Senin - Jumat 08.00 - 15.00 WIB',
-      keterangan: 'Kec. Kiaracondong, Batununggal, Lengkong',
-    },
-  ],
+  kantorCabang: [],
   daruratPipa: 'Hubungi Call Center 24 Jam di (022) 2509030 atau lapor melalui menu Pengaduan Online.',
 };
 
@@ -129,7 +74,7 @@ export const DEFAULT_SYARAT_PASANG_BARU: SyaratPasangBaruData = {
     },
     {
       judul: '4. Pemasangan & Kalibrasi Meter',
-      isi: 'Teknisi memasang pipa dinas, kran meter, dan water meter air tersegel, disusul penerbitan 11 digit Nomor Langganan resmi.',
+      isi: 'Teknisi memasang pipa dinas, kran meter, dan water meter air tersegel, disusul penerbitan Nomor Langganan resmi.',
     },
   ],
   catatanPenting:
@@ -142,7 +87,7 @@ export const DEFAULT_CARA_PEMBAYARAN: CaraPembayaranData = {
   langkah: [
     {
       judul: 'Cek tagihan',
-      isi: 'Masukkan nomor langganan 11 digit untuk melihat rincian jumlah tagihan rekening air berjalan.',
+      isi: 'Masukkan nomor langganan (11 karakter) untuk melihat rincian jumlah tagihan rekening air berjalan.',
     },
     {
       judul: 'Pilih kanal pembayaran',
@@ -160,7 +105,7 @@ export const DEFAULT_CARA_PEMBAYARAN: CaraPembayaranData = {
     },
     {
       nama: 'Dompet Digital & E-Commerce',
-      deskripsi: 'GoPay, OVO, DANA, ShopeePay, Tokopedia, dan Blibli dengan memasukkan 11 digit nomor langganan.',
+      deskripsi: 'GoPay, OVO, DANA, ShopeePay, Tokopedia, dan Blibli dengan memasukkan nomor langganan pelanggan.',
     },
     {
       nama: 'Gerai Ritel Modern & Agen Resmi',
@@ -324,6 +269,40 @@ class PengaturanService {
     }
   }
 
+  async getKontakLayananTerpadu(): Promise<KontakLayananData> {
+    const saved = await this.getPengaturan<KontakLayananData | null>('kontak_layanan', null);
+    if (saved) return saved;
+
+    try {
+      const masterPw = await db
+        .select()
+        .from(wilayahPelayanan)
+        .where(eq(wilayahPelayanan.aktif, true))
+        .orderBy(asc(wilayahPelayanan.urutan));
+
+      if (masterPw.length > 0) {
+        return {
+          ...DEFAULT_KONTAK_LAYANAN,
+          kantorCabang: masterPw.map((pw) => ({
+            id: pw.kode,
+            nama: pw.namaKantor || `${pw.nama} (${pw.kode})`,
+            wilayah: pw.kode,
+            alamat:
+              pw.alamatKantor ||
+              'Mengacu layanan terpusat Jl. Badaksinga No. 10 (belum dikonfigurasi terpisah)',
+            kontak: pw.teleponKantor || DEFAULT_KONTAK_LAYANAN.kantorPusat.callCenter,
+            jamLayanan: DEFAULT_KONTAK_LAYANAN.kantorPusat.jamLayanan,
+            keterangan: `Cakupan kelurahan & rute mengacu pada Master ${pw.nama} (${pw.kode})`,
+          })),
+        };
+      }
+    } catch {
+      // Fallback aman ke DEFAULT_KONTAK_LAYANAN bebas alamat palsu
+    }
+
+    return DEFAULT_KONTAK_LAYANAN;
+  }
+
   async getSemuaPengaturan(): Promise<SemuaPengaturanKonten> {
     const [
       profilPerusahaan,
@@ -335,7 +314,7 @@ class PengaturanService {
       infoGangguan,
     ] = await Promise.all([
       this.getPengaturan('profil_perusahaan', DEFAULT_PROFIL_PERUSAHAAN),
-      this.getPengaturan('kontak_layanan', DEFAULT_KONTAK_LAYANAN),
+      this.getKontakLayananTerpadu(),
       this.getPengaturan('syarat_pasang_baru', DEFAULT_SYARAT_PASANG_BARU),
       this.getPengaturan('cara_pembayaran', DEFAULT_CARA_PEMBAYARAN),
       this.getPengaturan('struktur_tarif', DEFAULT_STRUKTUR_TARIF),

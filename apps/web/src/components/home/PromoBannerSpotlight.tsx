@@ -9,7 +9,6 @@ import { ChevronLeft, ChevronRight, Maximize2, Tag, Check } from 'lucide-react'
 
 import { PillButton } from '@/components/shared/PillButton'
 import { BroadcastDetailModal } from '@/components/home/BroadcastDetailModal'
-import { DAFTAR_BROADCAST_AWAL } from '@/data/broadcast'
 import type { BroadcastGangguanItem } from '@/types/broadcast'
 
 interface PromoSlideCardProps {
@@ -241,7 +240,8 @@ function PromoSlideCard({ item, onOpenModal }: PromoSlideCardProps) {
 }
 
 export function PromoBannerSpotlight() {
-  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>(DAFTAR_BROADCAST_AWAL)
+  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>([])
+  const [loadError, setLoadError] = React.useState(false)
   const [modalBuka, setModalBuka] = React.useState(false)
   const [modalItem, setModalItem] = React.useState<BroadcastGangguanItem | null>(null)
   const [isPaused, setIsPaused] = React.useState(false)
@@ -255,55 +255,31 @@ export function PromoBannerSpotlight() {
     duration: 25,
   })
 
-  // Sinkronisasi data publik dari backend PostgreSQL & localStorage client-side
+  // The backend is the source of truth; never substitute demo or cached broadcasts.
   React.useEffect(() => {
-    try {
-      let tersimpan = localStorage.getItem('elysia_broadcast_items')
-      if (tersimpan && tersimpan.includes('hero.jpg')) {
-        tersimpan = tersimpan.replaceAll('/images/hero.jpg', '/images/features/Pusat-Kendali.png')
-        localStorage.setItem('elysia_broadcast_items', tersimpan)
-      }
-    } catch (error) {
-      console.warn('[BROADCAST_CACHE_SYNC]', error)
-    }
-
-    fetch('/api/broadcast/public')
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          setDaftar(json.data)
-          try {
-            localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
-          } catch (error) {
-            console.warn('[BROADCAST_CACHE_WRITE]', error)
-          }
-        }
-      })
-      .catch((error) => console.warn('[BROADCAST_PUBLIC_FETCH]', error))
-
-    function handleStorageChange() {
+    let active = true
+    void (async () => {
       try {
-        let tersimpan = localStorage.getItem('elysia_broadcast_items')
-        if (tersimpan && tersimpan.includes('hero.jpg')) {
-          tersimpan = tersimpan.replaceAll('/images/hero.jpg', '/images/features/Pusat-Kendali.png')
-          localStorage.setItem('elysia_broadcast_items', tersimpan)
+        const response = await fetch('/api/broadcast/public')
+        if (!response.ok) {
+          throw new Error(`Broadcast request failed with status ${response.status}`)
         }
-        if (tersimpan) {
-          const parsed = JSON.parse(tersimpan)
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setDaftar(parsed)
-          }
+        const json = await response.json()
+        if (!json.success || !Array.isArray(json.data)) {
+          throw new Error('Respons siaran publik tidak valid.')
         }
+        if (!active) return
+        setDaftar(json.data)
+        setLoadError(false)
       } catch (error) {
-        console.warn('[BROADCAST_CACHE_SYNC]', error)
+        if (!active) return
+        console.error('[BROADCAST_PUBLIC_FETCH]', error)
+        setDaftar([])
+        setLoadError(true)
       }
-    }
-
-    window.addEventListener('storage', handleStorageChange)
-    window.addEventListener('elysia:broadcast-updated', handleStorageChange)
+    })()
     return () => {
-      window.removeEventListener('storage', handleStorageChange)
-      window.removeEventListener('elysia:broadcast-updated', handleStorageChange)
+      active = false
     }
   }, [])
 
@@ -359,7 +335,13 @@ export function PromoBannerSpotlight() {
     return () => clearInterval(progressTimer)
   }, [emblaApi, isPaused, daftarPromo.length, selectedIndex])
 
-  if (daftarPromo.length === 0) return null
+  if (daftarPromo.length === 0) {
+    return loadError ? (
+      <p role="alert" className="mx-auto max-w-360 px-4 py-4 text-sm text-destructive">
+        Informasi program belum dapat dimuat. Coba muat ulang halaman.
+      </p>
+    ) : null
+  }
 
   return (
     <section

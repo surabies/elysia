@@ -1,4 +1,5 @@
 import { Elysia, t } from "elysia"
+import { WilayahValidationError } from "@cater/types"
 import { authPlugin } from "@cater/backend/plugins/auth"
 import {
   dapatkanPerspektifScorecard,
@@ -28,14 +29,16 @@ import {
 export const kpiRouter = new Elysia({ prefix: "/kpi" })
   .use(authPlugin)
   .guard({
-    requireRole: ["SUPERADMIN", "EXECUTIVE", "SENIOR_MANAGER", "MANAGER"],
+    requireRole: ["SUPERADMIN", "EXECUTIVE", "DIREKSI", "SENIOR_MANAGER", "MANAGER"],
   })
   // 1. Ambil Scorecard Tree per Periode
   .get(
     "/",
-    async ({ query }) => {
+    async ({ query, wilayahScope }) => {
       const periode = query.periode || "Nov 2026"
-      const data = await dapatkanPerspektifScorecard(periode)
+      const data = await dapatkanPerspektifScorecard(periode, {
+        scope: wilayahScope,
+      })
       return {
         success: true,
         periode,
@@ -45,27 +48,40 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
     {
       query: t.Object({
         periode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     }
   )
 
   // 1b. Ambil Daftar Seluruh Pemilik (Owner) Nyata dari Database
-  .get("/owners", async () => {
-    const data = await dapatkanDaftarPemilikKpi()
-    return {
-      success: true,
-      data,
+  .get(
+    "/owners",
+    async ({ query, wilayahScope }) => {
+      const data = await dapatkanDaftarPemilikKpi({
+        scope: wilayahScope,
+        pw: query.pw,
+      })
+      return {
+        success: true,
+        data,
+      }
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
     }
-  })
+  )
 
   // 1c. Sinkronisasi Realisasi KPI Otomatis dari Laporan Transaksi Database Riil
   .post(
     "/sync-realisasi",
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
         const result = await sinkronisasiKpiDariDatabaseRiil(
           body.periode || "Nov 2026",
-          body.thbl
+          body.thbl,
+          { scope: wilayahScope, pw: body.pw }
         )
         return {
           success: true,
@@ -74,6 +90,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
           ...result,
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
@@ -85,6 +102,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
       body: t.Object({
         periode: t.Optional(t.String()),
         thbl: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     }
   )
@@ -92,16 +110,18 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1d. Ambil Matriks Evaluasi Beban Kerja & Parameter Insentif Petugas
   .get(
     "/evaluasi-insentif",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const result = await dapatkanEvaluasiInsentifPetugas(
-          query.periode || "202611"
+          query.periode || "202611",
+          { scope: wilayahScope, pw: query.pw }
         )
         return {
           success: true,
           data: result,
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
@@ -112,6 +132,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
     {
       query: t.Object({
         periode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     }
   )
@@ -119,9 +140,12 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1d. Ambil Daftar & Konfigurasi Faktor Medan Seluruh Rute (ABK)
   .get(
     "/faktor-medan",
-    async ({ set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
-        const result = await dapatkanDaftarFaktorMedanLengkap()
+        const result = await dapatkanDaftarFaktorMedanLengkap({
+          scope: wilayahScope,
+          pw: query.pw,
+        })
         return {
           success: true,
           data: result,
@@ -132,23 +156,30 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
           },
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
           error: err.message || "Gagal memuat konfigurasi faktor medan rute",
         }
       }
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
     }
   )
 
   // 1e. Simpan Pembaruan Faktor Medan Rute (Individual / Bulk)
   .put(
     "/faktor-medan",
-    async ({ body, user, set }) => {
+    async ({ body, user, wilayahScope, set }) => {
       try {
         const ok = await simpanMapFaktorMedan(
           body.ruteList as RuteFaktorMedanConfig[],
-          user?.name || user?.email || "SUPERADMIN"
+          user?.name || user?.email || "SUPERADMIN",
+          { scope: wilayahScope }
         )
         if (!ok) throw new Error("Gagal menyimpan ke database")
         return {
@@ -156,6 +187,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
           message: "Konfigurasi faktor medan rute berhasil diperbarui",
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
@@ -187,24 +219,34 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1f. Reset Faktor Medan Rute ke Default Heuristik Regional
   .post(
     "/faktor-medan/reset",
-    async ({ user, set }) => {
+    async ({ query, user, wilayahScope, set }) => {
       try {
-        const res = await dapatkanDaftarFaktorMedanLengkap()
+        const res = await dapatkanDaftarFaktorMedanLengkap({
+          scope: wilayahScope,
+          pw: query.pw,
+        })
         const ok = await simpanMapFaktorMedan(
           res.ruteList,
-          user?.name || user?.email || "SUPERADMIN"
+          user?.name || user?.email || "SUPERADMIN",
+          { scope: wilayahScope }
         )
         return {
           success: ok,
           message: "Faktor medan berhasil di-reset ke acuan standar regional",
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
           error: err.message || "Gagal me-reset faktor medan",
         }
       }
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
     }
   )
 
@@ -282,16 +324,18 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1i. CRUD: Ambil Alokasi Beban Kerja & Target Personel Lapangan
   .get(
     "/alokasi-beban",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const result = await dapatkanAlokasiBebanPetugas(
-          query.periode || "202611"
+          query.periode || "202611",
+          { scope: wilayahScope, pw: query.pw }
         )
         return {
           success: true,
           data: result,
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
@@ -302,6 +346,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
     {
       query: t.Object({
         periode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     }
   )
@@ -309,7 +354,7 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1j. CRUD: Simpan / Perbarui Alokasi Beban Kerja Personel Tertentu
   .put(
     "/alokasi-beban/:petugasId",
-    async ({ params, body, set }) => {
+    async ({ params, body, wilayahScope, set }) => {
       try {
         const result = await simpanAlokasiBebanPetugas(
           body.periode || "202611",
@@ -319,13 +364,15 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
             faktorKesulitanMedan: body.faktorKesulitanMedan,
             statusTugas: body.statusTugas,
             catatan: body.catatan,
-          }
+          },
+          { scope: wilayahScope }
         )
         return {
           message: "Alokasi beban kerja personel berhasil diperbarui",
           ...result,
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,
@@ -350,18 +397,23 @@ export const kpiRouter = new Elysia({ prefix: "/kpi" })
   // 1k. CRUD: Simpan / Perbarui Faktor Kesulitan Medan per Kode Rute
   .put(
     "/alokasi-beban/rute/:ruteKode",
-    async ({ params, body, set }) => {
+    async ({ params, body, wilayahScope, set }) => {
       try {
-        const result = await simpanFaktorKesulitanRute(params.ruteKode, {
-          faktorKesulitanMedan: body.faktorKesulitanMedan,
-          kategoriMedan: body.kategoriMedan,
-          keterangan: body.keterangan,
-        })
+        const result = await simpanFaktorKesulitanRute(
+          params.ruteKode,
+          {
+            faktorKesulitanMedan: body.faktorKesulitanMedan,
+            kategoriMedan: body.kategoriMedan,
+            keterangan: body.keterangan,
+          },
+          { scope: wilayahScope }
+        )
         return {
           message: `Faktor kesulitan medan rute ${params.ruteKode} berhasil diperbarui`,
           ...result,
         }
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err
         set.status = 500
         return {
           success: false,

@@ -3,8 +3,13 @@
  * Lapisan: 2. Service Layer (Orkestrasi PostGIS Spasial & GeoJSON Output)
  */
 
-import { eq, and, sql, or, isNotNull } from 'drizzle-orm';
-import { db, pelanggan, caterBacaMeter, petugasCater, ruteCater } from '@cater/db';
+import { eq, and, sql } from 'drizzle-orm';
+import { db, pelanggan, caterBacaMeter, petugasCater, getActivePeriode } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface GisMeterFilter {
   ruteKode?: string;
@@ -12,6 +17,8 @@ export interface GisMeterFilter {
   hanyaAnomali?: boolean;
   hanyaGeofenceAlert?: boolean;
   limit?: number;
+  scope?: WilayahScopeContext;
+  pw?: string;
 }
 
 export class MapService {
@@ -19,10 +26,20 @@ export class MapService {
    * Mengambil data pemetaan meter spasial lengkap dengan deteksi geofence deviasi jarak
    */
   async getMonitoringSpasial(filter: GisMeterFilter = {}) {
-    const activeThbl = filter.thbl ?? '202610';
+    const effectivePws = resolveScopedWilayahList(
+      filter.scope,
+      filter.pw,
+      'geo.map.monitoring'
+    );
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const activeThbl = filter.thbl || (await getActivePeriode(db, singlePw));
     const limit = Math.min(filter.limit ?? 500, 2000);
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
 
-    const conditions = [sql`${pelanggan.titikLokasi} is not null`];
+    const conditions = [
+      sql`${pelanggan.titikLokasi} is not null`,
+      ...(pelCond ? [pelCond] : []),
+    ];
     if (filter.ruteKode) {
       conditions.push(eq(pelanggan.ruteKode, filter.ruteKode));
     }
@@ -34,6 +51,7 @@ export class MapService {
         alamat: pelanggan.alamat,
         tarifKode: pelanggan.tarifKode,
         ruteKode: pelanggan.ruteKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         titikLokasi: pelanggan.titikLokasi,
         caterId: caterBacaMeter.id,
         stml: caterBacaMeter.stml,
@@ -87,6 +105,7 @@ export class MapService {
         alamat: r.alamat,
         tarifKode: r.tarifKode,
         ruteKode: r.ruteKode,
+        wilayahPelayananKode: r.wilayahPelayananKode,
         pelangganCoord: custGeo ? [custGeo.x, custGeo.y] : null,
         caterCoord: caterGeo ? [caterGeo.x, caterGeo.y] : null,
         jarakMeter,
@@ -105,7 +124,6 @@ export class MapService {
       };
     });
 
-    // Filter post-query if requested
     let filteredData = data;
     if (filter.hanyaAnomali) {
       filteredData = filteredData.filter((d) => d.isAnomali);
@@ -130,11 +148,22 @@ export class MapService {
   /**
    * Menghasilkan GeoJSON FeatureCollection untuk visualisasi peta
    */
-  async getPelangganGeoJson(ruteKode?: string, thbl?: string) {
-    const monitoring = await this.getMonitoringSpasial({ ruteKode, thbl });
+  async getPelangganGeoJson(
+    ruteKode?: string,
+    thbl?: string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const monitoring = await this.getMonitoringSpasial({
+      ruteKode,
+      thbl,
+      scope: options?.scope,
+      pw: options?.pw,
+    });
 
-    const features = monitoring.items.map((item) => {
-      const coords = item.pelangganCoord ?? [107.6191, -6.9175];
+    const features = monitoring.items.flatMap((item) => {
+      if (!item.pelangganCoord) return [];
+
+      const coords = item.pelangganCoord;
       return {
         type: 'Feature' as const,
         geometry: {
@@ -147,6 +176,7 @@ export class MapService {
           alamat: item.alamat,
           tarifKode: item.tarifKode,
           ruteKode: item.ruteKode,
+          wilayahPelayananKode: item.wilayahPelayananKode,
           isTercatat: item.isTercatat,
           isAnomali: item.isAnomali,
           isGeofenceAlert: item.isGeofenceAlert,
@@ -173,11 +203,22 @@ export class MapService {
   /**
    * Menghasilkan Poligon Persil / Jejak Bangunan di sekitar titik koordinat untuk Snapping
    */
-  async getCadastralParcels(lat: number, lng: number, radiusMeters: number = 150) {
+  async getCadastralParcels(
+    lat: number,
+    lng: number,
+    radiusMeters: number = 150,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'geo.map.parcels'
+    );
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+
     const cosLat = Math.max(0.1, Math.cos((lat * Math.PI) / 180));
     const degreeRadius = radiusMeters / (111139 * cosLat);
 
-    // 1. Ambil pelanggan terdekat yang sudah memiliki titik lokasi PostGIS
     const nearbyCustomers = await db
       .select({
         nolg: pelanggan.nolg,
@@ -190,13 +231,12 @@ export class MapService {
       .where(
         and(
           sql`${pelanggan.titikLokasi} is not null`,
-          sql`ST_DWithin(ST_SetSRID(${pelanggan.titikLokasi}, 4326), ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326), ${degreeRadius})`
+          sql`ST_DWithin(ST_SetSRID(${pelanggan.titikLokasi}, 4326), ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326), ${degreeRadius})`,
+          pelCond
         )
       )
       .limit(60);
 
-    // 2. Generate polygon persil (bidang muka tanah & bangunan) untuk setiap titik
-    // Ukuran standar kavling perumahan: lebar muka 7m-10m, panjang 12m-16m
     const features: Array<{
       type: 'Feature';
       id: string;
@@ -216,14 +256,13 @@ export class MapService {
       const cLng = Number(c.lng) || lng;
       const cLat = Number(c.lat) || lat;
 
-      // Buat poligon persil bangunan 4 titik di sekeliling titik meter air
-      const widthDeg = (8 / (111139 * cosLat)); // 8 meter lebar muka
-      const depthDeg = (12 / 111139);          // 12 meter kedalaman kavling
+      const widthDeg = 8 / (111139 * cosLat);
+      const depthDeg = 12 / 111139;
 
-      const p1 = [cLng - widthDeg / 2, cLat];                    // Muka kiri (garis pagar)
-      const p2 = [cLng + widthDeg / 2, cLat];                    // Muka kanan (garis pagar)
-      const p3 = [cLng + widthDeg / 2, cLat + depthDeg];         // Belakang kanan
-      const p4 = [cLng - widthDeg / 2, cLat + depthDeg];         // Belakang kiri
+      const p1 = [cLng - widthDeg / 2, cLat];
+      const p2 = [cLng + widthDeg / 2, cLat];
+      const p3 = [cLng + widthDeg / 2, cLat + depthDeg];
+      const p4 = [cLng - widthDeg / 2, cLat + depthDeg];
 
       return {
         type: 'Feature' as const,
@@ -238,7 +277,7 @@ export class MapService {
           nama: c.nama,
           alamat: c.alamat,
           tipe: 'Persil Pelanggan Terdaftar',
-          frontageLine: [p1, p2], // Garis muka pagar untuk magnetic snapping
+          frontageLine: [p1, p2],
         },
       };
     });

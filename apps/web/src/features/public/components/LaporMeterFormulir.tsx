@@ -76,6 +76,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   )
   const [pilihanPeriode, setPilihanPeriode] = React.useState(getPeriodeDefault)
   const [nomorLangganan, setNomorLangganan] = React.useState(nomorAwal ?? "")
+  const [empatDigitKontak, setEmpatDigitKontak] = React.useState("")
   const [pratinjau, setPratinjau] = React.useState<PelangganPratinjau | null>(
     null
   )
@@ -174,15 +175,27 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
     : undefined
 
   const cari = React.useCallback(
-    async (nomor: string, periode?: number) => {
+    async (
+      nomor: string,
+      periode?: number,
+      kodeKontak = empatDigitKontak,
+    ) => {
       const id = ++pencarianTerbaru.current
       setCariError(null)
       setPratinjau(null)
+      if (kodeKontak.length !== 4) {
+        setCariError("Masukkan 4 digit terakhir nomor HP yang terdaftar.")
+        return
+      }
       setCariPending(true)
       try {
         const targetPeriode =
           periode ?? (Number(pilihanPeriode) || Number(getPeriodeDefault()))
-        const dataPelanggan = await cariPelanggan(nomor, targetPeriode)
+        const dataPelanggan = await cariPelanggan(
+          nomor,
+          targetPeriode,
+          kodeKontak,
+        )
         if (id === pencarianTerbaru.current) {
           setPratinjau(dataPelanggan)
           simpanSambunganPerangkat({
@@ -203,10 +216,11 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
         if (id === pencarianTerbaru.current) setCariPending(false)
       }
     },
-    [pilihanPeriode]
+    [pilihanPeriode, empatDigitKontak]
   )
 
   const cariNomorAwal = React.useEffectEvent((nomor: string) => {
+    if (empatDigitKontak.length !== 4) return
     void cari(nomor, periodeOverride)
   })
   React.useEffect(() => {
@@ -218,16 +232,42 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   function ubahPeriode(nilai: string) {
     setPilihanPeriode(nilai)
-    if (nomorLangganan.length === 11) {
-      void cari(nomorLangganan, Number(nilai) || Number(getPeriodeDefault()))
+    if (nomorLangganan.length === 11 && empatDigitKontak.length === 4) {
+      void cari(
+        nomorLangganan,
+        Number(nilai) || Number(getPeriodeDefault()),
+        empatDigitKontak,
+      )
     }
   }
 
   function onNomorChange(value: string) {
     const digits = value.replace(/\D/g, "").slice(0, 11)
     setNomorLangganan(digits)
-    if (digits.length === 11) {
-      void cari(digits, Number(pilihanPeriode) || Number(getPeriodeDefault()))
+    if (digits.length === 11 && empatDigitKontak.length === 4) {
+      void cari(
+        digits,
+        Number(pilihanPeriode) || Number(getPeriodeDefault()),
+        empatDigitKontak,
+      )
+    } else {
+      pencarianTerbaru.current++
+      setPratinjau(null)
+      setCariError(null)
+      setCariPending(false)
+      setEmpatDigitKontak("")
+    }
+  }
+
+  function onEmpatDigitKontakChange(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 4)
+    setEmpatDigitKontak(digits)
+    if (digits.length === 4 && nomorLangganan.length === 11) {
+      void cari(
+        nomorLangganan,
+        Number(pilihanPeriode) || Number(getPeriodeDefault()),
+        digits,
+      )
     } else {
       pencarianTerbaru.current++
       setPratinjau(null)
@@ -279,7 +319,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       form.set("thbl", String(targetPeriode))
       form.set("periodeUji", String(targetPeriode))
 
-      const respons = await laporMeter(form)
+      const respons = await laporMeter(form, empatDigitKontak)
 
       // Simpan kontak pelapor di perangkat untuk kemudahan bulan depan
       simpanKontakPelaporPerangkat({
@@ -309,6 +349,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   function reset() {
     setNomorLangganan("")
+    setEmpatDigitKontak("")
     setPratinjau(null)
     setStandInput("")
     hapusFoto()
@@ -471,14 +512,34 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       {/* STEP 1: IDENTIFIKASI SAMBUNGAN PELANGGAN */}
       <div className="space-y-3">
         {!pratinjau ? (
-          <InputNomorLangganan
-            id="nomorLangganan"
-            nomor={nomorLangganan}
-            onNomorChange={onNomorChange}
-            onCari={cari}
-            pending={cariPending}
-            tampilkanTersimpan
-          />
+          <div className="space-y-3">
+            <InputNomorLangganan
+              id="nomorLangganan"
+              nomor={nomorLangganan}
+              onNomorChange={onNomorChange}
+              onCari={cari}
+              pending={cariPending}
+              tampilkanTersimpan
+            />
+            <div className="space-y-1.5">
+              <Label htmlFor="verifikasi-kontak-lapor">
+                4 digit terakhir nomor HP terdaftar
+              </Label>
+              <Input
+                id="verifikasi-kontak-lapor"
+                value={empatDigitKontak}
+                onChange={(event) =>
+                  onEmpatDigitKontakChange(event.target.value)
+                }
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={4}
+                disabled={cariPending}
+                placeholder="••••"
+                className="h-11 max-w-40 rounded-xl font-mono tracking-[0.3em]"
+              />
+            </div>
+          </div>
         ) : (
           /* Kartu Identitas Sambungan Tunggal ("Verified Customer Pass") */
           <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-linear-to-br from-emerald-500/[0.07] via-card to-card p-3.5 shadow-2xs sm:p-4 dark:border-emerald-400/25 dark:from-emerald-500/[0.11] dark:via-zinc-900/90 dark:to-zinc-900/90">

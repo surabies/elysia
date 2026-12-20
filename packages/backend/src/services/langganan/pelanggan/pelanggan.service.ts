@@ -15,17 +15,51 @@ import {
   ruteCater,
   sambungKembaliPelanggan,
 } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  assertCrossWilayahMutationAllowed,
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  recordMutasiWilayahAudit,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { sinkronkanRuteDpmSemuaPeriode } from '../../pencatat-meter/rute/rute-dpm-sync.service';
+
+export interface PelangganScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string | null;
+  actorUserId?: string | null;
+}
 
 export class PelangganService {
   /**
    * Pencarian Cepat Pelanggan (NOLG, NPRS, Nama, atau Alamat)
    */
-  async searchPelanggan(keyword: string, limit: number = 30) {
+  async searchPelanggan(
+    keyword: string,
+    limit: number = 30,
+    scopeOpts?: PelangganScopeOptions
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      scopeOpts?.scope,
+      scopeOpts?.pw,
+      'pelanggan.search'
+    );
+    const pwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
     const q = `%${keyword.trim()}%`;
+    const searchCond = or(
+      ilike(pelanggan.nolg, q),
+      ilike(pelanggan.nprs, q),
+      ilike(pelanggan.nama, q),
+      ilike(pelanggan.alamat, q)
+    );
     return db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         nprs: pelanggan.nprs,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
@@ -36,24 +70,18 @@ export class PelangganService {
         noTelp: pelanggan.noTelp,
       })
       .from(pelanggan)
-      .where(
-        or(
-          ilike(pelanggan.nolg, q),
-          ilike(pelanggan.nprs, q),
-          ilike(pelanggan.nama, q),
-          ilike(pelanggan.alamat, q)
-        )
-      )
+      .where(pwCond ? and(pwCond, searchCond) : searchCond)
       .limit(limit);
   }
 
   /**
    * Mengambil Detail Profil Pelanggan Beserta Histori Pembacaan & Rekening DRD
    */
-  async getDetailPelanggan(nolg: string) {
+  async getDetailPelanggan(nolg: string, scopeOpts?: PelangganScopeOptions) {
     const [cust] = await db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         nprs: pelanggan.nprs,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
@@ -77,6 +105,13 @@ export class PelangganService {
     if (!cust) {
       throw new Error(`Pelanggan dengan nomor ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      scopeOpts?.scope,
+      cust.wilayahPelayananKode,
+      'Data pelanggan',
+      'pelanggan.getDetailPelanggan'
+    );
 
     // Riwayat pembacaan 12 bulan terakhir
     const riwayatBaca = await db
@@ -129,15 +164,29 @@ export class PelangganService {
   /**
    * Update Nomor Telepon / WhatsApp Pelanggan (Menu 3.4 No HP Pel)
    */
-  async updateKontak(nolg: string, noTelp: string) {
+  async updateKontak(
+    nolg: string,
+    noTelp: string,
+    scopeOpts?: PelangganScopeOptions
+  ) {
     const [cust] = await db
-      .select({ nolg: pelanggan.nolg })
+      .select({
+        nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, nolg));
 
     if (!cust) {
       throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      scopeOpts?.scope,
+      cust.wilayahPelayananKode,
+      'Kontak pelanggan',
+      'pelanggan.updateKontak'
+    );
 
     const cleanTelp = noTelp ? noTelp.trim() : null;
 
@@ -163,14 +212,27 @@ export class PelangganService {
     q?: string;
     status?: 'ALL' | 'VALID' | 'EMPTY' | 'INVALID';
     ruteKode?: string;
+    pw?: string;
+    scope?: WilayahScopeContext;
     page?: number;
     limit?: number;
   }) {
+    const effectivePws = resolveScopedWilayahList(
+      params.scope,
+      params.pw,
+      'pelanggan.getDaftarValidasiKontak'
+    );
+    const pwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+
     const page = Math.max(1, params.page || 1);
     const limit = Math.min(100, Math.max(5, params.limit || 20));
     const offset = (page - 1) * limit;
 
     const conditions = [];
+    if (pwCond) conditions.push(pwCond);
 
     if (params.q?.trim()) {
       const qText = `%${params.q.trim()}%`;
@@ -202,7 +264,7 @@ export class PelangganService {
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    // 1. Ambil KPI ringkasan (global)
+    // 1. Ambil KPI ringkasan (terfilter sesuai scope wilayah pelayanan)
     const [kpi] = await db
       .select({
         total: sql<number>`count(*)::int`,
@@ -210,7 +272,8 @@ export class PelangganService {
         empty: sql<number>`count(case when ${pelanggan.noTelp} is null or trim(${pelanggan.noTelp}) = '' or trim(${pelanggan.noTelp}) = '-' then 1 end)::int`,
         invalid: sql<number>`count(case when ${pelanggan.noTelp} is not null and trim(${pelanggan.noTelp}) != '' and trim(${pelanggan.noTelp}) != '-' and not (trim(${pelanggan.noTelp}) ~ '^(\\+?628|08)[0-9]{8,11}$') then 1 end)::int`,
       })
-      .from(pelanggan);
+      .from(pelanggan)
+      .where(pwCond);
 
     // 2. Ambil total baris terfilter
     const [filteredCount] = await db
@@ -225,6 +288,7 @@ export class PelangganService {
     const rows = await db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         nprs: pelanggan.nprs,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
@@ -303,11 +367,13 @@ export class PelangganService {
       kesimpulanSurvei?: string;
       fotoSurveiUrl?: string;
       catatan?: string;
+      scope?: WilayahScopeContext;
     }
   ) {
     const [cust] = await db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         tarifKodeLama: pelanggan.tarifKode,
         catatanVerifikasi: pelanggan.catatanVerifikasi,
       })
@@ -317,6 +383,13 @@ export class PelangganService {
     if (!cust) {
       throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      options?.scope,
+      cust.wilayahPelayananKode,
+      'Mutasi golongan tarif pelanggan',
+      'pelanggan.updateGolonganTarif'
+    );
 
     const tglNow = new Date().toISOString().slice(0, 10);
     const auditLog = `[PINDAH TARIF ${tglNow}] ${cust.tarifKodeLama ?? '-'} -> ${tarifKodeBaru}. ` +
@@ -350,15 +423,33 @@ export class PelangganService {
   /**
    * Daftar Pelanggan Tanpa Nomor Meter Valid (no_meter IS NULL) untuk dilengkapi lewat UI
    */
-  async getPelangganTanpaMeterValid(limit: number = 100, offset: number = 0) {
+  async getPelangganTanpaMeterValid(
+    limit: number = 100,
+    offset: number = 0,
+    scopeOpts?: PelangganScopeOptions
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      scopeOpts?.scope,
+      scopeOpts?.pw,
+      'pelanggan.getPelangganTanpaMeterValid'
+    );
+    const pwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+    const whereClause = pwCond
+      ? and(isNull(pelanggan.noMeter), pwCond)
+      : isNull(pelanggan.noMeter);
+
     const [countRow] = await db
       .select({ total: sql<number>`count(*)::int` })
       .from(pelanggan)
-      .where(isNull(pelanggan.noMeter));
+      .where(whereClause);
 
     const rows = await db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         nama: pelanggan.nama,
         ruteKode: pelanggan.ruteKode,
         noMeterAsli: pelanggan.noMeterAsli,
@@ -369,7 +460,7 @@ export class PelangganService {
         catatanVerifikasi: pelanggan.catatanVerifikasi,
       })
       .from(pelanggan)
-      .where(isNull(pelanggan.noMeter))
+      .where(whereClause)
       .orderBy(pelanggan.ruteKode, pelanggan.nolg)
       .limit(limit)
       .offset(offset);
@@ -391,6 +482,7 @@ export class PelangganService {
     ukuran?: string;
     noSegel?: string;
     tglPasang?: Date;
+    scope?: WilayahScopeContext;
   }) {
     const { nolg, noMeterBaru, merk, ukuran, noSegel, tglPasang } = input;
     const cleanNoMeter = noMeterBaru.trim();
@@ -406,6 +498,13 @@ export class PelangganService {
     if (!cust) {
       throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      input.scope,
+      cust.wilayahPelayananKode,
+      'Aset meter pelanggan',
+      'pelanggan.lengkapiNomorMeterValid'
+    );
 
     const [usedByOther] = await db
       .select({ nolg: pelanggan.nolg, nama: pelanggan.nama })
@@ -469,7 +568,27 @@ export class PelangganService {
   /**
    * Jalur Resmi Sambung Kembali Pelanggan DICABUT -> PELANGGAN AKTIF & Masuk DPM Periode Open
    */
-  async sambungKembali(nolg: string, periodeAktif?: string, catatan?: string) {
+  async sambungKembali(
+    nolg: string,
+    periodeAktif?: string,
+    catatan?: string,
+    scopeOpts?: PelangganScopeOptions
+  ) {
+    if (scopeOpts?.scope) {
+      const [cust] = await db
+        .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, nolg));
+      if (!cust) {
+        throw new Error(`Pelanggan dengan nomor langganan ${nolg} tidak ditemukan.`);
+      }
+      assertScopedRecordAccess(
+        scopeOpts.scope,
+        cust.wilayahPelayananKode,
+        'Sambung kembali pelanggan',
+        'pelanggan.sambungKembali'
+      );
+    }
     return sambungKembaliPelanggan({ nolg, periodeAktif, catatan });
   }
 
@@ -507,6 +626,8 @@ export class PelangganService {
     petugasEksekusi?: string;
     tglEksekusi?: string;
     fotoBuktiUrl?: string;
+    scope?: WilayahScopeContext;
+    actorUserId?: string | null;
   }) {
     const {
       nolg,
@@ -549,6 +670,13 @@ export class PelangganService {
         throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
       }
 
+      assertScopedRecordAccess(
+        input.scope,
+        cust.wilayahPelayananKode,
+        'Mutasi pelanggan',
+        'pelanggan.mutasiPelanggan'
+      );
+
       const updateFields: any = {
         updatedAt: new Date(),
       };
@@ -561,15 +689,33 @@ export class PelangganService {
       if (status && status.trim()) updateFields.status = status.trim();
 
       let actualRuteBaru = '';
+      let crossPwMutationInfo: {
+        pwLama: any;
+        pwBaru: any;
+        isCrossPw: boolean;
+      } | null = null;
       if (ruteKodeBaru && ruteKodeBaru.trim()) {
         actualRuteBaru = ruteKodeBaru.trim().toUpperCase();
         const [targetRute] = await tx
-          .select({ kode: ruteCater.kode })
+          .select({
+            kode: ruteCater.kode,
+            wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+          })
           .from(ruteCater)
           .where(and(eq(ruteCater.kode, actualRuteBaru), eq(ruteCater.aktif, true)))
           .for('update');
         if (!targetRute) {
           throw new Error(`Rute tujuan ${actualRuteBaru} tidak ditemukan atau sudah diarsipkan.`);
+        }
+
+        crossPwMutationInfo = assertCrossWilayahMutationAllowed(
+          input.scope,
+          cust.wilayahPelayananKode,
+          targetRute.wilayahPelayananKode ?? cust.wilayahPelayananKode,
+          'pelanggan.mutasiPelanggan'
+        );
+        if (targetRute.wilayahPelayananKode) {
+          updateFields.wilayahPelayananKode = targetRute.wilayahPelayananKode;
         }
 
         const [maxOrder] = await tx
@@ -668,7 +814,35 @@ export class PelangganService {
         .where(eq(pelanggan.nolg, nolg));
 
       if (actualRuteBaru) {
-        await sinkronkanRuteDpmSemuaPeriode(tx, nolg, actualRuteBaru, updateFields.noUrutRute);
+        await sinkronkanRuteDpmSemuaPeriode(
+          tx,
+          nolg,
+          actualRuteBaru,
+          updateFields.noUrutRute,
+          crossPwMutationInfo?.pwBaru
+        );
+        if (crossPwMutationInfo?.isCrossPw) {
+          await recordMutasiWilayahAudit(
+            {
+              entityType: 'PELANGGAN',
+              entityId: nolg,
+              wilayahLama: crossPwMutationInfo.pwLama,
+              wilayahBaru: crossPwMutationInfo.pwBaru,
+              ruteLama: cust.ruteKode ?? null,
+              ruteBaru: actualRuteBaru,
+              alasan:
+                alasanMutasiWilayah ||
+                catatan ||
+                'Mutasi rute pelanggan lintas wilayah pelayanan',
+              actorUserId: input.actorUserId ?? input.scope?.userId ?? null,
+              metadata: {
+                noSuratMutasiWilayah: noSuratMutasiWilayah ?? null,
+                operatorNama,
+              },
+            },
+            tx
+          );
+        }
       }
 
       return {
@@ -687,14 +861,27 @@ export class PelangganService {
     q?: string;
     status?: 'ALL' | 'BER_GPS' | 'TANPA_GPS';
     ruteKode?: string;
+    pw?: string;
+    scope?: WilayahScopeContext;
     page?: number;
     limit?: number;
   }) {
+    const effectivePws = resolveScopedWilayahList(
+      params.scope,
+      params.pw,
+      'pelanggan.getDaftarValidasiGps'
+    );
+    const pwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+
     const page = Math.max(1, params.page || 1);
     const limit = Math.min(100, Math.max(5, params.limit || 20));
     const offset = (page - 1) * limit;
 
     const conditions = [];
+    if (pwCond) conditions.push(pwCond);
 
     if (params.q?.trim()) {
       const qText = `%${params.q.trim()}%`;
@@ -720,14 +907,15 @@ export class PelangganService {
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    // 1. KPI Ringkasan Spasial Global
+    // 1. KPI Ringkasan Spasial (terfilter sesuai scope wilayah pelayanan)
     const [kpi] = await db
       .select({
         total: sql<number>`count(*)::int`,
         berGps: sql<number>`count(case when ${pelanggan.titikLokasi} is not null then 1 end)::int`,
         tanpaGps: sql<number>`count(case when ${pelanggan.titikLokasi} is null then 1 end)::int`,
       })
-      .from(pelanggan);
+      .from(pelanggan)
+      .where(pwCond);
 
     // 2. Total Terfilter
     const [filteredCount] = await db
@@ -742,6 +930,7 @@ export class PelangganService {
     const rows = await db
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         nprs: pelanggan.nprs,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
@@ -791,20 +980,35 @@ export class PelangganService {
     nolg: string,
     lat: number,
     lng: number,
-    options?: { operatorNama?: string; catatan?: string }
+    options?: {
+      operatorNama?: string;
+      catatan?: string;
+      scope?: WilayahScopeContext;
+    }
   ) {
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       throw new Error(`Koordinat GPS tidak valid (${lat}, ${lng}).`);
     }
 
     const [cust] = await db
-      .select({ nolg: pelanggan.nolg, catatanVerifikasi: pelanggan.catatanVerifikasi })
+      .select({
+        nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+        catatanVerifikasi: pelanggan.catatanVerifikasi,
+      })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, nolg));
 
     if (!cust) {
       throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      options?.scope,
+      cust.wilayahPelayananKode,
+      'Koordinat GPS pelanggan',
+      'pelanggan.updateTitikGps'
+    );
 
     const nowIso = new Date().toISOString().slice(0, 10);
     const logLine = `[GEOTAGGING GPS ${nowIso}] Koordinat Terplot: ${lat.toFixed(6)}, ${lng.toFixed(6)} | Petugas: ${options?.operatorNama || 'Admin GIS / Langganan'}${options?.catatan ? ` | Catatan: ${options.catatan}` : ''}`;

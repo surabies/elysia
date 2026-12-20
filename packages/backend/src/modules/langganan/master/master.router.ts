@@ -1,8 +1,23 @@
 import { Elysia, t } from 'elysia';
 import type { AppRole } from '@cater/db';
+import { WilayahValidationError } from '@cater/types';
 import { authPlugin } from "@cater/backend/plugins/auth";
+import {
+  createMasterWilayahPelayanan,
+  listMasterWilayahPelayanan,
+  updateMasterWilayahPelayanan,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import { masterPetugasService } from "@/server/services/master/master-petugas.service";
 import { masterExtendedService } from "@/server/services/master/master-extended.service";
+
+function rethrowIfWilayahError(err: unknown): void {
+  if (
+    err instanceof WilayahValidationError ||
+    (err as { name?: string })?.name === 'WilayahValidationError'
+  ) {
+    throw err;
+  }
+}
 
 const MASTER_READ_ROLES: AppRole[] = [
   'SUPERADMIN',
@@ -33,24 +48,124 @@ const MASTER_WRITE_ROLES: AppRole[] = [
 
 export const masterRouter = new Elysia({ prefix: '/master' })
   .use(authPlugin)
+
+  // 0a. Daftar master wilayah pelayanan dinamis
+  .get(
+    '/wilayah-pelayanan',
+    async ({ query, wilayahScope }) => {
+      const data = await listMasterWilayahPelayanan({
+        scope: wilayahScope,
+        includeStats: query.includeStats === 'true',
+        onlyAllowedForScope: query.onlyAllowed !== 'false',
+      });
+      return {
+        success: true,
+        data,
+        scope: {
+          allowedWilayah: wilayahScope.allowedWilayah,
+          isCrossWilayah: wilayahScope.isCrossWilayah,
+          primaryWilayah: wilayahScope.primaryWilayah,
+          selectedWilayah: wilayahScope.selectedWilayah ?? null,
+        },
+      };
+    },
+    {
+      requireAuth: true,
+      query: t.Object({
+        includeStats: t.Optional(t.String()),
+        onlyAllowed: t.Optional(t.String()),
+      }),
+    }
+  )
+
+  // 0c. Tambah wilayah dari impor/master dinamis (PW7, PW12, dll.)
+  .post(
+    '/wilayah-pelayanan',
+    async ({ body, set }) => {
+      try {
+        const created = await createMasterWilayahPelayanan(body);
+        return { success: true, data: created };
+      } catch (err: any) {
+        rethrowIfWilayahError(err);
+        set.status = 400;
+        return { success: false, error: err.message || 'Gagal menambah wilayah pelayanan.' };
+      }
+    },
+    {
+      requireRole: ['SUPERADMIN'],
+      body: t.Object({
+        kode: t.String({ minLength: 2, pattern: '^[A-Z][A-Z0-9_-]{1,19}$' }),
+        nama: t.Optional(t.String({ minLength: 2 })),
+        namaKantor: t.Optional(t.Nullable(t.String())),
+        alamatKantor: t.Optional(t.Nullable(t.String())),
+        teleponKantor: t.Optional(t.Nullable(t.String())),
+        latitude: t.Optional(t.Nullable(t.Number())),
+        longitude: t.Optional(t.Nullable(t.Number())),
+        aktif: t.Optional(t.Boolean()),
+        urutan: t.Optional(t.Number({ minimum: 1 })),
+      }),
+    }
+  )
+
+  // 0b. Update Metadata Kantor Wilayah Pelayanan (Hanya SUPERADMIN)
+  .put(
+    '/wilayah-pelayanan/:kode',
+    async ({ params: { kode }, body, set }) => {
+      const updated = await updateMasterWilayahPelayanan(kode, body);
+      if (!updated) {
+        set.status = 404;
+        return {
+          success: false,
+          error: `Wilayah pelayanan ${kode} tidak ditemukan.`,
+        };
+      }
+      return { success: true, data: updated };
+    },
+    {
+      requireRole: ['SUPERADMIN'],
+      params: t.Object({ kode: t.String() }),
+      body: t.Object({
+        nama: t.Optional(t.String({ minLength: 2 })),
+        namaKantor: t.Optional(t.Nullable(t.String())),
+        alamatKantor: t.Optional(t.Nullable(t.String())),
+        teleponKantor: t.Optional(t.Nullable(t.String())),
+        latitude: t.Optional(t.Nullable(t.Number())),
+        longitude: t.Optional(t.Nullable(t.Number())),
+        aktif: t.Optional(t.Boolean()),
+      }),
+    }
+  )
+
   .guard({
     requireRole: MASTER_READ_ROLES,
   })
 
   // 1. Daftar seluruh petugas cater
-  .get('/petugas', async () => {
-    const data = await masterPetugasService.getDaftarPetugas();
-    return { success: true, data };
-  })
+  .get(
+    '/petugas',
+    async ({ query, wilayahScope }) => {
+      const data = await masterPetugasService.getDaftarPetugas({
+        scope: wilayahScope,
+        pw: query.pw,
+      });
+      return { success: true, data };
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
+    }
+  )
 
   // 2. Tambah petugas baru
   .post(
     '/petugas',
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
-        const result = await masterPetugasService.tambahPetugas(body);
+        const result = await masterPetugasService.tambahPetugas(body, wilayahScope);
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -61,6 +176,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         nama: t.String({ minLength: 2 }),
         noHp: t.Optional(t.String()),
         aktif: t.Optional(t.Boolean()),
+        wilayahPelayananKode: t.Optional(t.Nullable(t.String())),
       }),
     }
   )
@@ -68,11 +184,12 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 3. Update petugas
   .put(
     '/petugas/:id',
-    async ({ params: { id }, body, set }) => {
+    async ({ params: { id }, body, wilayahScope, set }) => {
       try {
-        const result = await masterPetugasService.updatePetugas(id, body);
+        const result = await masterPetugasService.updatePetugas(id, body, wilayahScope);
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -83,28 +200,42 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         nama: t.Optional(t.String()),
         noHp: t.Optional(t.String()),
         aktif: t.Optional(t.Boolean()),
+        wilayahPelayananKode: t.Optional(t.Nullable(t.String())),
       }),
     }
   )
 
   // 4. Daftar rute dan pemetaan penugasan
-  .get('/pemetaan-petugas', async () => {
-    const data = await masterPetugasService.getPemetaanRute();
-    return { success: true, data };
-  })
+  .get(
+    '/pemetaan-petugas',
+    async ({ query, wilayahScope }) => {
+      const data = await masterPetugasService.getPemetaanRute({
+        scope: wilayahScope,
+        pw: query.pw,
+      });
+      return { success: true, data };
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
+    }
+  )
 
   // 5. Assign satu rute ke petugas
   .post(
     '/pemetaan-petugas/assign',
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
         const result = await masterPetugasService.assignRute(
           body.ruteKode,
           body.petugasId ?? null,
-          body.statusSementara ?? false
+          body.statusSementara ?? false,
+          wilayahScope
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -121,11 +252,15 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 5b. Update urutan rute baca petugas
   .post(
     '/pemetaan-petugas/urutan-rute',
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
-        const result = await masterPetugasService.updateUrutanRutePetugas(body.items);
+        const result = await masterPetugasService.updateUrutanRutePetugas(
+          body.items,
+          wilayahScope
+        );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -145,14 +280,16 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 6. Batch assign rute ke petugas
   .post(
     '/pemetaan-petugas/batch-assign',
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
         const result = await masterPetugasService.batchAssignRute(
           body.ruteKodes,
-          body.petugasId ?? null
+          body.petugasId ?? null,
+          wilayahScope
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -168,25 +305,35 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 7. Ambil urutan langkah jalan rute
   .get(
     '/urut',
-    async ({ query }) => {
-      const ruteKode = (query as any)?.ruteKode ?? 'CD104';
-      const data = await masterExtendedService.getUrutanRute(ruteKode);
+    async ({ query, wilayahScope }) => {
+      const data = await masterExtendedService.getUrutanRute(query.ruteKode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      });
       return { success: true, data };
+    },
+    {
+      query: t.Object({
+        ruteKode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
+      }),
     }
   )
 
   // 8. Simpan urutan langkah baru rute
   .post(
     '/urut',
-    async ({ body, set }) => {
+    async ({ body, wilayahScope, set }) => {
       try {
         const result = await masterExtendedService.simpanUrutanRute(
           body.ruteKode,
           body.items,
-          body.periode ?? '202611'
+          body.periode ?? '202611',
+          wilayahScope
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -298,19 +445,27 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 11. Manajemen User (Hanya Superadmin & Otoritas Berwenang)
   .get(
     '/users',
-    async () => {
-      const data = await masterExtendedService.getDaftarUsers();
+    async ({ query, wilayahScope }) => {
+      const data = await masterExtendedService.getDaftarUsers({
+        scope: wilayahScope,
+        pw: query.pw,
+        wilayahKerja: query.wilayahKerja,
+      });
       return { success: true, data };
     },
     {
       requireRole: ['SUPERADMIN', 'EXECUTIVE', 'VERIFIKATOR_3', 'DIREKSI', 'SENIOR_MANAGER'],
+      query: t.Object({
+        pw: t.Optional(t.String()),
+        wilayahKerja: t.Optional(t.String()),
+      }),
     }
   )
 
   // 11b. Update Peran & Status User (Hanya Superadmin & Otoritas Berwenang)
   .put(
     '/users/:id/role',
-    async ({ params, body, set }: any) => {
+    async ({ params, body, user, wilayahScope, set }: any) => {
       try {
         const result = await masterExtendedService.updateUserRoleAndStatus(
           params.id,
@@ -319,13 +474,20 @@ export const masterRouter = new Elysia({ prefix: '/master' })
           {
             bagian: body.bagian,
             wilayahKerja: body.wilayahKerja,
+            wilayahScopes: body.wilayahScopes,
             jabatanNama: body.jabatanNama,
             unitKerja: body.unitKerja,
             level: body.level,
+            alasanMutasiWilayah: body.alasanMutasiWilayah,
+          },
+          {
+            scope: wilayahScope,
+            actorUserId: user?.id ?? null,
           }
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -337,9 +499,11 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         status: t.Optional(t.Union([t.Literal('AKTIF'), t.Literal('NONAKTIF')])),
         bagian: t.Optional(t.String()),
         wilayahKerja: t.Optional(t.String()),
+        wilayahScopes: t.Optional(t.Array(t.String())),
         jabatanNama: t.Optional(t.String()),
         unitKerja: t.Optional(t.String()),
         level: t.Optional(t.String()),
+        alasanMutasiWilayah: t.Optional(t.String()),
       }),
     }
   )
@@ -347,11 +511,15 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 11c. Tambah Pengguna Baru (Hanya Superadmin & Direksi)
   .post(
     '/users',
-    async ({ body, set }: any) => {
+    async ({ body, user, wilayahScope, set }: any) => {
       try {
-        const result = await masterExtendedService.createUser(body);
+        const result = await masterExtendedService.createUser(body, {
+          scope: wilayahScope,
+          actorUserId: user?.id ?? null,
+        });
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -368,6 +536,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         level: t.Optional(t.String()),
         bagian: t.Optional(t.String()),
         wilayahKerja: t.Optional(t.String()),
+        wilayahScopes: t.Optional(t.Array(t.String())),
         jabatanNama: t.Optional(t.String()),
         unitKerja: t.Optional(t.String()),
         noHp: t.Optional(t.String()),

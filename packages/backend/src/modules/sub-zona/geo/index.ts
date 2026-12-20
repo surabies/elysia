@@ -3,19 +3,23 @@ import { sql, eq, desc, count } from "drizzle-orm";
 import { db, places } from "@cater/db";
 import { authPlugin } from "@/server/plugins/auth";
 import { mapService } from "@/server/services/geo/map.service";
+import { INTERNAL_ROLES } from "@cater/backend/lib/auth/access-control";
 
 export const geoModule = new Elysia({ prefix: "/peta-spasial" })
   .use(authPlugin)
+  .guard({ requireRole: [...INTERNAL_ROLES] })
   // GIS Monitoring Spasial (Peta Pelanggan, Lokasi Catat, & Anti-Nembak Meter)
   .get(
     "/gis-monitoring",
-    async ({ query }) => {
+    async ({ query, wilayahScope }) => {
       const data = await mapService.getMonitoringSpasial({
         thbl: query.thbl,
         ruteKode: query.ruteKode,
         hanyaAnomali: query.hanyaAnomali === "true",
         hanyaGeofenceAlert: query.hanyaGeofenceAlert === "true",
         limit: query.limit ? Number(query.limit) : 500,
+        scope: wilayahScope,
+        pw: query.pw,
       });
       return { success: true, data };
     },
@@ -26,15 +30,17 @@ export const geoModule = new Elysia({ prefix: "/peta-spasial" })
         hanyaAnomali: t.Optional(t.String()),
         hanyaGeofenceAlert: t.Optional(t.String()),
         limit: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
       }),
     },
   )
   .get(
     "/gis-geojson",
-    async ({ query }) => {
+    async ({ query, wilayahScope }) => {
       const geojson = await mapService.getPelangganGeoJson(
         query.ruteKode,
         query.thbl,
+        { scope: wilayahScope, pw: query.pw },
       );
       return geojson;
     },
@@ -42,17 +48,21 @@ export const geoModule = new Elysia({ prefix: "/peta-spasial" })
       query: t.Object({
         thbl: t.Optional(t.String()),
         ruteKode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     },
   )
   // Poligon Persil & Jejak Bangunan untuk Magnetic Snapping
   .get(
     "/cadastral-parcels",
-    async ({ query }) => {
+    async ({ query, wilayahScope }) => {
       const lat = Number(query.lat);
       const lng = Number(query.lng);
       const radius = query.radius ? Number(query.radius) : 150;
-      const data = await mapService.getCadastralParcels(lat, lng, radius);
+      const data = await mapService.getCadastralParcels(lat, lng, radius, {
+        scope: wilayahScope,
+        pw: query.pw,
+      });
       return { success: true, ...data };
     },
     {
@@ -60,6 +70,7 @@ export const geoModule = new Elysia({ prefix: "/peta-spasial" })
         lat: t.Numeric(),
         lng: t.Numeric(),
         radius: t.Optional(t.Numeric()),
+        pw: t.Optional(t.String()),
       }),
     },
   )

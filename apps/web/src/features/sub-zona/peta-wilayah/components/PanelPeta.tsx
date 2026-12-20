@@ -77,6 +77,9 @@ interface PanelPetaProps {
   jumlahPengaduan: number
   jumlahRute: number
   sumberAirFeatures?: FC["features"]
+  surveyCoverageNotice: string
+  assetCoverageNotice: string
+  assetScopeAvailable: boolean
 }
 
 const formatAngka = new Intl.NumberFormat("id-ID")
@@ -111,7 +114,8 @@ function labelBulan(bulan: string) {
 async function eksporLaporan(
   ringkasan: RingkasanLaporanPeta,
   statistikPipa: StatistikPipaJaringan,
-  statistikStatus: StatistikStatusPelanggan
+  statistikStatus: StatistikStatusPelanggan,
+  assetScopeAvailable: boolean
 ) {
   if (typeof window === "undefined") return
   const XLSX = await import("xlsx")
@@ -132,9 +136,15 @@ async function eksporLaporan(
 
   // Sheet 2: Jaringan Pipa & Aset
   const ringkasPipa = [
-    { Parameter: "Total Panjang Pipa (km)", Nilai: statistikPipa.totalPanjangKm },
-    { Parameter: "Total Segmen GIS", Nilai: statistikPipa.totalSegmen },
-    { Parameter: "Instalasi Sumber Air & Booster", Nilai: statistikPipa.totalSumberAir },
+    {
+      Parameter: "Cakupan aset",
+      Nilai: assetScopeAvailable
+        ? "Seluruh cakupan; belum dipetakan per PW"
+        : "Tidak tersedia untuk scope terpilih",
+    },
+    { Parameter: "Total Panjang Pipa (km)", Nilai: assetScopeAvailable ? statistikPipa.totalPanjangKm : "Tidak tersedia" },
+    { Parameter: "Total Segmen GIS", Nilai: assetScopeAvailable ? statistikPipa.totalSegmen : "Tidak tersedia" },
+    { Parameter: "Instalasi Sumber Air & Booster", Nilai: assetScopeAvailable ? statistikPipa.totalSumberAir : "Tidak tersedia" },
     ...statistikPipa.panjangPerMaterial.map((m) => ({
       Parameter: `Panjang Material ${m.material} (km)`,
       Nilai: m.panjangKm,
@@ -172,6 +182,9 @@ export function PanelPeta({
   jumlahPengaduan,
   jumlahRute,
   sumberAirFeatures = [],
+  surveyCoverageNotice,
+  assetCoverageNotice,
+  assetScopeAvailable,
 }: PanelPetaProps) {
   const [tabAktif, setTabAktif] = React.useState("layer")
   const [cariKebocoran, setCariKebocoran] = React.useState("")
@@ -190,7 +203,12 @@ export function PanelPeta({
   async function unduhLaporan() {
     setSedangEkspor(true)
     try {
-      await eksporLaporan(ringkasan, statistikPipa, statistikStatus)
+      await eksporLaporan(
+        ringkasan,
+        statistikPipa,
+        statistikStatus,
+        assetScopeAvailable
+      )
       toast.success("Laporan berhasil diekspor ke Excel")
     } catch (error) {
       console.error("Gagal mengekspor laporan peta:", error)
@@ -310,6 +328,13 @@ export function PanelPeta({
                 </span>
               </AccordionTrigger>
               <AccordionContent className="px-3 pb-3 pt-1 space-y-2">
+                <div
+                  className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-muted-foreground"
+                  role="note"
+                >
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                  <span>{surveyCoverageNotice}</span>
+                </div>
                 <div className="space-y-1.5 divide-y divide-border/40">
                   {/* Pelanggan Aktif */}
                   <label className="flex items-center justify-between gap-2 pt-1.5 cursor-pointer text-xs">
@@ -410,6 +435,13 @@ export function PanelPeta({
                 </span>
               </AccordionTrigger>
               <AccordionContent className="px-3 pb-3 pt-1 space-y-2">
+                <div
+                  className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-muted-foreground"
+                  role="note"
+                >
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+                  <span>{assetCoverageNotice}</span>
+                </div>
                 <div className="space-y-1.5 divide-y divide-border/40 text-xs">
                   {/* Layer Pipa Jaringan */}
                   <div className="space-y-1.5 pt-1">
@@ -417,13 +449,16 @@ export function PanelPeta({
                       <div className="flex items-center gap-2">
                         <Checkbox
                           checked={visibilitas.pipa}
+                          disabled={!assetScopeAvailable}
                           onCheckedChange={(c) => onVisibilitasChange("pipa", c === true)}
                         />
                         <span className="h-1 w-3 rounded-full bg-sky-500" />
                         <span className="font-medium text-foreground">Pipa Distribusi &amp; Transmisi</span>
                       </div>
                       <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {statistikPipa.totalPanjangKm} km
+                        {assetScopeAvailable
+                          ? `${statistikPipa.totalPanjangKm} km`
+                          : "—"}
                       </span>
                     </label>
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pl-6 text-[10px] text-muted-foreground">
@@ -455,13 +490,16 @@ export function PanelPeta({
                     <div className="flex items-center gap-2">
                       <Checkbox
                         checked={visibilitas.sumberAir}
+                        disabled={!assetScopeAvailable}
                         onCheckedChange={(c) => onVisibilitasChange("sumberAir", c === true)}
                       />
                       <span className="size-2.5 rounded-full bg-blue-600" />
                       <span className="font-medium text-foreground">IPA &amp; Pompa Booster (BSP)</span>
                     </div>
                     <span className="text-[11px] text-muted-foreground tabular-nums">
-                      {statistikPipa.totalSumberAir} unit
+                      {assetScopeAvailable
+                        ? `${statistikPipa.totalSumberAir} unit`
+                        : "—"}
                     </span>
                   </label>
 
@@ -558,6 +596,13 @@ export function PanelPeta({
           value="pipa"
           className="min-h-0 flex-1 overflow-y-auto p-3 m-0 space-y-4"
         >
+          <div
+            className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-muted-foreground"
+            role="note"
+          >
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+            <span>{assetCoverageNotice}</span>
+          </div>
           {/* Ringkasan Jaringan */}
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -566,13 +611,21 @@ export function PanelPeta({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <Metric
                 label="Panjang Jaringan"
-                value={`${statistikPipa.totalPanjangKm} km`}
-                detail={`${formatAngka.format(statistikPipa.totalSegmen)} segmen GIS`}
+                value={assetScopeAvailable ? `${statistikPipa.totalPanjangKm} km` : "—"}
+                detail={
+                  assetScopeAvailable
+                    ? `${formatAngka.format(statistikPipa.totalSegmen)} segmen GIS`
+                    : "Belum tersedia per wilayah"
+                }
               />
               <Metric
                 label="Fasilitas Air"
-                value={`${statistikPipa.totalSumberAir} Unit`}
-                detail="3 IPA + 4 BSP + 1 MA"
+                value={assetScopeAvailable ? `${statistikPipa.totalSumberAir} Unit` : "—"}
+                detail={
+                  assetScopeAvailable
+                    ? "Cakupan seluruh master aset"
+                    : "Belum tersedia per wilayah"
+                }
               />
             </div>
           </div>
@@ -583,7 +636,15 @@ export function PanelPeta({
               Distribusi Material Pipa
             </h3>
             <div className="mt-2 space-y-2">
-              {statistikPipa.panjangPerMaterial.map((m) => {
+              {!assetScopeAvailable ? (
+                <p className="text-xs text-muted-foreground">
+                  Statistik material belum tersedia untuk wilayah pelayanan terpilih.
+                </p>
+              ) : statistikPipa.panjangPerMaterial.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Belum ada data material pipa.
+                </p>
+              ) : statistikPipa.panjangPerMaterial.map((m) => {
                 const persen = Math.round((m.panjangKm / (statistikPipa.totalPanjangKm || 1)) * 100)
                 return (
                   <div key={m.material} className="rounded-lg border border-border p-2 bg-card">
@@ -617,92 +678,33 @@ export function PanelPeta({
               Klik instalasi untuk memfokuskan kamera peta
             </p>
             <div className="mt-2 space-y-1.5">
-              {(sumberAirFeatures.length > 0
-                ? sumberAirFeatures
-                : [
-                    {
-                      properties: {
-                        id: "IPA_BADAK_SINGA",
-                        nama: "IPA Badak Singa (Pusat)",
-                        tipe: "IPA",
-                        kapasitasLps: 1800,
-                        latitude: -6.8992,
-                        longitude: 107.6105,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "IPA_CIKALONG",
-                        nama: "IPA Cikalong",
-                        tipe: "IPA",
-                        kapasitasLps: 600,
-                        latitude: -7.0251,
-                        longitude: 107.5682,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "BSP01",
-                        nama: "Booster Pump BSP 01",
-                        tipe: "BOOSTER_PUMP",
-                        kapasitasLps: 150,
-                        latitude: -6.9245,
-                        longitude: 107.6189,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "BSP03",
-                        nama: "Booster Pump BSP 03 (Lengkong)",
-                        tipe: "BOOSTER_PUMP",
-                        kapasitasLps: 120,
-                        latitude: -6.9312,
-                        longitude: 107.6251,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "BSP05",
-                        nama: "Booster Pump BSP 05 (Cigereleng)",
-                        tipe: "BOOSTER_PUMP",
-                        kapasitasLps: 100,
-                        latitude: -6.9450,
-                        longitude: 107.6120,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "BSP06",
-                        nama: "Booster Pump BSP 06 (Astana Anyar)",
-                        tipe: "BOOSTER_PUMP",
-                        kapasitasLps: 110,
-                        latitude: -6.9295,
-                        longitude: 107.5998,
-                      },
-                    },
-                    {
-                      properties: {
-                        id: "MA_CISURUPAN",
-                        nama: "Mata Air Cisurupan",
-                        tipe: "MATA_AIR",
-                        kapasitasLps: 50,
-                        latitude: -6.9150,
-                        longitude: 107.6890,
-                      },
-                    },
-                  ]
-              ).map((feat: any) => {
-                const p = feat.properties || {}
+              {sumberAirFeatures.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {assetScopeAvailable
+                    ? "Belum ada data sumber air pada master aset."
+                    : "Data sumber air tidak ditampilkan sebelum pemetaan wilayah tersedia."}
+                </p>
+              ) : sumberAirFeatures.map((feat, index) => {
+                const p = feat.properties ?? {}
+                const id = String(p.id ?? index)
+                const nama =
+                  typeof p.nama === "string" ? p.nama : "Instalasi tanpa nama"
+                const latitude = Number(p.latitude)
+                const longitude = Number(p.longitude)
+                const kapasitas =
+                  typeof p.kapasitasLps === "number" && p.kapasitasLps > 0
+                    ? `${p.kapasitasLps} L/detik`
+                    : "-"
                 const isIpa = p.tipe === "IPA"
                 return (
                   <button
-                    key={p.id}
+                    key={id}
                     type="button"
                     onClick={() => {
-                      if (p.longitude && p.latitude) {
+                      if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
                         onFokus({
-                          longitude: Number(p.longitude),
-                          latitude: Number(p.latitude),
+                          longitude,
+                          latitude,
                           zoom: 16,
                         })
                       }
@@ -715,11 +717,11 @@ export function PanelPeta({
                           className={`size-2 rounded-full ${isIpa ? "bg-blue-600" : "bg-amber-500"}`}
                         />
                         <span className="text-xs font-semibold text-foreground truncate">
-                          {p.nama}
+                          {nama}
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-muted-foreground truncate">
-                        Kapasitas: {p.kapasitasLps ? `${p.kapasitasLps} L/detik` : "-"}
+                        Kapasitas: {kapasitas}
                       </p>
                     </div>
                     <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground">

@@ -12,6 +12,12 @@ import { TabProfilAkun } from './TabProfilAkun';
 import { authClient, useSession } from '@/lib/auth-client';
 import type { WilayahPelayananId, ProfilPenggunaConfig } from '../types';
 
+interface PengaturanAkunViewProps {
+  initialWilayahValue: WilayahPelayananId;
+  initialWilayahLabel: string;
+  initialRoles: string[];
+}
+
 async function kompresGambarBrowser(file: File, maxSize: number = 256, quality: number = 0.82): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -46,7 +52,11 @@ async function kompresGambarBrowser(file: File, maxSize: number = 256, quality: 
   });
 }
 
-export function PengaturanAkunView() {
+export function PengaturanAkunView({
+  initialWilayahValue,
+  initialWilayahLabel,
+  initialRoles,
+}: PengaturanAkunViewProps) {
   const router = useRouter();
   const { data: session } = useSession();
 
@@ -57,12 +67,12 @@ export function PengaturanAkunView() {
 
   const defaultProfilConfig: ProfilPenggunaConfig = {
     fotoProfil: null,
-    namaPetugas: 'Wisnu Yoga Pratama',
-    nppPetugas: 'DIR-BILL-2026-09',
-    emailPetugas: 'admin.billing@tirtawening.co.id',
-    rolePengguna: 'SUPERADMIN',
-    jabatanDinas: 'Administrator Billing & Verifikasi Utama',
-    wilayahDinas: 'WILAYAH_1',
+    namaPetugas: session?.user?.name || 'Nama belum tersedia',
+    nppPetugas: 'Belum tersedia',
+    emailPetugas: session?.user?.email || 'Email belum tersedia',
+    rolePengguna: initialRoles.length > 0 ? initialRoles.join(', ') : 'Tidak tersedia',
+    jabatanDinas: 'Belum tersedia',
+    wilayahDinas: initialWilayahValue,
   };
   const [profilOverrides, setProfilOverrides] = React.useState<
     Partial<ProfilPenggunaConfig>
@@ -72,8 +82,7 @@ export function PengaturanAkunView() {
     fotoProfil: session?.user?.image ?? defaultProfilConfig.fotoProfil,
     namaPetugas: session?.user?.name || defaultProfilConfig.namaPetugas,
     emailPetugas: session?.user?.email || defaultProfilConfig.emailPetugas,
-    rolePengguna:
-      (session?.user as any)?.role || defaultProfilConfig.rolePengguna,
+    rolePengguna: defaultProfilConfig.rolePengguna,
     ...profilOverrides,
   };
   function setProfilField<K extends keyof ProfilPenggunaConfig>(
@@ -113,8 +122,11 @@ export function PengaturanAkunView() {
   };
 
   const handleResetDefault = () => {
-    setProfilField('wilayahDinas', 'WILAYAH_1');
-    triggerToast('Reset Default', 'Penugasan wilayah dikembalikan ke Wilayah 1.');
+    setProfilField('wilayahDinas', initialWilayahValue);
+    triggerToast(
+      'Reset Penugasan',
+      'Penugasan wilayah dikembalikan sesuai hak akses akun resmi.'
+    );
   };
 
   const handleFotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -223,6 +235,7 @@ export function PengaturanAkunView() {
           rolePengguna={profilConfig.rolePengguna}
           jabatanDinas={profilConfig.jabatanDinas}
           wilayahDinas={profilConfig.wilayahDinas}
+          wilayahScopeLabel={initialWilayahLabel}
           isUploadingFoto={isUploadingFoto}
           isDeletingFoto={isDeletingFoto}
           onFotoUpload={handleFotoUpload}

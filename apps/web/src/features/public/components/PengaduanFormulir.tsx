@@ -401,7 +401,7 @@ export function PengaduanForm({
             <p className="leading-relaxed">
               Laporan ini juga otomatis terarsip di akun Anda.{" "}
               <Link
-                href="/akun"
+                href="/pengaduan-air"
                 className="font-semibold underline underline-offset-2"
               >
                 Lihat riwayat akun
@@ -415,7 +415,7 @@ export function PengaduanForm({
             <p className="leading-relaxed">
               Nomor tiket sudah tersimpan otomatis di perangkat ini, atau{" "}
               <Link
-                href="/daftar?callbackUrl=/akun"
+                href="/daftar?callbackUrl=/pengaduan-air"
                 className="font-semibold text-[#0070f3] underline underline-offset-2 dark:text-sky-400"
               >
                 daftar akun warga

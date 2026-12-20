@@ -19,7 +19,10 @@ import {
   rekeningDrd,
   waterMeterMutasi,
   periodePenagihan,
+  periodePenagihanWilayah,
 } from "@cater/db";
+import type { WilayahScopeContext } from "@cater/types";
+import { assertScopedRecordAccess } from "@cater/backend/lib/auth/wilayah-scope";
 import {
   periksaJendelaLaporMandiri,
   evaluasiGeofenceMandiri,
@@ -27,6 +30,13 @@ import {
 import { evaluasiAnomaliBaris } from "@cater/backend/domain/cater/anomali-evaluator";
 import { aturanAnomaliService } from "@/server/services/cater/aturan-anomali.service";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@cater/backend/lib/cloudinary";
+import {
+  cekBatasPercobaan,
+  catatKegagalanPercobaan,
+  PublicLookupError,
+  resetPercobaan,
+  verifikasiEmpatDigitKontak,
+} from "@cater/backend/lib/public-rate-limiter";
 
 export interface SubmitLaporanMandiriInput {
   thbl: string;
@@ -39,6 +49,7 @@ export interface SubmitLaporanMandiriInput {
   channel?: "WEB_PORTAL" | "MOBILE_APP";
   ipAddress?: string;
   userAgent?: string;
+  empatDigitKontak?: string;
 }
 
 export interface VerifikasiMandiriInput {
@@ -50,6 +61,59 @@ export interface VerifikasiMandiriInput {
 }
 
 export class MandiriService {
+  async cekStatusLaporanPublic(
+    nolg: string,
+    thbl: string,
+    empatDigitKontak: string,
+    ip: string
+  ) {
+    const cleanNolg = nolg.trim().toUpperCase();
+    const batas = cekBatasPercobaan(ip, cleanNolg);
+    if (!batas.boleh) {
+      throw new PublicLookupError(
+        `Terlalu banyak percobaan verifikasi. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
+        429
+      );
+    }
+
+    const [cust] = await db
+      .select({ noTelp: pelanggan.noTelp })
+      .from(pelanggan)
+      .where(eq(pelanggan.nolg, cleanNolg))
+      .limit(1);
+    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
+      catatKegagalanPercobaan(ip, cleanNolg);
+      throw new PublicLookupError(
+        'Nomor langganan atau verifikasi kontak tidak valid.',
+        403
+      );
+    }
+    resetPercobaan(ip, cleanNolg);
+
+    const [laporan] = await db
+      .select({
+        thbl: caterMandiriPelanggan.thbl,
+        statusVerifikasi: caterMandiriPelanggan.statusVerifikasi,
+        alasanPenolakan: caterMandiriPelanggan.alasanPenolakan,
+        createdAt: caterMandiriPelanggan.createdAt,
+        verifiedAt: caterMandiriPelanggan.verifiedAt,
+        stma: caterMandiriPelanggan.stma,
+        fotoMeterUrl: caterMandiriPelanggan.fotoMeterUrl,
+        pakaiM3: caterMandiriPelanggan.pakaiM3,
+      })
+      .from(caterMandiriPelanggan)
+      .where(
+        and(
+          eq(caterMandiriPelanggan.nolg, cleanNolg),
+          eq(caterMandiriPelanggan.thbl, thbl)
+        )
+      )
+      .orderBy(desc(caterMandiriPelanggan.createdAt))
+      .limit(1);
+
+    return laporan ?? null;
+  }
+
   /**
    * Pelanggan mengirimkan hasil baca meter mandiri (Web / Mobile)
    * Mengunci aturan tanggal 1-25 WIB dan evaluasi radius geofence
@@ -66,7 +130,36 @@ export class MandiriService {
       channel = "WEB_PORTAL",
       ipAddress,
       userAgent,
+      empatDigitKontak = "",
     } = input;
+
+    const cleanNolg = nolg.trim().toUpperCase();
+    const batas = cekBatasPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
+    if (!batas.boleh) {
+      throw new PublicLookupError(
+        `Terlalu banyak percobaan verifikasi. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
+        429
+      );
+    }
+
+    const [cust] = await db
+      .select({
+        nolg: pelanggan.nolg,
+        noTelp: pelanggan.noTelp,
+        titikLokasi: pelanggan.titikLokasi,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
+      .from(pelanggan)
+      .where(eq(pelanggan.nolg, cleanNolg));
+
+    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
+      catatKegagalanPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
+      throw new PublicLookupError(
+        "Nomor langganan atau verifikasi kontak tidak valid.",
+        403
+      );
+    }
+    resetPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
 
     // 1. Validasi Jendela Waktu Pelaporan Mandiri (1-25 WIB)
     const jendela = periksaJendelaLaporMandiri(new Date());
@@ -124,16 +217,24 @@ export class MandiriService {
       );
     }
 
-    // 4. Validasi Keberadaan Pelanggan
-    const [cust] = await db
-      .select({ nolg: pelanggan.nolg, titikLokasi: pelanggan.titikLokasi })
-      .from(pelanggan)
-      .where(eq(pelanggan.nolg, nolg));
-
-    if (!cust) {
-      throw new Error(
-        `Nomor Langganan ${nolg} tidak ditemukan dalam database.`,
-      );
+    if (cust.wilayahPelayananKode) {
+      const [pwPeriodeRow] = await db
+        .select({ status: periodePenagihanWilayah.status })
+        .from(periodePenagihanWilayah)
+        .where(
+          and(
+            eq(periodePenagihanWilayah.periode, targetThbl),
+            eq(
+              periodePenagihanWilayah.wilayahPelayananKode,
+              cust.wilayahPelayananKode
+            )
+          )
+        );
+      if (pwPeriodeRow?.status === "TERKUNCI") {
+        throw new Error(
+          `Pelaporan mandiri wilayah ${cust.wilayahPelayananKode} untuk periode ${targetThbl} telah ditutup (cut-off / terkunci).`
+        );
+      }
     }
 
     // 3. Evaluasi Jarak Spasial Geofence
@@ -300,7 +401,10 @@ export class MandiriService {
    * APPROVE: Memperbarui cater_baca_meter dan meng-override kode DK (2) menjadi STAND-KONSUMEN (Z)
    * REJECT: Menyimpan alasan penolakan
    */
-  async verifikasiLaporanMandiri(input: VerifikasiMandiriInput) {
+  async verifikasiLaporanMandiri(
+    input: VerifikasiMandiriInput,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { mandiriId, action, standDilaporkan, alasanPenolakan, userId } =
       input;
 
@@ -312,6 +416,22 @@ export class MandiriService {
     if (!mandiri) {
       throw new Error(`Data laporan mandiri ${mandiriId} tidak ditemukan.`);
     }
+
+    const [pelInfo] = await db
+      .select({
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+        ruteKode: pelanggan.ruteKode,
+      })
+      .from(pelanggan)
+      .where(eq(pelanggan.nolg, mandiri.nolg))
+      .limit(1);
+
+    assertScopedRecordAccess(
+      options?.scope,
+      pelInfo?.wilayahPelayananKode,
+      `Verifikasi laporan mandiri ${mandiriId}`,
+      "mandiri.verify"
+    );
 
     const stmaMandiri = standDilaporkan ?? Number(mandiri.stma);
 
@@ -450,12 +570,21 @@ export class MandiriService {
         versi
       );
 
+      const snapshotPw =
+        existingCater?.wilayahPelayananKode ??
+        pelInfo?.wilayahPelayananKode ??
+        null;
+      const ruteKodeFinal =
+        existingCater?.ruteKode ?? pelInfo?.ruteKode ?? null;
+
       await tx
         .insert(caterBacaMeter)
         .values({
           id: finalCaterId,
           thbl: mandiri.thbl,
           nolg: mandiri.nolg,
+          wilayahPelayananKode: snapshotPw,
+          ruteKode: ruteKodeFinal,
           stml: String(stml),
           stma: String(stmaMandiri),
           pakaiM3: String(pakaiM3),
@@ -478,6 +607,8 @@ export class MandiriService {
         .onConflictDoUpdate({
           target: caterBacaMeter.id,
           set: {
+            ...(snapshotPw ? { wilayahPelayananKode: snapshotPw } : {}),
+            ...(ruteKodeFinal ? { ruteKode: ruteKodeFinal } : {}),
             stml: String(stml),
             stma: String(stmaMandiri),
             pakaiM3: String(pakaiM3),

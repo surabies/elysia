@@ -379,7 +379,7 @@ export function RadarWilayahSection() {
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-50 px-3 py-1 text-xs font-semibold text-cyan-700 border border-cyan-200/80 mb-3">
             <Layers className="h-3.5 w-3.5 text-cyan-600" />
-            <span>Sistem Pemantauan Spasial & SCADA</span>
+            <span>Contoh tampilan pemantauan spasial</span>
           </div>
           <h2
             id="radar-wilayah-title"
@@ -388,9 +388,17 @@ export function RadarWilayahSection() {
             Radar Distribusi Air Kota Bandung
           </h2>
           <p className="mt-2 text-sm md:text-base text-slate-600 max-w-2xl">
-            Pantau kondisi tekanan pipa dan status aliran air bersih secara real-time
-            di 6 Pelayanan Wilayah dan zonasi distribusi perpipaan Kota Bandung.
+            Contoh antarmuka pemantauan tekanan pipa dan status aliran air di enam
+            wilayah pelayanan. Data pada bagian ini belum terhubung ke sumber aktual.
           </p>
+        </div>
+
+        <div
+          role="note"
+          className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <strong>Data simulasi:</strong> status, tekanan, zona, dan cakupan di bawah
+          hanya contoh tampilan, bukan kondisi operasional atau pemetaan resmi PW1-PW6.
         </div>
 
         <Link

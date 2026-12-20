@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { user } from './auth';
 import { pelanggan } from './pelanggan';
+import { wilayahPelayanan } from './wilayah';
 
 // 1. Enums Pengaduan
 export const klasifikasiPengaduanEnum = pgEnum('klasifikasi_pengaduan_enum', [
@@ -77,6 +78,10 @@ export const pengaduan = pgTable(
       .$defaultFn(() => crypto.randomUUID()),
     nomorTiket: varchar('nomor_tiket', { length: 30 }).notNull().unique(), // Format Standar: [KODE][WILAYAH][TANGGAL][URUT] (14 Karakter, mis. BP012611190001)
     clientRequestId: varchar('client_request_id', { length: 100 }).unique(),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
     pelangganId: varchar('pelanggan_id', { length: 20 }).references(() => pelanggan.nolg),
     nomorLangganan: varchar('nomor_langganan', { length: 20 }),
     klasifikasi: klasifikasiPengaduanEnum('klasifikasi')
@@ -118,6 +123,7 @@ export const pengaduan = pgTable(
   },
   (table) => [
     index('pengaduan_nomor_tiket_idx').on(table.nomorTiket),
+    index('pengaduan_wilayah_pelayanan_idx').on(table.wilayahPelayananKode),
     index('pengaduan_pelanggan_idx').on(table.pelangganId),
     index('pengaduan_nomor_langganan_idx').on(table.nomorLangganan),
     index('pengaduan_jenis_status_idx').on(table.jenis, table.status),

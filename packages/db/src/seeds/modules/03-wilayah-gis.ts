@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { db, conn } from '../../client';
 import { areaLayanan, places, pelanggan } from '../../schema';
+import { normalizeWilayahPelayananKode } from '@cater/types';
 import type { SeedModule, SeedOptions } from '../types';
 
 function normalizeName(str: string): string {
@@ -52,10 +53,13 @@ export async function seedWilayahAndGis(options?: { verbose?: boolean }) {
 
       mergedList.push({
         kodeDesa,
+        wilayahPelayananKode: dllProps.WILAYAH
+          ? normalizeWilayahPelayananKode(dllProps.WILAYAH)
+          : null,
         kelurahan: rawKel,
         kecamatan: rawKec || dllProps.KECAMATAN || 'BANDUNG',
         geometry: geom || null,
-        wilayah: dllProps.WILAYAH || 'PELAYANAN WILAYAH 5',
+        wilayah: dllProps.WILAYAH || null,
         zona: dllProps.ZONA || null,
         jumlahKk: dllProps['JUMLAH KK'] ? Math.round(Number(dllProps['JUMLAH KK'])) : null,
         pelanggan: dllProps.PELANGGAN || null,

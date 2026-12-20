@@ -6,6 +6,7 @@ export const fotoUploadFileItemSchema = t.Object({
 });
 
 export const importFotoBackupBodySchema = t.Object({
+  pw: t.Optional(t.String()),
   files: t.Optional(t.Array(fotoUploadFileItemSchema)),
   items: t.Optional(
     t.Array(
@@ -40,6 +41,7 @@ export const dataPencatatanItemSchema = t.Object({
 });
 
 export const importDataBodySchema = t.Object({
+  pw: t.Optional(t.String()),
   csvText: t.Optional(t.String()),
   items: t.Optional(t.Array(dataPencatatanItemSchema)),
 });
@@ -53,10 +55,12 @@ export const rNomorItemSchema = t.Object({
 });
 
 export const importRNomorBodySchema = t.Object({
+  pw: t.Optional(t.String()),
   items: t.Array(rNomorItemSchema),
 });
 
 export const importPbpkBodySchema = t.Object({
+  pw: t.Optional(t.String()),
   csvText: t.Optional(t.String()),
   periode: t.Optional(t.String({ minLength: 6, maxLength: 6 })),
   rows: t.Optional(
@@ -75,6 +79,7 @@ export const importPbpkBodySchema = t.Object({
         tglaktif: t.Optional(t.String()),
         kd_kelurahan: t.Optional(t.String()),
         kd_kecamatan: t.Optional(t.String()),
+        wilayah: t.Optional(t.String()),
         kode_wilayah: t.Optional(t.String()),
         kd_rute: t.Optional(t.String()),
         kd_goltarif: t.Optional(t.String()),
@@ -115,6 +120,7 @@ export const lapDataMeterItemSchema = t.Object({
 });
 
 export const importLapDataMeterBodySchema = t.Object({
+  pw: t.Optional(t.String()),
   csvText: t.Optional(t.String()),
   items: t.Optional(t.Array(lapDataMeterItemSchema)),
   mode: t.Optional(

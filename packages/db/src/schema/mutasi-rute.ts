@@ -1,6 +1,7 @@
-import { pgTable, text, varchar, integer, timestamp, index } from 'drizzle-orm/pg-core';
+import { pgTable, text, varchar, integer, timestamp, index, jsonb } from 'drizzle-orm/pg-core';
 import { pelanggan } from './pelanggan';
-import { ruteCater } from './wilayah';
+import { wilayahPelayanan, ruteCater } from './wilayah';
+import { user } from './auth';
 
 // Tabel Audit Log Riwayat Mutasi & Penggabungan Rute Pelanggan
 export const mutasiRute = pgTable(
@@ -42,3 +43,39 @@ export const mutasiRute = pgTable(
 
 export type MutasiRute = typeof mutasiRute.$inferSelect;
 export type NewMutasiRute = typeof mutasiRute.$inferInsert;
+
+// Tabel Audit Trail Riwayat Mutasi Lintas Wilayah Pelayanan & Perubahan Scope Pengguna
+export const riwayatMutasiWilayah = pgTable(
+  'riwayat_mutasi_wilayah',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    entityType: varchar('entity_type', { length: 30 }).notNull(), // 'PELANGGAN' | 'RUTE' | 'USER_SCOPE'
+    entityId: text('entity_id').notNull(), // nolg | rute_kode | user_id
+    wilayahLama: varchar('wilayah_lama', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
+    wilayahBaru: varchar('wilayah_baru', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
+    ruteLama: varchar('rute_lama', { length: 20 }),
+    ruteBaru: varchar('rute_baru', { length: 20 }),
+    effectiveAt: timestamp('effective_at').notNull().defaultNow(),
+    alasan: text('alasan').notNull(),
+    actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('riwayat_mutasi_wilayah_entity_idx').on(table.entityType, table.entityId),
+    index('riwayat_mutasi_wilayah_lama_idx').on(table.wilayahLama),
+    index('riwayat_mutasi_wilayah_baru_idx').on(table.wilayahBaru),
+    index('riwayat_mutasi_wilayah_created_idx').on(table.createdAt),
+  ]
+);
+
+export type RiwayatMutasiWilayah = typeof riwayatMutasiWilayah.$inferSelect;
+export type NewRiwayatMutasiWilayah = typeof riwayatMutasiWilayah.$inferInsert;

@@ -216,20 +216,44 @@ export const pelangganApi = {
     return json;
   },
 
-  /** Mengambil daftar opsi rute cater */
-  async getRuteList(): Promise<Array<{ kode: string; nama?: string }>> {
-    try {
-      const res = await fetch('/api/cater/routes');
+  /** Mengambil semua rute aktif dalam scope pengguna untuk mutasi pelanggan */
+  async getRuteList(): Promise<
+    Array<{ kode: string; nama?: string; wilayahPelayananKode: string | null }>
+  > {
+    const allRoutes: Array<{
+      kode: string;
+      nama?: string;
+      wilayahPelayananKode: string | null;
+    }> = [];
+    const pageSize = 500;
+    let offset = 0;
+
+    while (true) {
+      const res = await fetch(
+        `/api/cater/routes?limit=${pageSize}&offset=${offset}`,
+      );
       const json = await res.json();
-      if (res.ok && json.success && Array.isArray(json.data)) {
-        return json.data.map((r: any) => ({
-          kode: r.kode,
-          nama: r.nama || r.kode,
-        }));
+      if (!res.ok || !json.success || !Array.isArray(json.data)) {
+        throw new Error(
+          json.error || `Gagal memuat daftar rute (HTTP ${res.status}).`,
+        );
       }
-      return [];
-    } catch {
-      return [];
+
+      const page = json.data as Array<{
+        kode: string;
+        seksiKode?: string | null;
+        seksiNama?: string | null;
+        wilayahPelayananKode?: string | null;
+      }>;
+      allRoutes.push(
+        ...page.map((route) => ({
+          kode: route.kode,
+          nama: route.seksiNama || route.seksiKode || route.kode,
+          wilayahPelayananKode: route.wilayahPelayananKode ?? null,
+        })),
+      );
+      if (page.length < pageSize) return allRoutes;
+      offset += page.length;
     }
   },
 

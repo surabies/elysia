@@ -1,8 +1,9 @@
 import { db } from './client';
+import { conn } from './client';
 import { periodePenagihan, caterBacaMeter } from './schema';
 import { seedMasterKondisi } from './seed-kondisi';
 import { seedMasterTarif } from './seed-tarif';
-import { importProgresCater } from './etl/import-progres-cater';
+import { orchestrateMultiPwImport } from './etl/import-progres-cater';
 import { syncAreaLayanan21Kelurahan, seedDataVerifikasi } from './seed-data-verifikasi';
 import { seedPeriode } from './seeds/modules/06-periode';
 import { seedBroadcast } from './seeds/modules/07-broadcast';
@@ -12,6 +13,8 @@ import { seedAturanAnomali, backfillEvaluasiAnomali } from './seeds/modules/10-a
 import { eq, sql } from 'drizzle-orm';
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { assertCurrentDatabaseAllowed } from './database-operations';
+import { resolveSeedPws } from './seed-pw-config';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env.local') });
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
@@ -22,31 +25,25 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
  * PENGAMAN (SECURITY GUARDS):
  * 1. Memeriksa nama database target terhadap allowlist eksplisit (`ALLOW_SEED_DB` atau default dev `neondb`/`elysia_db`).
  * 2. Menolak dijalankan apabila periode yang sedang open (`status = 'BERJALAN'`) sudah memiliki data pembacaan di `cater_baca_meter`
- *    (kecuali `FORCE_SEED_OVER_OPEN_READINGS=true`).
  */
-async function seed() {
+export async function seed() {
   console.log('=== STARTING UNIFIED DATABASE DATA SEED ===');
-  try {
-    // Guard 1: Verifikasi nama database target terhadap allowlist eksplisit
-    const [dbInfo] = await db.execute(sql`SELECT current_database() AS db_name`);
-    const currentDbName = String((dbInfo as any).db_name || '');
-    const allowedSeedDbs = (process.env.ALLOW_SEED_DB || 'neondb,elysia_db')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (!allowedSeedDbs.includes(currentDbName)) {
-      console.error(
-        `❌ [SECURITY GUARD] Database target '${currentDbName}' TIDAK ADA di allowlist ALLOW_SEED_DB ([${allowedSeedDbs.join(', ')}]). Seed dibatalkan.`
+    if (
+      !process.argv.includes('--profile=tirtawening') &&
+      process.env.SEED_PROFILE !== 'tirtawening'
+    ) {
+      throw new Error(
+        'Seed ini berisi data khusus Tirtawening. Jalankan `bun run db:seed:tirtawening` hanya setelah memastikan dataset dan target database memang untuk instalasi Tirtawening.',
       );
-      process.exit(1);
     }
 
+    const targetPws = resolveSeedPws();
+    const masterOnly = process.env.SEED_MASTER_ONLY === 'true';
+    const currentDbName = await assertCurrentDatabaseAllowed('ALLOW_SEED_DB');
     if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
-      console.error(
-        '❌ [SECURITY GUARD] Menjalankan seed pada NODE_ENV=production diblokir. Set ALLOW_PRODUCTION_SEED=true dan ALLOW_SEED_DB=<nama_db> hanya saat cut-over awal Go-Live.'
+      throw new Error(
+        `Seed pada NODE_ENV=production diblokir. Untuk cut-over yang telah disetujui, set ALLOW_PRODUCTION_SEED=true dan ALLOW_SEED_DB=${currentDbName}.`,
       );
-      process.exit(1);
     }
 
     // Guard 2: Tolak jika periode yang sedang OPEN (BERJALAN) sudah memiliki pembacaan meter
@@ -61,12 +58,29 @@ async function seed() {
         .from(caterBacaMeter)
         .where(eq(caterBacaMeter.thbl, op.periode));
 
-      if ((readingCount?.cnt ?? 0) > 0 && process.env.FORCE_SEED_OVER_OPEN_READINGS !== 'true') {
-        console.error(
-          `❌ [SECURITY GUARD] Periode open '${op.periode}' sudah memiliki ${readingCount.cnt} data pembacaan meter! Seed ditolak agar tidak mengganggu operasional yang sedang berjalan.`
+      if ((readingCount?.cnt ?? 0) > 0) {
+        throw new Error(
+          `Periode berjalan '${op.periode}' sudah memiliki ${readingCount.cnt} bacaan meter. Seed ditolak agar tidak mengganggu operasional aktif.`,
         );
-        process.exit(1);
       }
+    }
+
+    console.log(`Seed wilayah eksplisit: ${targetPws.join(', ')}`);
+    const preflight = await orchestrateMultiPwImport(
+      {
+        pws: targetPws,
+        dryRun: true,
+        masterOnly,
+        checkDatabaseConflictsInDryRun: true,
+      },
+    );
+    const missingSources = preflight.perPw
+      .filter((item) => item.status === 'SKIPPED_FILE_MISSING')
+      .map((item) => item.pw);
+    if (missingSources.length > 0) {
+      throw new Error(
+        `Seed dibatalkan sebelum menulis data. Berkas CSV tidak tersedia untuk: ${missingSources.join(', ')}.`,
+      );
     }
 
     // 1. Seed Master Kondisi Catat
@@ -79,32 +93,53 @@ async function seed() {
 
     // 3. Seed Master Pelanggan & Transaksi Catat Meter + Carry-Forward Periode Berikutnya (Idempoten)
     console.log('3. Running Idempotent ProgresCater ETL & Carry-Forward...');
-    const masterOnly = process.env.SEED_MASTER_ONLY === 'true';
-    await importProgresCater({ masterOnly });
+    await db.transaction((transaction) =>
+      orchestrateMultiPwImport(
+        { pws: targetPws, dryRun: false, masterOnly },
+        transaction,
+      ),
+    );
 
     // 4. Sync Area Layanan (Kecamatan & Kelurahan)
-    console.log('4. Syncing Area Layanan...');
-    await syncAreaLayanan21Kelurahan();
+    if (targetPws.includes('PW5')) {
+      console.log('4. Syncing Area Layanan khusus PW5...');
+      await syncAreaLayanan21Kelurahan();
+    } else {
+      console.log('4. Lewati geometri khusus PW5; PW5 tidak termasuk target seed.');
+    }
 
     // 4b. Rekonsiliasi Kelurahan Pelanggan (Pastikan tidak ada kelurahan_kode null/unmapped)
     console.log('4b. Rekonsiliasi Kelurahan Pelanggan...');
     await db.execute(sql`
       UPDATE pelanggan
       SET kelurahan_kode = UPPER(SUBSTRING(rute_kode FROM 1 FOR 3))
-      WHERE (kelurahan_kode IS NULL OR trim(kelurahan_kode) = '') AND rute_kode IS NOT NULL
+      WHERE (kelurahan_kode IS NULL OR trim(kelurahan_kode) = '')
+        AND rute_kode IS NOT NULL
+        AND wilayah_pelayanan_kode IN (${sql.join(
+          targetPws.map((pw) => sql`${pw}`),
+          sql`, `,
+        )})
     `);
 
     // 5. Update Koordinat Pelanggan dari Data Verifikasi Spasial
-    console.log('5. Seeding Data Verifikasi Spasial...');
-    await seedDataVerifikasi();
+    if (targetPws.includes('PW5')) {
+      console.log('5. Seeding Data Verifikasi Spasial khusus PW5...');
+      await seedDataVerifikasi();
+    } else {
+      console.log('5. Lewati verifikasi spasial PW5; PW5 tidak termasuk target seed.');
+    }
 
     // 6. Sinkronisasi Periode Penagihan dari Data Transaksi
     console.log('6. Syncing Periode Penagihan...');
     await seedPeriode();
 
     // 7. Seed Broadcast Banners & Informasi Publik
-    console.log('7. Seeding Broadcast Banners...');
-    await seedBroadcast();
+    if (targetPws.includes('PW5')) {
+      console.log('7. Seeding template broadcast statis berlabel PW5...');
+      await seedBroadcast();
+    } else {
+      console.log('7. Lewati template broadcast PW5; PW5 tidak termasuk target seed.');
+    }
 
     // 8. Seed Pengaturan Toleransi & Running Text
     console.log('8. Seeding Pengaturan Sistem...');
@@ -123,12 +158,18 @@ async function seed() {
     await backfillEvaluasiAnomali();
 
     console.log('=== DATA SEEDING COMPLETED SUCCESSFULLY! ===');
-    console.log('Catatan: Untuk membuat/menyinkronkan akun pengguna login, jalankan: bun run db:seed:accounts');
-    process.exit(0);
-  } catch (err) {
-    console.error('Seeding error:', err);
-    process.exit(1);
-  }
+    console.log(
+      'Akun resmi Tirtawening tidak dibuat oleh seed data. Untuk roster lama yang memang diperlukan, gunakan `bun run db:seed:accounts:tirtawening` dengan persetujuan eksplisit.',
+    );
 }
 
-seed();
+if (import.meta.main) {
+  seed()
+    .catch((err: unknown) => {
+      console.error('Seeding error:', err);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await conn.end({ timeout: 5 });
+    });
+}

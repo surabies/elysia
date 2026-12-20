@@ -1,5 +1,15 @@
-import { eq, desc, asc } from 'drizzle-orm';
+import { eq, desc, asc, or, isNull } from 'drizzle-orm';
 import { db, broadcast, pengaturanKonten, type NewBroadcastModel, type BroadcastModel } from '@cater/db';
+import {
+  getWilayahPelayananNama,
+  normalizeWilayahPelayananKode,
+  parseWilayahFilterParam,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { DAFTAR_BROADCAST_AWAL } from '@/data/broadcast';
 import { ticketingContent, benefitsContent, featureSections } from '@/data/home';
 import type { BroadcastGangguanItem } from '@/types/broadcast';
@@ -14,6 +24,9 @@ export const DEFAULT_LANDING_CMS: LandingSectionsCMS = {
 };
 
 function mapDbToItem(row: BroadcastModel): BroadcastGangguanItem {
+  const wilayahPelayananKode = normalizeWilayahPelayananKode(
+    row.wilayahPelayananKode,
+  );
   return {
     id: row.id,
     judul: row.judul,
@@ -34,7 +47,14 @@ function mapDbToItem(row: BroadcastModel): BroadcastGangguanItem {
     tipeGambarUtama: (row.tipeGambarUtama as any) || undefined,
     galeriMedia: (row.galeriMedia as any) || [],
     promoDetails: (row.promoDetails as any) || undefined,
-    lokasiWilayah: row.lokasiWilayah || 'Pelayanan Wilayah 5',
+    lokasiWilayah:
+      row.lokasiWilayah ||
+      (wilayahPelayananKode
+        ? getWilayahPelayananNama(wilayahPelayananKode)
+        : row.wilayahPelayananKode
+          ? 'Wilayah belum terpetakan'
+          : 'Seluruh Wilayah Pelayanan'),
+    wilayahPelayananKode,
     aktif: row.aktif,
     tampilkanDiTicker: row.tampilkanDiTicker,
     tampilkanDiSpotlight: row.tampilkanDiSpotlight,
@@ -44,86 +64,60 @@ function mapDbToItem(row: BroadcastModel): BroadcastGangguanItem {
 }
 
 class BroadcastService {
-  private isSeeded = false;
-
-  private async ensureInitialSeed() {
-    if (this.isSeeded) return;
+  async getPublicBroadcasts(pw?: string): Promise<BroadcastGangguanItem[]> {
+    const parsedPw = parseWilayahFilterParam(pw, 'pw');
     try {
-      const existing = await db.select({ id: broadcast.id }).from(broadcast).limit(1);
-      if (existing.length === 0) {
-        // Auto-seed initial items
-        for (let i = 0; i < DAFTAR_BROADCAST_AWAL.length; i++) {
-          const item = DAFTAR_BROADCAST_AWAL[i];
-          await db.insert(broadcast).values({
-            id: item.id,
-            judul: item.judul,
-            ringkasan: item.ringkasan,
-            kategori: item.kategori,
-            status: item.status,
-            progresPersen: item.progresPersen,
-            prioritas: item.prioritas,
-            waktuMulai: item.waktuMulai,
-            estimasiSelesai: item.estimasiSelesai,
-            penyebab: item.penyebab,
-            dampak: item.dampak,
-            tindakanPenanganan: item.tindakanPenanganan,
-            wilayahTerdampak: item.wilayahTerdampak,
-            kontakBantuan: item.kontakBantuan,
-            gambarUtama: item.gambarUtama,
-            tipeGambarUtama: item.tipeGambarUtama,
-            galeriMedia: item.galeriMedia || [],
-            promoDetails: item.promoDetails,
-            lokasiWilayah: item.lokasiWilayah || 'Pelayanan Wilayah 5',
-            aktif: item.aktif,
-            tampilkanDiTicker: true,
-            tampilkanDiSpotlight: true,
-            urutan: i,
-            diperbaruiPada: item.diperbaruiPada,
-          }).onConflictDoNothing();
-        }
-      }
-      this.isSeeded = true;
-    } catch (err) {
-      console.warn('[BROADCAST_SERVICE_ENSURE_SEED_WARN]', err);
-    }
-  }
-
-  async getPublicBroadcasts(): Promise<BroadcastGangguanItem[]> {
-    try {
-      await this.ensureInitialSeed();
       const rows = await db
         .select()
         .from(broadcast)
         .where(eq(broadcast.aktif, true))
         .orderBy(asc(broadcast.urutan), desc(broadcast.updatedAt));
 
-      return rows.map(mapDbToItem);
+      const filtered =
+        parsedPw && parsedPw !== 'ALL'
+          ? rows.filter(
+              (r) =>
+                !r.wilayahPelayananKode || r.wilayahPelayananKode === parsedPw
+            )
+          : rows;
+      return filtered.map(mapDbToItem);
     } catch (err) {
       console.error('[BROADCAST_GET_PUBLIC_ERR]', err);
-      // Fallback if db error / connection issue
-      return DAFTAR_BROADCAST_AWAL.filter((b) => b.aktif);
+      throw err;
     }
   }
 
-  async getAllBroadcasts(): Promise<BroadcastGangguanItem[]> {
+  async getAllBroadcasts(
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<BroadcastGangguanItem[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'broadcast.list'
+    );
     try {
-      await this.ensureInitialSeed();
       const rows = await db
         .select()
         .from(broadcast)
         .orderBy(asc(broadcast.urutan), desc(broadcast.updatedAt));
 
-      return rows.map(mapDbToItem);
+      const filtered =
+        effectivePws !== null
+          ? rows.filter(
+              (r) =>
+                !r.wilayahPelayananKode ||
+                effectivePws.includes(r.wilayahPelayananKode as any)
+            )
+          : rows;
+      return filtered.map(mapDbToItem);
     } catch (err) {
       console.error('[BROADCAST_GET_ALL_ERR]', err);
-      // Fallback if db error
-      return DAFTAR_BROADCAST_AWAL;
+      throw err;
     }
   }
 
   async getBroadcastById(id: string): Promise<BroadcastGangguanItem | null> {
     try {
-      await this.ensureInitialSeed();
       const [row] = await db
         .select()
         .from(broadcast)
@@ -135,13 +129,36 @@ class BroadcastService {
       }
     } catch (err) {
       console.error('[BROADCAST_GET_BY_ID_ERR]', err);
+      throw err;
     }
-    const found = DAFTAR_BROADCAST_AWAL.find((b) => b.id === id);
-    return found || null;
+    return null;
   }
 
-  async createBroadcast(input: Partial<BroadcastGangguanItem>): Promise<BroadcastGangguanItem> {
+  async createBroadcast(
+    input: Partial<BroadcastGangguanItem>,
+    options?: { scope?: WilayahScopeContext }
+  ): Promise<BroadcastGangguanItem> {
     const id = input.id || `bc-${Date.now().toString().slice(-6)}`;
+    const resolvedPw =
+      normalizeWilayahPelayananKode((input as any).wilayahPelayananKode) ??
+      normalizeWilayahPelayananKode(input.lokasiWilayah);
+    if (options?.scope) {
+      if (!resolvedPw) {
+        if (!options.scope.isCrossWilayah) {
+          throw new Error('Siaran lintas wilayah memerlukan otoritas lintas-wilayah.');
+        }
+      } else {
+        assertScopedRecordAccess(
+          options.scope,
+          resolvedPw,
+          'Wilayah siaran',
+          'broadcast.create'
+        );
+      }
+    }
+    const resolvedLabel =
+      input.lokasiWilayah?.trim() ||
+      (resolvedPw ? getWilayahPelayananNama(resolvedPw) : 'Seluruh Wilayah Pelayanan');
     const values: NewBroadcastModel = {
       id,
       judul: input.judul || 'Siaran Baru',
@@ -162,7 +179,8 @@ class BroadcastService {
       tipeGambarUtama: input.tipeGambarUtama || 'FOTO_KEGIATAN',
       galeriMedia: input.galeriMedia || [],
       promoDetails: input.promoDetails,
-      lokasiWilayah: input.lokasiWilayah || 'Pelayanan Wilayah 5',
+      wilayahPelayananKode: resolvedPw,
+      lokasiWilayah: resolvedLabel,
       aktif: input.aktif !== undefined ? input.aktif : true,
       tampilkanDiTicker: input.tampilkanDiTicker !== undefined ? input.tampilkanDiTicker : true,
       tampilkanDiSpotlight: input.tampilkanDiSpotlight !== undefined ? input.tampilkanDiSpotlight : true,
@@ -171,21 +189,49 @@ class BroadcastService {
       updatedAt: new Date(),
     };
 
-    try {
-      await db.insert(broadcast).values(values);
-      const inserted = await this.getBroadcastById(id);
-      if (inserted) return inserted;
-    } catch (err) {
-      console.error('[BROADCAST_CREATE_DB_ERR]', err);
+    const [inserted] = await db
+      .insert(broadcast)
+      .values(values)
+      .returning();
+    if (!inserted) {
+      throw new Error('Siaran tidak tersimpan ke basis data.');
     }
-
-    return {
-      ...(values as any),
-      id,
-    };
+    return mapDbToItem(inserted);
   }
 
-  async updateBroadcast(id: string, input: Partial<BroadcastGangguanItem>): Promise<BroadcastGangguanItem> {
+  async updateBroadcast(
+    id: string,
+    input: Partial<BroadcastGangguanItem>,
+    options?: { scope?: WilayahScopeContext }
+  ): Promise<BroadcastGangguanItem> {
+    if (options?.scope) {
+      const existing = await this.getBroadcastById(id);
+      if (!existing) {
+        throw new Error(`Broadcast dengan ID ${id} tidak ditemukan.`);
+      }
+      assertScopedRecordAccess(
+        options.scope,
+        existing.wilayahPelayananKode,
+        'Siaran',
+        'broadcast.update'
+      );
+      if ((input as any).wilayahPelayananKode !== undefined) {
+        assertScopedRecordAccess(
+          options.scope,
+          normalizeWilayahPelayananKode((input as any).wilayahPelayananKode),
+          'Wilayah siaran baru',
+          'broadcast.update'
+        );
+      } else if (input.lokasiWilayah !== undefined) {
+        assertScopedRecordAccess(
+          options.scope,
+          normalizeWilayahPelayananKode(input.lokasiWilayah),
+          'Wilayah siaran baru',
+          'broadcast.update'
+        );
+      }
+    }
+
     const updatePayload: Partial<NewBroadcastModel> = {
       updatedAt: new Date(),
       diperbaruiPada: 'Baru saja',
@@ -209,41 +255,66 @@ class BroadcastService {
     if (input.tipeGambarUtama !== undefined) updatePayload.tipeGambarUtama = input.tipeGambarUtama;
     if (input.galeriMedia !== undefined) updatePayload.galeriMedia = input.galeriMedia;
     if (input.promoDetails !== undefined) updatePayload.promoDetails = input.promoDetails;
-    if (input.lokasiWilayah !== undefined) updatePayload.lokasiWilayah = input.lokasiWilayah;
+    if ((input as any).wilayahPelayananKode !== undefined) {
+      updatePayload.wilayahPelayananKode = normalizeWilayahPelayananKode(
+        (input as any).wilayahPelayananKode
+      );
+    }
+    if (input.lokasiWilayah !== undefined) {
+      updatePayload.lokasiWilayah = input.lokasiWilayah;
+      if ((input as any).wilayahPelayananKode === undefined) {
+        updatePayload.wilayahPelayananKode = normalizeWilayahPelayananKode(
+          input.lokasiWilayah
+        );
+      }
+    }
     if (input.aktif !== undefined) updatePayload.aktif = input.aktif;
     if (input.tampilkanDiTicker !== undefined) updatePayload.tampilkanDiTicker = input.tampilkanDiTicker;
     if (input.tampilkanDiSpotlight !== undefined) updatePayload.tampilkanDiSpotlight = input.tampilkanDiSpotlight;
     if (input.urutan !== undefined) updatePayload.urutan = input.urutan;
 
-    try {
-      await db.update(broadcast).set(updatePayload).where(eq(broadcast.id, id));
-    } catch (err) {
-      console.error('[BROADCAST_UPDATE_DB_ERR]', err);
-    }
-
-    const updated = await this.getBroadcastById(id);
+    const [updatedRow] = await db
+      .update(broadcast)
+      .set(updatePayload)
+      .where(eq(broadcast.id, id))
+      .returning();
+    const updated = updatedRow ? mapDbToItem(updatedRow) : null;
     if (!updated) {
       throw new Error(`Broadcast dengan ID ${id} tidak ditemukan.`);
     }
     return updated;
   }
 
-  async toggleAktif(id: string): Promise<BroadcastGangguanItem> {
+  async toggleAktif(
+    id: string,
+    options?: { scope?: WilayahScopeContext }
+  ): Promise<BroadcastGangguanItem> {
     const item = await this.getBroadcastById(id);
     if (!item) {
       throw new Error(`Broadcast dengan ID ${id} tidak ditemukan.`);
     }
-    return this.updateBroadcast(id, { aktif: !item.aktif });
+    return this.updateBroadcast(id, { aktif: !item.aktif }, options);
   }
 
-  async deleteBroadcast(id: string): Promise<boolean> {
-    try {
-      await db.delete(broadcast).where(eq(broadcast.id, id));
-      return true;
-    } catch (err) {
-      console.error('[BROADCAST_DELETE_DB_ERR]', err);
-      return false;
+  async deleteBroadcast(
+    id: string,
+    options?: { scope?: WilayahScopeContext }
+  ): Promise<boolean> {
+    const existing = await this.getBroadcastById(id);
+    if (!existing) return false;
+    if (options?.scope) {
+      assertScopedRecordAccess(
+        options.scope,
+        existing.wilayahPelayananKode,
+        'Siaran',
+        'broadcast.delete'
+      );
     }
+    const [deleted] = await db
+      .delete(broadcast)
+      .where(eq(broadcast.id, id))
+      .returning({ id: broadcast.id });
+    return Boolean(deleted);
   }
 
   async resetToDefault(): Promise<BroadcastGangguanItem[]> {
@@ -270,7 +341,8 @@ class BroadcastService {
           tipeGambarUtama: item.tipeGambarUtama,
           galeriMedia: item.galeriMedia || [],
           promoDetails: item.promoDetails,
-          lokasiWilayah: item.lokasiWilayah || 'Pelayanan Wilayah 5',
+          wilayahPelayananKode: normalizeWilayahPelayananKode(item.lokasiWilayah),
+          lokasiWilayah: item.lokasiWilayah || null,
           aktif: item.aktif,
           tampilkanDiTicker: true,
           tampilkanDiSpotlight: true,
@@ -281,7 +353,7 @@ class BroadcastService {
       return await this.getAllBroadcasts();
     } catch (err) {
       console.error('[BROADCAST_RESET_ERR]', err);
-      return DAFTAR_BROADCAST_AWAL;
+      throw err;
     }
   }
 
@@ -303,17 +375,6 @@ class BroadcastService {
             : DEFAULT_LANDING_CMS.features,
         };
       }
-
-      await db
-        .insert(pengaturanKonten)
-        .values({
-          kunci: KUNCI_LANDING_CMS,
-          nilai: DEFAULT_LANDING_CMS,
-          kategori: 'landing_cms',
-          keterangan: 'Konten dinamis seksi Kemudahan Layanan, Keunggulan, dan Fitur Utama Landing Page',
-          updatedAt: new Date(),
-        })
-        .onConflictDoNothing();
 
       return DEFAULT_LANDING_CMS;
     } catch (err) {
@@ -349,6 +410,7 @@ class BroadcastService {
         });
     } catch (err) {
       console.error('[LANDING_CMS_UPDATE_ERR]', err);
+      throw err;
     }
 
     return merged;

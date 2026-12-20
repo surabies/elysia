@@ -4,6 +4,7 @@ import { t } from "elysia";
 export const routesQuerySchema = t.Object({
   limit: t.Optional(t.Numeric({ default: 50, minimum: 1, maximum: 500 })),
   offset: t.Optional(t.Numeric({ default: 0, minimum: 0 })),
+  pw: t.Optional(t.String()),
 });
 
 // 2. Unduh Beban Rute Pelanggan
@@ -14,6 +15,7 @@ export const routePelangganParamsSchema = t.Object({
 export const routePelangganQuerySchema = t.Object({
   limit: t.Optional(t.Numeric({ default: 500, minimum: 1, maximum: 2000 })),
   thbl: t.Optional(t.String({ pattern: "^\\d{4}(0[1-9]|1[0-2])$" })),
+  pw: t.Optional(t.String()),
 });
 
 // 3. Submit Pembacaan Meter (Mobile Petugas)
@@ -53,6 +55,8 @@ export const submitReadingBodySchema = t.Object({
 // 4. Kueri Daftar Anomali
 export const anomaliesQuerySchema = t.Object({
   limit: t.Optional(t.Numeric({ default: 50, minimum: 1, maximum: 200 })),
+  thbl: t.Optional(t.String()),
+  pw: t.Optional(t.String()),
 });
 
 // 5. Parameter Riwayat Audit
@@ -129,6 +133,7 @@ export const cariPelangganQuerySchema = t.Object({
     description: "Kata kunci pencarian (NOLG, NPRS, Nama, Alamat)",
   }),
   limit: t.Optional(t.Numeric({ default: 30, minimum: 1, maximum: 100 })),
+  pw: t.Optional(t.String()),
 });
 
 export const daftarKontakQuerySchema = t.Object({
@@ -142,6 +147,7 @@ export const daftarKontakQuerySchema = t.Object({
     ])
   ),
   ruteKode: t.Optional(t.String()),
+  pw: t.Optional(t.String()),
   page: t.Optional(t.Numeric({ default: 1, minimum: 1 })),
   limit: t.Optional(t.Numeric({ default: 20, minimum: 5, maximum: 100 })),
 });
@@ -179,6 +185,7 @@ export const mutasiPelangganBodySchema = t.Object({
   lng: t.Optional(t.Number()),
   catatan: t.Optional(t.String()),
   // Data Mutasi Wilayah & Rute Pelayanan Lain
+  wilayahPelayananKodeBaru: t.Optional(t.String()),
   ruteKodeBaru: t.Optional(t.String()),
   noUrutRuteBaru: t.Optional(t.Number()),
   alasanMutasiWilayah: t.Optional(t.String()),
@@ -211,6 +218,7 @@ export const daftarGpsQuerySchema = t.Object({
     ])
   ),
   ruteKode: t.Optional(t.String()),
+  pw: t.Optional(t.String()),
   page: t.Optional(t.Numeric({ default: 1, minimum: 1 })),
   limit: t.Optional(t.Numeric({ default: 20, minimum: 5, maximum: 100 })),
 });
@@ -228,10 +236,12 @@ export const thblParamsSchema = t.Object({
 
 export const ikhtisarQuerySchema = t.Object({
   limit: t.Optional(t.Numeric({ default: 50, minimum: 1, maximum: 1000 })),
+  pw: t.Optional(t.String()),
 });
 
 // 13. Visualisasi Spasial (Menu 6.1)
 export const mapGeoJsonQuerySchema = t.Object({
   ruteKode: t.Optional(t.String()),
   thbl: t.Optional(t.String({ minLength: 6, maxLength: 6 })),
+  pw: t.Optional(t.String()),
 });

@@ -46,6 +46,7 @@ import {
 } from "@cater/ui";
 import { cn } from "@/lib/utils";
 import { ruteApi } from "../api";
+import { getWilayahPreference } from "@/lib/wilayah-preference";
 import type {
   DpmRuteDetail,
   OpsiItem,
@@ -56,6 +57,7 @@ import { FieldSelect } from "./field-select";
 
 type FormRute = {
   kode: string;
+  wilayahPelayananKode: string;
   seksiKode: string;
   seksiNama: string;
   pencatatDefault: string;
@@ -63,8 +65,9 @@ type FormRute = {
   noUrut: string;
 };
 
-const formKosong = (): FormRute => ({
+const formKosong = (wilayahPelayananKode = ""): FormRute => ({
   kode: "",
+  wilayahPelayananKode,
   seksiKode: "",
   seksiNama: "",
   pencatatDefault: "",
@@ -87,6 +90,7 @@ function pesanError(error: unknown, fallback: string) {
 export function DaftarRuteView() {
   const [data, setData] = useState<RuteKatalogItem[]>([]);
   const [petugasOpsi, setPetugasOpsi] = useState<OpsiItem[]>([]);
+  const [wilayahOpsi, setWilayahOpsi] = useState<OpsiItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -137,13 +141,13 @@ export function DaftarRuteView() {
       });
 
     ruteApi
-      .getPetugas()
+      .getWilayah()
       .then((opsi) => {
-        if (masihTerpasang) setPetugasOpsi(opsi);
+        if (masihTerpasang) setWilayahOpsi(opsi);
       })
       .catch((error: unknown) => {
         if (masihTerpasang) {
-          toast.error(pesanError(error, "Gagal memuat daftar petugas"));
+          toast.error(pesanError(error, "Gagal memuat daftar wilayah pelayanan"));
         }
       });
 
@@ -151,6 +155,27 @@ export function DaftarRuteView() {
       masihTerpasang = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!dialogOpen || !form.wilayahPelayananKode) return;
+
+    let active = true;
+    ruteApi
+      .getPetugas(form.wilayahPelayananKode)
+      .then((options) => {
+        if (active) setPetugasOpsi(options);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPetugasOpsi([]);
+          toast.error(pesanError(error, "Gagal memuat petugas untuk PW terpilih"));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dialogOpen, form.wilayahPelayananKode]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -160,6 +185,7 @@ export function DaftarRuteView() {
     return visible.filter((rute) =>
       [
         rute.kode,
+        rute.wilayahPelayananKode,
         rute.seksiKode,
         rute.seksiNama,
         rute.pencatatDefault,
@@ -169,7 +195,17 @@ export function DaftarRuteView() {
   }, [data, search, showArchived]);
 
   const bukaDialog = () => {
-    setForm(formKosong());
+    const preference = getWilayahPreference();
+    const wilayahAwal =
+      preference &&
+      preference !== "ALL" &&
+      wilayahOpsi.some((option) => option.value === preference)
+        ? preference
+        : wilayahOpsi.length === 1
+          ? wilayahOpsi[0]!.value
+          : "";
+    setPetugasOpsi([]);
+    setForm(formKosong(wilayahAwal));
     setDialogOpen(true);
   };
 
@@ -182,6 +218,10 @@ export function DaftarRuteView() {
       toast.error("Kode rute wajib diisi.");
       return;
     }
+    if (!wilayahOpsi.some((option) => option.value === form.wilayahPelayananKode)) {
+      toast.error("Pilih PW yang diizinkan untuk rute baru.");
+      return;
+    }
     if (noUrut !== undefined && (!Number.isInteger(noUrut) || noUrut < 1)) {
       toast.error("Nomor urut rute minimal 1.");
       return;
@@ -191,6 +231,7 @@ export function DaftarRuteView() {
     try {
       const created = await ruteApi.buatRute({
         kode,
+        wilayahPelayananKode: form.wilayahPelayananKode,
         seksiKode: form.seksiKode.trim() || undefined,
         seksiNama: form.seksiNama.trim() || undefined,
         pencatatDefault: form.pencatatDefault || undefined,
@@ -365,6 +406,7 @@ export function DaftarRuteView() {
                 <TableHead className="font-mono text-label-11">
                   Kode Rute
                 </TableHead>
+                <TableHead className="font-mono text-label-11">PW</TableHead>
                 <TableHead className="font-mono text-label-11">
                   Kode Seksi
                 </TableHead>
@@ -392,7 +434,7 @@ export function DaftarRuteView() {
               {loading ? (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={9}
                     className="py-12 text-center text-xs text-muted-foreground"
                   >
                     <Loader2 className="mx-auto mb-2 size-5 animate-spin" />
@@ -401,7 +443,7 @@ export function DaftarRuteView() {
                 </TableRow>
               ) : loadError ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-12 text-center">
+                  <TableCell colSpan={9} className="py-12 text-center">
                     <p className="mb-3 text-xs text-destructive">{loadError}</p>
                     <Button
                       variant="outline"
@@ -415,7 +457,7 @@ export function DaftarRuteView() {
               ) : filtered.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={9}
                     className="py-12 text-center text-xs text-muted-foreground"
                   >
                     {search.trim()
@@ -434,6 +476,11 @@ export function DaftarRuteView() {
                         className="font-mono text-label-11"
                       >
                         {rute.kode}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className="font-mono text-label-11">
+                        {rute.wilayahPelayananKode ?? "PW—"}
                       </Badge>
                     </TableCell>
                     <TableCell className="font-mono text-xs">
@@ -737,6 +784,21 @@ export function DaftarRuteView() {
 
           <form onSubmit={simpanRute} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
+              <FieldSelect
+                label="Wilayah Pelayanan (PW)"
+                value={form.wilayahPelayananKode}
+                onChange={(wilayahPelayananKode) => {
+                  setPetugasOpsi([]);
+                  setForm((current) => ({
+                    ...current,
+                    wilayahPelayananKode,
+                    pencatatDefault: "",
+                  }));
+                }}
+                options={wilayahOpsi}
+                placeholder="Pilih PW"
+                disabled={saving || wilayahOpsi.length === 0}
+              />
               <div className="grid gap-1.5">
                 <Label
                   htmlFor="kode-rute"
@@ -874,6 +936,11 @@ export function DaftarRuteView() {
               <p className="text-xs text-muted-foreground">
                 Tidak ada petugas aktif untuk ditetapkan. Rute tetap dapat
                 dibuat tanpa petugas.
+              </p>
+            )}
+            {wilayahOpsi.length === 0 && (
+              <p role="status" className="text-xs text-destructive">
+                Tidak ada PW yang diizinkan. Rute baru tidak dapat dibuat.
               </p>
             )}
 

@@ -182,7 +182,21 @@ export const masterApi = {
       }
       return json.data ?? [];
     },
-    async create(payload: any) {
+    async create(payload: {
+      name: string;
+      email: string;
+      password: string;
+      nip: string;
+      wilayahKerja: string;
+      wilayahScopes: string[];
+      bagian: string;
+      level: string;
+      jabatanNama: string;
+      role: string;
+      roles: string[];
+      noHp: string;
+      wajibGantiPassword: boolean;
+    }) {
       const res = await fetch("/api/master/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -196,7 +210,13 @@ export const masterApi = {
     },
     async updateRole(
       userId: string,
-      payload: { role?: string; status?: string; wilayahBinaan?: string | null }
+      payload: {
+        role?: string;
+        status?: string;
+        wilayahBinaan?: string | null;
+        wilayahKerja?: string;
+        wilayahScopes?: string[];
+      }
     ) {
       const res = await fetch(`/api/master/users/${encodeURIComponent(userId)}/role`, {
         method: "PUT",

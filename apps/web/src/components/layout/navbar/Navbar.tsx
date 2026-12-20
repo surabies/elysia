@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { BookOpen } from "lucide-react";
 import { GeistPanelLeft } from "../navigation/sidebar/lib/GeistIcons";
 import { NavbarBreadcrumb } from "./NavbarBreadcrumb";
+import { WilayahPelayananSwitcher } from "./WilayahPelayananSwitcher";
 import { useSidebar } from "../shell/SidebarContext";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +16,7 @@ export function Navbar() {
   const { toggleSidebar, isOpen } = useSidebar();
   const pathname = usePathname();
   const isPengaduanPage = pathname === "/pengaduan";
+  const isCapaianPage = pathname === "/cater/capaian";
   const isVerifikasiPage =
     pathname === "/verifikasi/baca-petugas" ||
     pathname.startsWith("/verifikasi");
@@ -46,6 +48,7 @@ export function Navbar() {
             id="verifikasi-navbar-controls"
             className="flex items-center justify-end gap-1.5 min-w-0 flex-1 overflow-visible"
           />
+          <WilayahPelayananSwitcher allowAll={!isCapaianPage} />
         </div>
       ) : isPengaduanPage ? (
         <div className="flex h-14 items-center justify-between px-3 sm:px-4 gap-2 overflow-visible">
@@ -72,6 +75,7 @@ export function Navbar() {
             id="pengaduan-navbar-controls"
             className="flex items-center justify-between gap-2 min-w-0 flex-1 overflow-visible"
           />
+          <WilayahPelayananSwitcher allowAll={!isCapaianPage} />
         </div>
       ) : (
         <div className="grid h-14 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center px-4">
@@ -105,6 +109,7 @@ export function Navbar() {
           </nav>
 
           <div className="flex min-w-0 items-center justify-self-end gap-1.5">
+            <WilayahPelayananSwitcher allowAll={!isCapaianPage} />
             <Link
               href="/docs"
               className={cn(

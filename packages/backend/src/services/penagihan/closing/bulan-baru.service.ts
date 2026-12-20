@@ -8,15 +8,22 @@
  *    untuk DPM periode N+1.
  */
 
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   carryForwardPeriode,
   db,
   daftarCatat,
   nextPeriode,
   periodePenagihan,
+  periodePenagihanWilayah,
   user,
 } from '@cater/db';
+import type { WilayahPelayananKode, WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { ClosingError } from './closing-errors';
 import { withPeriodeLocks } from './closing-lock';
 import { assertPeriodeValid } from './closing-validation';
@@ -25,6 +32,8 @@ export interface BukaBulanBaruInput {
   periodeLalu: string;
   periodeBaru: string;
   userId?: string | null;
+  scope?: WilayahScopeContext;
+  pw?: string;
 }
 
 export interface HasilBukaBulanBaru {
@@ -49,45 +58,95 @@ export class BulanBaruService {
       );
     }
 
+    const effectivePws = resolveScopedWilayahList(
+      input.scope,
+      input.pw,
+      'closing.bulan-baru'
+    );
+    if (effectivePws !== null && effectivePws.length === 0) {
+      throw new ClosingError(
+        'FORBIDDEN',
+        'Akun Anda belum memiliki penugasan Wilayah Pelayanan untuk membuka jadwal bulan baru.'
+      );
+    }
+
     return withPeriodeLocks(
       [periodeLalu, periodeBaru],
       `Proses pembukaan jadwal bulan baru ${periodeBaru} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`,
-      () => this.jalankanBukaBulanBaru(input),
+      () => this.jalankanBukaBulanBaru(input, effectivePws),
     );
   }
 
   private async jalankanBukaBulanBaru(
     input: BukaBulanBaruInput,
+    effectivePws: WilayahPelayananKode[] | null,
   ): Promise<HasilBukaBulanBaru> {
     const { periodeLalu, periodeBaru, userId } = input;
+    const singlePw =
+      effectivePws && effectivePws.length === 1 ? effectivePws[0] : null;
 
-    const [periodeSumber] = await db
-      .select({
-        status: periodePenagihan.status,
-        masterPelConfirmedAt: periodePenagihan.masterPelConfirmedAt,
-        masterPelTarget: periodePenagihan.masterPelTarget,
-      })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeLalu))
-      .limit(1);
-    if (periodeSumber?.status !== 'TERKUNCI') {
+    const [periodeSumberGlobal, periodeSumberPw] = await Promise.all([
+      db
+        .select({
+          status: periodePenagihan.status,
+          masterPelConfirmedAt: periodePenagihan.masterPelConfirmedAt,
+          masterPelTarget: periodePenagihan.masterPelTarget,
+        })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, periodeLalu))
+        .limit(1)
+        .then((rows) => rows[0]),
+      singlePw
+        ? db
+            .select({
+              status: periodePenagihanWilayah.status,
+              masterPelConfirmedAt: periodePenagihanWilayah.masterPelConfirmedAt,
+              masterPelTarget: periodePenagihanWilayah.masterPelTarget,
+            })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, periodeLalu),
+                eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw)
+              )
+            )
+            .limit(1)
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+    ]);
+
+    const effectiveLocked = singlePw
+      ? periodeSumberPw?.status === 'TERKUNCI' ||
+        periodeSumberGlobal?.status === 'TERKUNCI'
+      : periodeSumberGlobal?.status === 'TERKUNCI';
+
+    if (!effectiveLocked) {
       throw new Error(
-        `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci.`
+        `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}${singlePw ? ` ${singlePw}` : ''}) belum dikunci.`
       );
     }
-    if (
-      !periodeSumber.masterPelConfirmedAt ||
-      periodeSumber.masterPelTarget !== periodeBaru
-    ) {
+
+    const pelConfirmedAt =
+      periodeSumberPw?.masterPelConfirmedAt ??
+      periodeSumberGlobal?.masterPelConfirmedAt;
+    const pelTarget =
+      periodeSumberPw?.masterPelTarget ??
+      periodeSumberGlobal?.masterPelTarget;
+
+    if (!pelConfirmedAt || pelTarget !== periodeBaru) {
       throw new Error(
         `PEL periode ${periodeLalu} belum dikonfirmasi untuk target ${periodeBaru}. Pratinjau dan konfirmasi PEL terlebih dahulu agar daftar DPM mengikuti roster resmi.`
       );
     }
 
+    const dpmPwCond = buildDrizzleWilayahCondition(
+      daftarCatat.wilayahPelayananKode,
+      effectivePws
+    );
     const targetRows = await db
       .select({ nolg: daftarCatat.nolg })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, periodeBaru));
+      .where(and(eq(daftarCatat.periode, periodeBaru), dpmPwCond));
     const targetNolgs = new Set(targetRows.map((row) => row.nolg));
     if (targetNolgs.size === 0) {
       throw new Error(
@@ -105,11 +164,17 @@ export class BulanBaruService {
       validUserId = existingUser?.id ?? null;
     }
 
+    const pelRawPwClause = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+
     // 1. Pastikan nomor urut kunjungan rute pelanggan yang masih kosong/0 sudah rapi sebelum carry-forward
     await db.execute(sql`
       WITH ranked AS (
         SELECT nolg, ROW_NUMBER() OVER (PARTITION BY coalesce(rute_kode, 'DEFAULT') ORDER BY nolg ASC)::int AS seq_num
         FROM pelanggan
+        WHERE ${pelRawPwClause}
       )
       UPDATE pelanggan AS p
       SET no_urut_rute = ranked.seq_num,
@@ -120,18 +185,42 @@ export class BulanBaruService {
     `);
 
     // 2. Carry forward only the PEL-confirmed roster; master status is not the target authority.
-    const hasil = await carryForwardPeriode({
-      periodeLalu,
-      periodeBaru,
-      userId: validUserId,
-      includeOnlyNolgs: targetNolgs,
-    });
+    if (effectivePws === null || singlePw) {
+      const hasil = await carryForwardPeriode({
+        periodeLalu,
+        periodeBaru,
+        userId: validUserId,
+        includeOnlyNolgs: targetNolgs,
+        wilayahPelayananKode: singlePw,
+      });
+
+      return {
+        periodeBaru: hasil.periodeBaru,
+        totalDpmDiterbitkan: hasil.totalDpmDiterbitkan,
+        dilewatiDicabut: hasil.dilewatiDicabut,
+        message: `Jadwal bulan baru ${periodeBaru}${singlePw ? ` (${singlePw})` : ''} berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
+      };
+    }
+
+    let totalDpmDiterbitkan = 0;
+    let dilewatiDicabut = 0;
+    for (const pw of effectivePws) {
+      const hasil = await carryForwardPeriode({
+        periodeLalu,
+        periodeBaru,
+        userId: validUserId,
+        includeOnlyNolgs: targetNolgs,
+        wilayahPelayananKode: pw,
+      });
+      totalDpmDiterbitkan += hasil.totalDpmDiterbitkan;
+      dilewatiDicabut += hasil.dilewatiDicabut;
+    }
 
     return {
-      periodeBaru: hasil.periodeBaru,
-      totalDpmDiterbitkan: hasil.totalDpmDiterbitkan,
-      dilewatiDicabut: hasil.dilewatiDicabut,
-      message: `Jadwal bulan baru ${periodeBaru} berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${hasil.totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
+      periodeBaru,
+      totalDpmDiterbitkan,
+      dilewatiDicabut,
+      message: `Jadwal bulan baru ${periodeBaru} (${effectivePws.join(', ')}) berhasil dibuka menggunakan roster PEL yang dikonfirmasi: ${totalDpmDiterbitkan.toLocaleString('id-ID')} rekening.`,
     };
   }
 }

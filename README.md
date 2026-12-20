@@ -97,17 +97,33 @@ docker compose up -d
 ```
 This spins up PostgreSQL 16 with the PostGIS extension pre-installed on `localhost:5433` (mapped to container port `5432`).
 
-### 2. Run Database Migrations
-```bash
-bun run db:migrate
-```
-*Note: The first migration enables the PostGIS extension (`CREATE EXTENSION IF NOT EXISTS postgis;`) before creating tables with spatial geometries.*
+### 2. Initialize the Database and First Administrator
 
-### 3. Seed Initial Spatial Data (Optional)
+Set `ALLOW_SETUP_DB` to the exact database name returned by `SELECT current_database()`,
+and configure a unique `BOOTSTRAP_ADMIN_EMAIL` and
+`BOOTSTRAP_ADMIN_PASSWORD` in `.env.local` or a deployment secret store. The
+password must be at least 16 characters.
+
 ```bash
-bun run db:seed
+bun run db:setup
 ```
-Seeds sample Jakarta landmarks (Monas, Istiqlal Mosque, Jakarta Cathedral).
+This applies pending migrations and creates the first `SUPERADMIN` account if
+none exists. It intentionally does not seed customer-specific records.
+
+### 3. Import Customer Data
+
+Use the authenticated, domain-specific import screens after logging in. The
+available workflows validate their own formats; do not import arbitrary rows
+directly into database tables. See
+[the database setup guide](packages/db/docs/DATABASE_SEED_GUIDE.md) for reset
+and organization-specific seed restrictions.
+
+The Tirtawening source dataset is available only through an explicit profile
+and must not be used for another customer:
+
+```bash
+bun run db:seed:tirtawening
+```
 
 ### 4. Start Development Server
 ```bash
@@ -127,6 +143,12 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `NEXT_PUBLIC_APP_URL` | Yes | Base URL for client Eden Treaty & Auth | `http://localhost:3000` |
 | `NODE_ENV` | No | Runtime mode (`development`, `production`, `test`) | `development` |
 | `CORS_ALLOWED_ORIGINS` | No | Comma-separated allowed CORS origins | `http://localhost:3000` |
+| `ALLOW_SETUP_DB` | Setup CLI | Exact target database name for `db:setup` | `elysia_db` |
+| `ALLOW_MIGRATE_DB` | Migration CLI | Exact target database name for `db:migrate` | `elysia_db` |
+| `BOOTSTRAP_ADMIN_EMAIL` | Setup CLI | Initial administrator email | `admin@example.com` |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Setup CLI | Unique initial password (16+ characters) | Set in a secret store |
+| `ALLOW_RESET_DB` | Dev reset only | Exact target name required by `db:clean` | `elysia_db` |
+| `ALLOW_SEED_DB` | Tirtawening seed only | Exact database allowlist | `elysia_db` |
 
 ---
 

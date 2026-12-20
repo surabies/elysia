@@ -166,8 +166,11 @@ bun run db:migrate
 # Membuka Drizzle Studio visualizer
 bun run db:studio
 
-# Seeding data pengguna & tempat demo
-bun run db:seed
+# Menyiapkan skema dan administrator awal (tanpa dataset pelanggan)
+bun run db:setup
+
+# Seed dataset khusus Tirtawening (hanya untuk target yang berwenang)
+bun run db:seed:tirtawening
 
 # Menjalankan ETL Importer untuk mem-parsing 22.549 data ProgresCater & GPS PBPK
 bun run cater:import

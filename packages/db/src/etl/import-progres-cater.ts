@@ -1,12 +1,20 @@
 import fs from "fs";
 import path from "path";
 import readline from "readline";
-import { sql, eq } from "drizzle-orm";
-import { db } from "../client";
+import { createHash } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  isTemporaryOrSharedRuteKode,
+  normalizeWilayahPelayananKode,
+  parseWilayahPelayananKodeOrThrow,
+  type WilayahPelayananKode,
+} from "@cater/types";
+import { db, type DBExecutor } from "../client";
 import {
   wilayahAdministrasi,
   kecamatan,
   kelurahan,
+  wilayahPelayananKelurahan,
   zonaDistribusi,
   petugasCater,
   ruteCater,
@@ -17,13 +25,16 @@ import {
   caterBacaMeter,
   rekeningDrd,
   periodePenagihan,
+  periodePenagihanWilayah,
   masterKondisiCatat,
+  wilayahPelayanan,
 } from "../schema";
 import {
   carryForwardPeriode,
   nextPeriode,
   resolveKondisiCatatWithPriority,
 } from "../carry-forward";
+import { seedWilayahPelayanan } from "../seed-wilayah-pelayanan";
 
 interface ParsedCsvRow {
   rowNum: number;
@@ -89,6 +100,8 @@ interface ParsedCsvRow {
   metodeCatat: string;
   sumberCatat: string;
   tglCatat: Date;
+  wpkodeRaw: string;
+  wilayahPelayananKode: WilayahPelayananKode | null;
 }
 
 const PLACEHOLDER_METERS = new Set([
@@ -100,46 +113,177 @@ const PLACEHOLDER_METERS = new Set([
   "2017MBR",
 ]);
 
+export interface ImportProgresCaterPreview {
+  rowsProcessed: number;
+  sourcePeriod: string;
+  detectedPw: WilayahPelayananKode | null;
+  targetPw: WilayahPelayananKode | null;
+  effectivePw: WilayahPelayananKode | null;
+  wilayahCount: number;
+  kecamatanCount: number;
+  kelurahanCount: number;
+  zonaCount: number;
+  petugasCount: number;
+  ruteCount: number;
+  tarifCount: number;
+  customerCount: number;
+  activeCustomerCount: number;
+  inactiveCustomerCount: number;
+  withoutRuteCount: number;
+  withoutKelurahanCount: number;
+  validMeterCandidateCount: number;
+  invalidMeterCandidateCount: number;
+  existingCustomerCount?: number;
+  newCustomerCount?: number;
+  crossPwCustomerMoveCount?: number;
+  crossPwRouteConflictCodes?: string[];
+  customerKeyHashes: string[];
+  definitiveRuteCodes: string[];
+  kelurahanCodes: string[];
+  kelurahans: Array<{ kode: string; nama: string; kecamatanKode: string }>;
+  kecamatans: Array<{ kode: string; nama: string; wiladmKode: string }>;
+}
+
+export interface ImportProgresCaterResult {
+  rowsProcessed: number;
+  wilayahPelayananKode: WilayahPelayananKode | null;
+  periodeClosed: string | undefined;
+  periodeOpen: string;
+  wilayahCount: number;
+  kecamatanCount: number;
+  kelurahanCount: number;
+  zonaCount: number;
+  petugasCount: number;
+  ruteCount: number;
+  tarifCount: number;
+  validMeterCount: number;
+  invalidMeterCount: number;
+  crossPwMeterCollisionCount: number;
+  pelangganCount: number;
+  activeCustomerCount: number;
+  inactiveCustomerCount: number;
+  withoutRuteCount: number;
+  withoutKelurahanCount: number;
+  dicabutTotalCount: number;
+  dicabutSelisih20Count: number;
+  tupsVerifikasi6Count: number;
+  caterClosedCount: number;
+  billingClosedCount: number;
+  carryForwardStats: unknown;
+}
+
+export interface ImportProgresCaterOptions {
+  csvPath?: string;
+  pbpkPath?: string;
+  targetPw?: WilayahPelayananKode | string | null;
+  limit?: number;
+  masterOnly?: boolean;
+  dryRun?: boolean;
+  exportAuditCsv?: boolean;
+  checkDatabaseConflictsInDryRun?: boolean;
+}
+
+function inferPwFromFilename(filePath: string): WilayahPelayananKode | null {
+  const base = path.basename(filePath);
+  const match = /(?:^|[^A-Za-z0-9])PW\s*0?([1-6])(?:[^A-Za-z0-9]|$)/i.exec(base);
+  if (!match) return null;
+  return normalizeWilayahPelayananKode(match[1]);
+}
+
+function parseProgresCaterRow(line: string, physicalLine: number): string[] {
+  const columns: string[] = [];
+  let value = '';
+  let insideQuotes = false;
+
+  for (let index = 0; index < line.length; index++) {
+    const character = line[index];
+    if (insideQuotes) {
+      if (character === '"' && line[index + 1] === '"') {
+        value += '"';
+        index++;
+      } else if (character === '"') {
+        insideQuotes = false;
+      } else {
+        value += character;
+      }
+      continue;
+    }
+
+    if (character === ';') {
+      columns.push(value);
+      value = '';
+    } else if (character === '"' && value.trim() === '') {
+      value = '';
+      insideQuotes = true;
+    } else {
+      value += character;
+    }
+  }
+
+  if (insideQuotes) {
+    throw new Error(
+      `Baris ${physicalLine}: tanda kutip CSV tidak berpasangan atau nilai teks berisi baris baru.`,
+    );
+  }
+
+  columns.push(value);
+  return columns;
+}
+
 /**
  * ETL Importer: STI ProgresCater to Modular Drizzle Schema
  * Idempoten, two-pass deduplication untuk water_meter, urutan rute deterministik,
  * serta menghasilkan Opening State (Periode Closed + Periode Open dengan Carry-Forward tunggal).
  */
+export function importProgresCater(
+  options: ImportProgresCaterOptions & { dryRun: true },
+  database?: DBExecutor,
+): Promise<ImportProgresCaterPreview>;
+export function importProgresCater(
+  options?: ImportProgresCaterOptions & { dryRun?: false },
+  database?: DBExecutor,
+): Promise<ImportProgresCaterResult>;
 export async function importProgresCater(
-  options: {
-    csvPath?: string;
-    pbpkPath?: string;
-    limit?: number;
-    masterOnly?: boolean;
-    exportAuditCsv?: boolean;
-  } = {},
-  database: typeof db = db,
-) {
+  options: ImportProgresCaterOptions = {},
+  database: DBExecutor = db,
+): Promise<ImportProgresCaterPreview | ImportProgresCaterResult> {
+  const normalizedTargetPw =
+    options.targetPw !== undefined &&
+    options.targetPw !== null &&
+    String(options.targetPw).trim() !== ""
+      ? parseWilayahPelayananKodeOrThrow(options.targetPw, "targetPw")
+      : null;
+
   const rootDir = path.resolve(__dirname, "../../../");
-  const defaultCsv = path.resolve(
-    __dirname,
-    "../../data/raw/ProgresCater-PW5.csv",
-  );
-  const fallbackCsv = path.resolve(
-    rootDir,
-    "packages/db/data/raw/ProgresCater-PW5.csv",
-  );
-  const legacyCsv = path.resolve(
-    __dirname,
-    "../../data/jan/ProgresCater-PW5.csv",
-  );
+  const resolveDefaultCsvForPw = (pw: WilayahPelayananKode) => {
+    const candidates = [
+      path.resolve(__dirname, `../../data/raw/progres/ProgresCater-${pw}.csv`),
+      path.resolve(rootDir, `packages/db/data/raw/progres/ProgresCater-${pw}.csv`),
+      path.resolve(__dirname, `../../data/raw/ProgresCater-${pw}.csv`),
+      path.resolve(rootDir, `packages/db/data/raw/ProgresCater-${pw}.csv`),
+    ];
+    return candidates.find((p) => fs.existsSync(p)) ?? candidates[0]!;
+  };
+
+  if (!options.csvPath && !normalizedTargetPw) {
+    throw new Error(
+      "Sumber ETL ambigu: berikan csvPath atau targetPw eksplisit. Tidak ada wilayah default.",
+    );
+  }
   const csvFile =
-    options.csvPath ||
-    (fs.existsSync(defaultCsv)
-      ? defaultCsv
-      : fs.existsSync(fallbackCsv)
-        ? fallbackCsv
-        : legacyCsv);
+    options.csvPath ?? resolveDefaultCsvForPw(normalizedTargetPw!);
 
   console.log("=== STARTING IDEMPOTENT CATER ETL IMPORT ===");
-  console.log("Source CSV:", csvFile);
+  console.log("Source CSV:", path.basename(csvFile), normalizedTargetPw ? `(Target: ${normalizedTargetPw})` : "");
   if (!fs.existsSync(csvFile)) {
     throw new Error(`CSV file not found at: ${csvFile}`);
+  }
+
+  const filenamePw = inferPwFromFilename(csvFile);
+  if (normalizedTargetPw && filenamePw && filenamePw !== normalizedTargetPw) {
+    throw new Error(
+      `Ketidakcocokan wilayah pelayanan: berkas '${path.basename(csvFile)}' merupakan sumber ${filenamePw}, tetapi target impor disetel ke ${normalizedTargetPw}.`,
+    );
   }
 
   const fileStream = fs.createReadStream(csvFile);
@@ -150,6 +294,7 @@ export async function importProgresCater(
 
   let isHeader = true;
   let rowCount = 0;
+  let physicalLine = 0;
   const maxRows = options.limit || Infinity;
 
   const parsedRows: ParsedCsvRow[] = [];
@@ -198,30 +343,46 @@ export async function importProgresCater(
   const meterFreq = new Map<string, ParsedCsvRow[]>();
 
   for await (const line of rl) {
+    physicalLine++;
     if (isHeader) {
       isHeader = false;
+      if (parseProgresCaterRow(line.replace(/^\uFEFF/, ''), physicalLine).length !== 85) {
+        throw new Error(
+          'Format ProgresCater tidak dikenali: header harus memiliki tepat 85 kolom yang dipisahkan titik koma.',
+        );
+      }
       continue;
     }
+    if (!line.trim()) continue;
     if (rowCount >= maxRows) break;
 
-    const cols = line.split(";");
-    if (cols.length < 50) continue;
+    const cols = parseProgresCaterRow(line, physicalLine);
+    if (cols.length !== 85) {
+      throw new Error(
+        `Baris ${physicalLine}: ditemukan ${cols.length} kolom; format ProgresCater memerlukan tepat 85 kolom tanpa pemisah titik koma di dalam nilai.`,
+      );
+    }
 
     rowCount++;
 
     const thbl = cols[0]?.trim();
-    if (!thbl || thbl.length !== 6) {
+    if (!thbl || !/^\d{4}(0[1-9]|1[0-2])$/.test(thbl)) {
       throw new Error(
         `Baris ${rowCount}: Kolom thbl tidak valid ('${cols[0]}').`,
       );
     }
     const nolg = cols[1]?.trim();
-    if (!nolg) continue;
+    if (!nolg) {
+      throw new Error(`Baris ${physicalLine}: kolom nomor pelanggan wajib diisi.`);
+    }
 
     const nprs = cols[2]?.trim() || null;
     const nama = cols[3]?.trim() || "PELANGGAN";
     const almt = cols[4]?.trim() || "-";
-    const trp = cols[5]?.trim() || "2A1";
+    const trp = cols[5]?.trim();
+    if (!trp) {
+      throw new Error(`Baris ${physicalLine}: kode golongan tarif wajib diisi.`);
+    }
     const namatrp = cols[6]?.trim() || "TARIF " + trp;
     const tmssRaw = cols[8]?.trim() || "";
     const tmss = tmssRaw.length > 0 ? tmssRaw : "-";
@@ -262,6 +423,13 @@ export async function importProgresCater(
     const wilseksinama = cols[37]?.trim() || null;
     const zonakode = cols[38]?.trim() || null;
     const zonanama = cols[39]?.trim() || null;
+    const wpkodeRaw = cols[78]?.trim() || "";
+    const rowPw = wpkodeRaw ? normalizeWilayahPelayananKode(wpkodeRaw) : null;
+    if (wpkodeRaw && !rowPw) {
+      throw new Error(
+        `Baris ${physicalLine}: kolom wpkode ('${wpkodeRaw}') bukan kode wilayah pelayanan yang sah. Gunakan format PW1, PW7, atau PW12.`,
+      );
+    }
     const dmakodeRaw = cols[79]?.trim() || "";
     const dmakode = dmakodeRaw && dmakodeRaw !== "-" ? dmakodeRaw : null;
     const durasiRaw = cols[61]?.trim() || "";
@@ -282,6 +450,9 @@ export async function importProgresCater(
       tglPasangStr && !tglPasangStr.startsWith("0000")
         ? new Date(tglPasangStr)
         : null;
+    if (tglPasang && !Number.isFinite(tglPasang.getTime())) {
+      throw new Error(`Baris ${physicalLine}: tanggal pemasangan meter tidak valid.`);
+    }
     const umurThn = parseInt(cols[53]?.trim() || "0", 10) || 0;
     const umurBln = parseInt(cols[54]?.trim() || "0", 10) || 0;
     const noTelpRaw = cols[58]?.trim() || "";
@@ -299,6 +470,9 @@ export async function importProgresCater(
       metodeCatat === "ONSITE" ? "PETUGAS_ONSITE" : "PETUGAS_OFFSITE";
     const tglCatatStr = cols[84]?.trim() || "";
     const tglCatat = tglCatatStr ? new Date(tglCatatStr) : new Date();
+    if (tglCatatStr && !Number.isFinite(tglCatat.getTime())) {
+      throw new Error(`Baris ${physicalLine}: tanggal pencatatan tidak valid.`);
+    }
 
     const parsed: ParsedCsvRow = {
       rowNum: rowCount,
@@ -364,6 +538,8 @@ export async function importProgresCater(
       metodeCatat,
       sumberCatat,
       tglCatat,
+      wpkodeRaw,
+      wilayahPelayananKode: rowPw,
     };
 
     parsedRows.push(parsed);
@@ -416,12 +592,179 @@ export async function importProgresCater(
       tarifMap.set(trp, {
         kode: trp,
         nama: namatrp,
-        beaBeban: "7000",
+        beaBeban: beabeban,
         beaAdmin: beaadmin,
         airKotor: airkotor,
         lainLain: lainlain,
       });
     }
+  }
+
+  if (parsedRows.length === 0) {
+    throw new Error('Berkas ProgresCater tidak berisi baris pelanggan yang dapat diimpor.');
+  }
+
+  const sourcePeriods = new Set(parsedRows.map((row) => row.thbl));
+  if (sourcePeriods.size !== 1) {
+    throw new Error(
+      'Paket data awal harus berisi satu periode sumber saja. Pisahkan berkas per periode sebelum mengimpor.',
+    );
+  }
+
+  const customerNumbers = new Set(parsedRows.map((row) => row.nolg));
+  if (customerNumbers.size !== parsedRows.length) {
+    throw new Error(
+      'Berkas ProgresCater memiliki nomor pelanggan duplikat. Perbaiki duplikasi sebelum impor.',
+    );
+  }
+
+  // Validasi konsistensi wilayah pelayanan (kolom wpkode vs targetPw vs nama berkas)
+  const detectedPws = new Set(
+    parsedRows
+      .map((row) => row.wilayahPelayananKode)
+      .filter((pw): pw is WilayahPelayananKode => pw !== null),
+  );
+  if (detectedPws.size > 1) {
+    throw new Error(
+      `Berkas ProgresCater mencampur lebih dari satu wilayah pelayanan (${[...detectedPws].join(', ')}). Pisahkan berkas per PW sebelum mengimpor.`,
+    );
+  }
+  const detectedPw = detectedPws.size === 1 ? [...detectedPws][0]! : null;
+  if (normalizedTargetPw && detectedPw && detectedPw !== normalizedTargetPw) {
+    throw new Error(
+      `Ketidakcocokan wilayah pelayanan: isi kolom wpkode menunjukkan ${detectedPw}, tetapi target impor disetel ke ${normalizedTargetPw}.`,
+    );
+  }
+  if (!normalizedTargetPw && filenamePw && detectedPw && filenamePw !== detectedPw) {
+    throw new Error(
+      `Ketidakcocokan wilayah pelayanan: nama berkas menunjukkan ${filenamePw}, tetapi isi kolom wpkode menunjukkan ${detectedPw}.`,
+    );
+  }
+  const effectivePw: WilayahPelayananKode | null =
+    normalizedTargetPw ?? detectedPw ?? filenamePw ?? null;
+  if (!effectivePw) {
+    throw new Error(
+      "Wilayah pelayanan berkas tidak dapat ditentukan. Tetapkan targetPw atau gunakan CSV dengan wpkode/kode PW pada nama berkas.",
+    );
+  }
+
+  for (const row of parsedRows) {
+    if (!row.wilayahPelayananKode && effectivePw) {
+      row.wilayahPelayananKode = effectivePw;
+    }
+  }
+
+  let activeCustomerCount = 0;
+  let withoutRuteCount = 0;
+  let withoutKelurahanCount = 0;
+  let validMeterCandidateCount = 0;
+  let invalidMeterCandidateCount = 0;
+
+  for (const r of parsedRows) {
+    if ((r.mutasinama || 'PELANGGAN AKTIF').trim().toUpperCase() === 'PELANGGAN AKTIF') {
+      activeCustomerCount++;
+    }
+    if (!r.ruteKode || isTemporaryOrSharedRuteKode(r.ruteKode)) {
+      withoutRuteCount++;
+    }
+    if (!r.kdkel?.trim()) {
+      withoutKelurahanCount++;
+    }
+    const freqList = meterFreq.get(r.noMeterRaw) || [];
+    const isKosong = r.noMeterRaw === '' || r.noMeterRaw === '-';
+    const isPlaceholder =
+      !isKosong &&
+      (PLACEHOLDER_METERS.has(r.noMeterRaw) ||
+        r.noMeterRaw.toUpperCase().includes('MBR'));
+    const isDuplikat = !isKosong && !isPlaceholder && freqList.length > 1;
+    if (!isKosong && !isPlaceholder && !isDuplikat) {
+      validMeterCandidateCount++;
+    } else {
+      invalidMeterCandidateCount++;
+    }
+  }
+  const inactiveCustomerCount = parsedRows.length - activeCustomerCount;
+
+  if (options.dryRun) {
+    const preview: ImportProgresCaterPreview = {
+      rowsProcessed: parsedRows.length,
+      sourcePeriod: parsedRows[0]!.thbl,
+      detectedPw,
+      targetPw: normalizedTargetPw,
+      effectivePw,
+      wilayahCount: wiladmMap.size,
+      kecamatanCount: kecMap.size,
+      kelurahanCount: kelMap.size,
+      zonaCount: zonaMap.size,
+      petugasCount: petugasMap.size,
+      ruteCount: ruteMap.size,
+      tarifCount: tarifMap.size,
+      customerCount: customerNumbers.size,
+      activeCustomerCount,
+      inactiveCustomerCount,
+      withoutRuteCount,
+      withoutKelurahanCount,
+      validMeterCandidateCount,
+      invalidMeterCandidateCount,
+      customerKeyHashes: Array.from(customerNumbers, (nolg) =>
+        createHash("sha256").update(nolg).digest("hex"),
+      ),
+      definitiveRuteCodes: [...ruteMap.keys()].filter(
+        (ruteKode) => !isTemporaryOrSharedRuteKode(ruteKode),
+      ),
+      kelurahanCodes: Array.from(new Set(parsedRows.map((row) => row.kdkel).filter(Boolean))),
+      kelurahans: Array.from(kelMap.values()),
+      kecamatans: Array.from(kecMap.values()),
+    };
+
+    if (options.checkDatabaseConflictsInDryRun) {
+      const allNolgs = [...customerNumbers];
+      let existingCustomerCount = 0;
+      let crossPwCustomerMoveCount = 0;
+      const DB_CHECK_CHUNK = 2000;
+      for (let i = 0; i < allNolgs.length; i += DB_CHECK_CHUNK) {
+        const chunk = allNolgs.slice(i, i + DB_CHECK_CHUNK);
+        const rows = await database
+          .select({
+            nolg: pelanggan.nolg,
+            pw: pelanggan.wilayahPelayananKode,
+          })
+          .from(pelanggan)
+          .where(inArray(pelanggan.nolg, chunk));
+        existingCustomerCount += rows.length;
+        for (const ex of rows) {
+          if (ex.pw && effectivePw && ex.pw !== effectivePw) {
+            crossPwCustomerMoveCount++;
+          }
+        }
+      }
+
+      const definitiveRutes = [...ruteMap.keys()].filter(
+        (rk) => !isTemporaryOrSharedRuteKode(rk),
+      );
+      const crossPwRouteConflictCodes: string[] = [];
+      if (definitiveRutes.length > 0 && effectivePw) {
+        const existingRutes = await database
+          .select({
+            kode: ruteCater.kode,
+            pw: ruteCater.wilayahPelayananKode,
+          })
+          .from(ruteCater)
+          .where(inArray(ruteCater.kode, definitiveRutes));
+        for (const er of existingRutes) {
+          if (er.pw && er.pw !== effectivePw) {
+            crossPwRouteConflictCodes.push(`${er.kode} (${er.pw} vs ${effectivePw})`);
+          }
+        }
+      }
+
+      preview.existingCustomerCount = existingCustomerCount;
+      preview.newCustomerCount = customerNumbers.size - existingCustomerCount;
+      preview.crossPwCustomerMoveCount = crossPwCustomerMoveCount;
+      preview.crossPwRouteConflictCodes = crossPwRouteConflictCodes;
+    }
+
+    return preview;
   }
 
   console.log(`Parsed ${parsedRows.length} records from CSV.`);
@@ -510,6 +853,88 @@ export async function importProgresCater(
     catatanVerifikasi: string;
   }> = [];
 
+  await seedWilayahPelayanan(database);
+
+  // Guard Konflik Rute Lintas-PW sebelum menulis ke DB
+  const definitiveRutesInCsv = [...ruteMap.keys()].filter(
+    (rk) => !isTemporaryOrSharedRuteKode(rk),
+  );
+  if (definitiveRutesInCsv.length > 0 && effectivePw) {
+    const existingRutes = await database
+      .select({
+        kode: ruteCater.kode,
+        pw: ruteCater.wilayahPelayananKode,
+      })
+      .from(ruteCater)
+      .where(inArray(ruteCater.kode, definitiveRutesInCsv));
+    const conflicting = existingRutes.filter(
+      (er) => er.pw && er.pw !== effectivePw,
+    );
+    if (conflicting.length > 0) {
+      const sample = conflicting
+        .slice(0, 5)
+        .map((c) => `${c.kode} (${c.pw})`)
+        .join(', ');
+      throw new Error(
+        `Konflik kepemilikan rute lintas-PW: ${conflicting.length} rute sudah terdaftar di wilayah lain (${sample}), tidak dapat ditimpa oleh impor ${effectivePw}.`,
+      );
+    }
+  }
+
+  const crossPwCustomers: string[] = [];
+  const CUSTOMER_LOOKUP_CHUNK = 2000;
+  const customerNolgs = [...customerNumbers];
+  for (let i = 0; i < customerNolgs.length; i += CUSTOMER_LOOKUP_CHUNK) {
+    const chunk = customerNolgs.slice(i, i + CUSTOMER_LOOKUP_CHUNK);
+    const existingCustomers = await database
+      .select({
+        nolg: pelanggan.nolg,
+        pw: pelanggan.wilayahPelayananKode,
+      })
+      .from(pelanggan)
+      .where(inArray(pelanggan.nolg, chunk));
+    for (const existing of existingCustomers) {
+      if (existing.pw && existing.pw !== effectivePw) {
+        crossPwCustomers.push(existing.nolg);
+      }
+    }
+  }
+  if (crossPwCustomers.length > 0) {
+    throw new Error(
+      `Impor ${effectivePw} dibatalkan: ${crossPwCustomers.length} nomor pelanggan sudah terdaftar di PW lain (${crossPwCustomers.slice(0, 5).join(", ")}). Pindah-PW harus dilakukan melalui proses mutasi resmi.`,
+    );
+  }
+
+  // Guard Tabrakan Nomor Meter Lintas-PW (mencegah 2.958+ nomor seri meter yang sama di PW berbeda saling menimpa di water_meter)
+  const intraFileUniqueMeters: string[] = [];
+  for (const [meterNo, list] of meterFreq.entries()) {
+    const isKosong = meterNo === '' || meterNo === '-';
+    const isPlaceholder =
+      !isKosong &&
+      (PLACEHOLDER_METERS.has(meterNo) || meterNo.toUpperCase().includes('MBR'));
+    if (!isKosong && !isPlaceholder && list.length === 1) {
+      intraFileUniqueMeters.push(meterNo);
+    }
+  }
+
+  const meterClaimedByOtherNolgInDb = new Map<string, string>();
+  const METER_LOOKUP_CHUNK = 1500;
+  for (let i = 0; i < intraFileUniqueMeters.length; i += METER_LOOKUP_CHUNK) {
+    const chunk = intraFileUniqueMeters.slice(i, i + METER_LOOKUP_CHUNK);
+    const existingOwners = await database
+      .select({
+        nolg: pelanggan.nolg,
+        noMeter: pelanggan.noMeter,
+      })
+      .from(pelanggan)
+      .where(inArray(pelanggan.noMeter, chunk));
+    for (const owner of existingOwners) {
+      if (owner.noMeter) {
+        meterClaimedByOtherNolgInDb.set(owner.noMeter, owner.nolg);
+      }
+    }
+  }
+
   const kondisiRows = await database
     .select({
       kodeTmss: masterKondisiCatat.kodeTmss,
@@ -522,6 +947,7 @@ export async function importProgresCater(
   const dpmClosedBatch: any[] = [];
   const caterBatch: any[] = [];
   const billingBatch: any[] = [];
+  let crossPwMeterCollisionCount = 0;
 
   for (const r of parsedRows) {
     const freqList = meterFreq.get(r.noMeterRaw) || [];
@@ -530,7 +956,18 @@ export async function importProgresCater(
       !isKosong &&
       (PLACEHOLDER_METERS.has(r.noMeterRaw) ||
         r.noMeterRaw.toUpperCase().includes("MBR"));
-    const isDuplikat = !isKosong && !isPlaceholder && freqList.length > 1;
+    const otherDbOwnerNolg =
+      !isKosong && !isPlaceholder
+        ? meterClaimedByOtherNolgInDb.get(r.noMeterRaw)
+        : undefined;
+    const isCrossPwDbDuplicate = Boolean(
+      otherDbOwnerNolg && otherDbOwnerNolg !== r.nolg,
+    );
+    if (isCrossPwDbDuplicate) {
+      crossPwMeterCollisionCount++;
+    }
+    const isDuplikat =
+      !isKosong && !isPlaceholder && (freqList.length > 1 || isCrossPwDbDuplicate);
 
     const isValidUniqueMeter = !isKosong && !isPlaceholder && !isDuplikat;
     const validNoMeter = isValidUniqueMeter ? r.noMeterRaw : null;
@@ -638,8 +1075,18 @@ export async function importProgresCater(
       catatanReasons.length > 0 ? catatanReasons.join(" | ") : null;
     const noUrut = urutanByNolg.get(r.nolg) ?? 1;
 
+    const resolvedKelKode = r.kdkel?.trim()
+      ? r.kdkel.trim().toUpperCase()
+      : r.ruteKode &&
+          r.ruteKode.length >= 3 &&
+          !isTemporaryOrSharedRuteKode(r.ruteKode) &&
+          kelMap.has(r.ruteKode.slice(0, 3).toUpperCase())
+        ? r.ruteKode.slice(0, 3).toUpperCase()
+        : null;
+
     pelangganBatch.push({
       nolg: r.nolg,
+      wilayahPelayananKode: effectivePw,
       nprs: r.nprs,
       nama: r.nama,
       alamat: r.almt,
@@ -650,7 +1097,7 @@ export async function importProgresCater(
       isMbr: r.ismbr,
       status: r.mutasinama || "PELANGGAN AKTIF",
       tarifKode: r.trp,
-      kelurahanKode: r.kdkel?.trim() ? r.kdkel.trim().toUpperCase() : (r.ruteKode && r.ruteKode.length >= 3 ? r.ruteKode.slice(0, 3).toUpperCase() : null),
+      kelurahanKode: resolvedKelKode,
       ruteKode: r.ruteKode || null,
       zonaKode: r.zonakode || null,
       dmaKode: r.dmakode || null,
@@ -671,11 +1118,12 @@ export async function importProgresCater(
       titikLokasi: null,
     });
 
-    // DPM Periode Closed (202610)
+    // DPM Periode Closed
     dpmClosedBatch.push({
       id: `dpm-${r.thbl}-${r.nolg}`,
       periode: r.thbl,
       nolg: r.nolg,
+      wilayahPelayananKode: effectivePw,
       ruteKode: r.ruteKode || null,
       petugasId: r.pencatat || null,
       urutan: noUrut,
@@ -698,6 +1146,7 @@ export async function importProgresCater(
       id: `cater-${r.thbl}-${r.nolg}`,
       thbl: r.thbl,
       nolg: r.nolg,
+      wilayahPelayananKode: effectivePw,
       ruteKode: r.ruteKode || null,
       petugasId: r.pencatat || null,
       stml: String(r.stml),
@@ -720,6 +1169,7 @@ export async function importProgresCater(
       id: `drd-${r.thbl}-${r.nolg}`,
       thbl: r.thbl,
       nolg: r.nolg,
+      wilayahPelayananKode: effectivePw,
       pakaiM3: String(r.pakaiDrd),
       blokM3: r.blokM3,
       jmlHargaAir: r.jmlhargaair,
@@ -736,12 +1186,12 @@ export async function importProgresCater(
     });
   }
 
-  // Simpan file export audit sesuai permintaan di konfirmasi.md
-  if (options.exportAuditCsv !== false) {
+  // Simpan file export audit hanya bila diminta secara eksplisit (menghindari pencetakan PII pelanggan tanpa kebutuhan & tidak saling menimpa lintas-PW)
+  if (options.exportAuditCsv === true) {
     const exportDir = path.resolve(__dirname, "../../data/exports");
     fs.mkdirSync(exportDir, { recursive: true });
+    const pwSuffix = effectivePw ? `-${effectivePw.toLowerCase()}` : "";
 
-    // 1. Export 686 pelanggan tanpa nomor meter valid
     const meterCsvHeader =
       "nolg;nama;rute_kode;no_meter_asli;merk_meter;ukuran_meter;tgl_pasang_meter;alasan;jumlah_pemakai;prioritas;keterangan\n";
     const meterCsvBody = invalidMeterAuditList
@@ -751,12 +1201,11 @@ export async function importProgresCater(
       )
       .join("\n");
     fs.writeFileSync(
-      path.join(exportDir, "daftar-686-pelanggan-tanpa-meter-valid.csv"),
+      path.join(exportDir, `daftar-pelanggan-tanpa-meter-valid${pwSuffix}.csv`),
       meterCsvHeader + meterCsvBody + "\n",
       "utf8",
     );
 
-    // 2. Export 20 pelanggan selisih (mutasinama PELANGGAN AKTIF tapi ketcatat DICABUT)
     const dicabut20Header =
       "nolg;nprs;nama;rute_kode;mutasinama;ketcatat;tmss;stml;stma;pakai_drd;total_tagihan\n";
     const dicabut20Body = dicabutSelisih20List
@@ -766,12 +1215,11 @@ export async function importProgresCater(
       )
       .join("\n");
     fs.writeFileSync(
-      path.join(exportDir, "daftar-20-pelanggan-selisih-dicabut.csv"),
+      path.join(exportDir, `daftar-pelanggan-selisih-dicabut${pwSuffix}.csv`),
       dicabut20Header + dicabut20Body + "\n",
       "utf8",
     );
 
-    // 3. Export 6 pelanggan tupsp/tupsm (MTA / RUMAH KOSONG) yang perlu verifikasi lapangan
     const tups6Header =
       "nolg;nprs;nama;rute_kode;mutasinama;ketcatat;tmss;stml;stma;pakai_drd;total_tagihan;catatan_verifikasi\n";
     const tups6Body = tupsVerifikasi6List
@@ -781,7 +1229,7 @@ export async function importProgresCater(
       )
       .join("\n");
     fs.writeFileSync(
-      path.join(exportDir, "daftar-6-pelanggan-tups-verifikasi-lapangan.csv"),
+      path.join(exportDir, `daftar-pelanggan-tups-verifikasi-lapangan${pwSuffix}.csv`),
       tups6Header + tups6Body + "\n",
       "utf8",
     );
@@ -845,23 +1293,39 @@ export async function importProgresCater(
 
   console.log("Upserting Master Petugas Cater...");
   if (petugasMap.size > 0) {
+    const petugasValues = Array.from(petugasMap.values()).map((pt) => ({
+      ...pt,
+      wilayahPelayananKode: effectivePw,
+    }));
     await database
       .insert(petugasCater)
-      .values(Array.from(petugasMap.values()))
+      .values(petugasValues)
       .onConflictDoUpdate({
         target: petugasCater.id,
-        set: { nama: sql`EXCLUDED.nama`, aktif: true },
+        set: {
+          nama: sql`EXCLUDED.nama`,
+          aktif: true,
+          wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${petugasCater.wilayahPelayananKode})`,
+        },
       });
   }
 
   console.log("Upserting Master Rute Cater...");
   if (ruteMap.size > 0) {
+    const ruteValues = Array.from(ruteMap.values()).map((rt) => ({
+      ...rt,
+      wilayahPelayananKode: isTemporaryOrSharedRuteKode(rt.kode)
+        ? null
+        : effectivePw,
+      statusSementara: isTemporaryOrSharedRuteKode(rt.kode),
+    }));
     await database
       .insert(ruteCater)
-      .values(Array.from(ruteMap.values()))
+      .values(ruteValues)
       .onConflictDoUpdate({
         target: ruteCater.kode,
         set: {
+          wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${ruteCater.wilayahPelayananKode})`,
           seksiKode: sql`COALESCE(EXCLUDED.seksi_kode, ${ruteCater.seksiKode})`,
           seksiNama: sql`COALESCE(EXCLUDED.seksi_nama, ${ruteCater.seksiNama})`,
           pencatatDefault: sql`COALESCE(EXCLUDED.pencatat_default, ${ruteCater.pencatatDefault})`,
@@ -918,6 +1382,7 @@ export async function importProgresCater(
       .onConflictDoUpdate({
         target: pelanggan.nolg,
         set: {
+          wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${pelanggan.wilayahPelayananKode})`,
           nprs: sql`EXCLUDED.nprs`,
           nama: sql`EXCLUDED.nama`,
           alamat: sql`EXCLUDED.alamat`,
@@ -951,6 +1416,47 @@ export async function importProgresCater(
       });
   }
 
+  // Sinkronisasi pemetaan Many-to-Many wilayah_pelayanan_kelurahan
+  if (effectivePw) {
+    const kelActiveCounts = new Map<string, number>();
+    for (const p of pelangganBatch) {
+      if (p.kelurahanKode && kelMap.has(p.kelurahanKode)) {
+        const isActive =
+          String(p.status || "PELANGGAN AKTIF").trim().toUpperCase() ===
+          "PELANGGAN AKTIF";
+        kelActiveCounts.set(
+          p.kelurahanKode,
+          (kelActiveCounts.get(p.kelurahanKode) ?? 0) + (isActive ? 1 : 0),
+        );
+      }
+    }
+    if (kelActiveCounts.size > 0) {
+      const wpKelValues = Array.from(kelActiveCounts.entries()).map(
+        ([kelKode, cnt]) => ({
+          wilayahPelayananKode: effectivePw,
+          kelurahanKode: kelKode,
+          sumberMapping: "STI_PROGRES_CATER",
+          jumlahPelangganAktif: cnt,
+          updatedAt: new Date(),
+        }),
+      );
+      await database
+        .insert(wilayahPelayananKelurahan)
+        .values(wpKelValues)
+        .onConflictDoUpdate({
+          target: [
+            wilayahPelayananKelurahan.wilayahPelayananKode,
+            wilayahPelayananKelurahan.kelurahanKode,
+          ],
+          set: {
+            jumlahPelangganAktif: sql`EXCLUDED.jumlah_pelanggan_aktif`,
+            sumberMapping: sql`EXCLUDED.sumber_mapping`,
+            updatedAt: new Date(),
+          },
+        });
+    }
+  }
+
   const periodeSumber = parsedRows[0]?.thbl;
   const periodeBerikutnya = periodeSumber ? nextPeriode(periodeSumber) : "";
   let carryForwardStats: any = null;
@@ -958,12 +1464,29 @@ export async function importProgresCater(
   if (options.masterOnly) {
     console.log("Mode masterOnly aktif: Melewatkan seeding transaksi periode.");
   } else if (periodeSumber) {
-    // Bila ETL dijalankan ulang secara idempoten atas periodeSumber yang sebelumnya sudah TERKUNCI,
-    // buka sementara status periodeSumber selama sinkronisasi ulang lalu kunci kembali di bawah.
-    await database
-      .update(periodePenagihan)
-      .set({ status: "BERJALAN", updatedAt: new Date() })
-      .where(eq(periodePenagihan.periode, periodeSumber));
+    // Bila ETL dijalankan dengan wilayah pelayanan spesifik, buka sementara HANYA periode_penagihan_wilayah PW tersebut
+    // tanpa membuka kunci PW lain yang sudah TERKUNCI!
+    if (effectivePw) {
+      await database
+        .insert(periodePenagihanWilayah)
+        .values({
+          periode: periodeSumber,
+          wilayahPelayananKode: effectivePw,
+          status: "BERJALAN",
+        })
+        .onConflictDoUpdate({
+          target: [
+            periodePenagihanWilayah.periode,
+            periodePenagihanWilayah.wilayahPelayananKode,
+          ],
+          set: { status: "BERJALAN", updatedAt: new Date() },
+        });
+    } else {
+      await database
+        .update(periodePenagihan)
+        .set({ status: "BERJALAN", updatedAt: new Date() })
+        .where(eq(periodePenagihan.periode, periodeSumber));
+    }
 
     console.log(
       `Upserting ${dpmClosedBatch.length} DPM (daftar_catat) records for closed period ${periodeSumber}...`,
@@ -976,6 +1499,7 @@ export async function importProgresCater(
         .onConflictDoUpdate({
           target: [daftarCatat.periode, daftarCatat.nolg],
           set: {
+            wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${daftarCatat.wilayahPelayananKode})`,
             ruteKode: sql`EXCLUDED.rute_kode`,
             petugasId: sql`EXCLUDED.petugas_id`,
             urutan: sql`CASE WHEN ${daftarCatat.urutan} > 0 THEN ${daftarCatat.urutan} ELSE EXCLUDED.urutan END`,
@@ -1000,6 +1524,7 @@ export async function importProgresCater(
         .onConflictDoUpdate({
           target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
           set: {
+            wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${caterBacaMeter.wilayahPelayananKode})`,
             ruteKode: sql`EXCLUDED.rute_kode`,
             petugasId: sql`EXCLUDED.petugas_id`,
             stml: sql`EXCLUDED.stml`,
@@ -1030,6 +1555,7 @@ export async function importProgresCater(
         .onConflictDoUpdate({
           target: [rekeningDrd.thbl, rekeningDrd.nolg],
           set: {
+            wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${rekeningDrd.wilayahPelayananKode})`,
             pakaiM3: sql`EXCLUDED.pakai_m3`,
             blokM3: sql`EXCLUDED.blok_m3`,
             jmlHargaAir: sql`EXCLUDED.jml_harga_air`,
@@ -1047,16 +1573,6 @@ export async function importProgresCater(
         });
     }
 
-    // Hitung agregat resmi dari tabel rekening_drd untuk snapshot periode_penagihan(periodeSumber)
-    const [drdAgg] = await database
-      .select({
-        totalSl: sql<number>`count(*)::int`,
-        totalM3: sql<string>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::numeric(12,2)::text`,
-        totalTagihan: sql<string>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric(15,2)::text`,
-      })
-      .from(rekeningDrd)
-      .where(eq(rekeningDrd.thbl, periodeSumber));
-
     const yearNum = parseInt(periodeSumber.slice(0, 4), 10);
     const monthNum = parseInt(periodeSumber.slice(4, 6), 10);
     const jatuhTempoClosed = new Date(
@@ -1066,14 +1582,80 @@ export async function importProgresCater(
       Date.UTC(yearNum, monthNum - 1, 28, 17, 0, 0),
     );
 
+    if (effectivePw) {
+      const [pwDrdAgg] = await database
+        .select({
+          totalSl: sql<number>`count(*)::int`,
+          totalM3: sql<string>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::numeric(12,2)::text`,
+          totalTagihan: sql<string>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric(15,2)::text`,
+        })
+        .from(rekeningDrd)
+        .where(
+          and(
+            eq(rekeningDrd.thbl, periodeSumber),
+            eq(rekeningDrd.wilayahPelayananKode, effectivePw),
+          ),
+        );
+
+      await database
+        .insert(periodePenagihanWilayah)
+        .values({
+          periode: periodeSumber,
+          wilayahPelayananKode: effectivePw,
+          status: "TERKUNCI",
+          tanggalJatuhTempo: jatuhTempoClosed,
+          ditutupAt: ditutupAtClosed,
+          ditutupById: null,
+          jumlahSl: pwDrdAgg.totalSl,
+          totalM3: pwDrdAgg.totalM3,
+          totalTagihan: pwDrdAgg.totalTagihan,
+        })
+        .onConflictDoUpdate({
+          target: [
+            periodePenagihanWilayah.periode,
+            periodePenagihanWilayah.wilayahPelayananKode,
+          ],
+          set: {
+            status: "TERKUNCI",
+            tanggalJatuhTempo: jatuhTempoClosed,
+            ditutupAt: ditutupAtClosed,
+            jumlahSl: pwDrdAgg.totalSl,
+            totalM3: pwDrdAgg.totalM3,
+            totalTagihan: pwDrdAgg.totalTagihan,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    // Hitung agregat rollup lintas-PW dari tabel rekening_drd untuk snapshot periode_penagihan(periodeSumber)
+    const [drdAgg] = await database
+      .select({
+        totalSl: sql<number>`count(*)::int`,
+        totalM3: sql<string>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::numeric(12,2)::text`,
+        totalTagihan: sql<string>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric(15,2)::text`,
+      })
+      .from(rekeningDrd)
+      .where(eq(rekeningDrd.thbl, periodeSumber));
+
+    const openPwRows = await database
+      .select({ pw: periodePenagihanWilayah.wilayahPelayananKode })
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.periode, periodeSumber),
+          eq(periodePenagihanWilayah.status, "BERJALAN"),
+        ),
+      );
+    const globalStatus = openPwRows.length > 0 ? "BERJALAN" : "TERKUNCI";
+
     console.log(
-      `Locking closed period ${periodeSumber} with verified snapshot (${drdAgg.totalSl} SL, ${drdAgg.totalM3} m3, Rp ${drdAgg.totalTagihan})...`,
+      `Locking closed period ${periodeSumber} (${effectivePw ?? "GLOBAL"}) with verified snapshot (${drdAgg.totalSl} total SL, ${drdAgg.totalM3} m3, Rp ${drdAgg.totalTagihan})...`,
     );
     await database
       .insert(periodePenagihan)
       .values({
         periode: periodeSumber,
-        status: "TERKUNCI",
+        status: globalStatus,
         tanggalJatuhTempo: jatuhTempoClosed,
         ditutupAt: ditutupAtClosed,
         ditutupById: null,
@@ -1084,7 +1666,7 @@ export async function importProgresCater(
       .onConflictDoUpdate({
         target: periodePenagihan.periode,
         set: {
-          status: "TERKUNCI",
+          status: globalStatus,
           tanggalJatuhTempo: jatuhTempoClosed,
           ditutupAt: ditutupAtClosed,
           jumlahSl: drdAgg.totalSl,
@@ -1094,15 +1676,16 @@ export async function importProgresCater(
         },
       });
 
-    // Buka Periode Berikutnya (N+1) menggunakan fungsi carryForwardPeriode yang SAMA dengan proses closing
+    // Buka Periode Berikutnya (N+1) terisolasi per-PW bila effectivePw ada
     console.log(
-      `Opening next period ${periodeBerikutnya} via shared carryForwardPeriode(${periodeSumber} -> ${periodeBerikutnya})...`,
+      `Opening next period ${periodeBerikutnya} via shared carryForwardPeriode(${periodeSumber} -> ${periodeBerikutnya}, pw=${effectivePw ?? "ALL"})...`,
     );
     carryForwardStats = await carryForwardPeriode(
       {
         periodeLalu: periodeSumber,
         periodeBaru: periodeBerikutnya,
         userId: null,
+        wilayahPelayananKode: effectivePw,
       },
       database,
     );
@@ -1114,6 +1697,7 @@ export async function importProgresCater(
   console.log("=== ETL IMPORT COMPLETED SUCCESSFULLY! ===");
   return {
     rowsProcessed: parsedRows.length,
+    wilayahPelayananKode: effectivePw,
     periodeClosed: periodeSumber,
     periodeOpen: periodeBerikutnya,
     wilayahCount: wiladmMap.size,
@@ -1125,8 +1709,13 @@ export async function importProgresCater(
     tarifCount: tarifMap.size,
     validMeterCount: validMeterBatch.length,
     invalidMeterCount: invalidMeterAuditList.length,
+    crossPwMeterCollisionCount,
     pelangganCount: pelangganBatch.length,
-    dicabutTotalCount: dicabutSelisih20List.length + 9,
+    activeCustomerCount,
+    inactiveCustomerCount,
+    withoutRuteCount,
+    withoutKelurahanCount,
+    dicabutTotalCount: dicabutSelisih20List.length,
     dicabutSelisih20Count: dicabutSelisih20List.length,
     tupsVerifikasi6Count: tupsVerifikasi6List.length,
     caterClosedCount: caterBatch.length,
@@ -1135,18 +1724,147 @@ export async function importProgresCater(
   };
 }
 
+export interface OrchestrateMultiPwImportOptions {
+  pws?: WilayahPelayananKode[];
+  csvDir?: string;
+  limit?: number;
+  dryRun?: boolean;
+  masterOnly?: boolean;
+  checkDatabaseConflictsInDryRun?: boolean;
+}
+
+export async function orchestrateMultiPwImport(
+  options: OrchestrateMultiPwImportOptions = {},
+  database: DBExecutor = db,
+) {
+  const targetPws =
+    options.pws ??
+    (
+      await database
+        .select({ kode: wilayahPelayanan.kode })
+        .from(wilayahPelayanan)
+        .where(eq(wilayahPelayanan.aktif, true))
+    ).map((row) => row.kode as WilayahPelayananKode);
+  const baseDir =
+    options.csvDir ?? path.resolve(__dirname, "../../data/raw/progres");
+
+  const results: Array<{
+    pw: WilayahPelayananKode;
+    status: "SKIPPED_FILE_MISSING" | "PREVIEWED" | "IMPORTED";
+    csvPath: string;
+    summary?: ImportProgresCaterPreview | ImportProgresCaterResult;
+  }> = [];
+
+  for (const pw of targetPws) {
+    const csvPath = path.join(baseDir, `ProgresCater-${pw}.csv`);
+    if (!fs.existsSync(csvPath)) {
+      results.push({
+        pw,
+        status: "SKIPPED_FILE_MISSING",
+        csvPath: path.basename(csvPath),
+      });
+      continue;
+    }
+
+    if (options.dryRun !== false) {
+      const preview = await importProgresCater(
+        {
+          csvPath,
+          targetPw: pw,
+          limit: options.limit,
+          dryRun: true,
+          masterOnly: options.masterOnly,
+          checkDatabaseConflictsInDryRun: options.checkDatabaseConflictsInDryRun,
+          exportAuditCsv: false,
+        },
+        database,
+      );
+      results.push({
+        pw,
+        status: "PREVIEWED",
+        csvPath: path.basename(csvPath),
+        summary: preview,
+      });
+    } else {
+      const imported = await importProgresCater(
+        {
+          csvPath,
+          targetPw: pw,
+          limit: options.limit,
+          dryRun: false,
+          masterOnly: options.masterOnly,
+          exportAuditCsv: false,
+        },
+        database,
+      );
+      results.push({
+        pw,
+        status: "IMPORTED",
+        csvPath: path.basename(csvPath),
+        summary: imported,
+      });
+    }
+  }
+
+  const totalCustomers = results.reduce((acc, item) => {
+    if (!item.summary) return acc;
+    return (
+      acc +
+      ("customerCount" in item.summary
+        ? item.summary.customerCount
+        : item.summary.pelangganCount)
+    );
+  }, 0);
+
+  return {
+    mode: options.dryRun !== false ? "DRY_RUN" : "IMPORTED",
+    totalCustomers,
+    perPw: results,
+  };
+}
+
 if (import.meta.main) {
   const isFull = process.argv.includes("--all");
+  const isDryRun = process.argv.includes("--dry-run");
+  const isMasterOnly = process.argv.includes("--master-only");
+  const isOrchestrateAll = process.argv.includes("--orchestrate-all");
+  const isCheckDb = process.argv.includes("--check-db");
+  const pwArg = process.argv.find((a) => a.startsWith("--pw="))?.slice(5);
+  const csvArg = process.argv.find((a) => a.startsWith("--csv="))?.slice(6);
   const limitArg = process.argv.find((a) => a.startsWith("--limit="));
   const limit = limitArg
-    ? parseInt(limitArg.split("=")[1], 10)
+    ? parseInt(limitArg.split("=")[1]!, 10)
     : isFull
       ? undefined
       : undefined;
 
-  importProgresCater({ limit })
+  const runner = isOrchestrateAll
+    ? orchestrateMultiPwImport({
+        dryRun: isDryRun || !process.argv.includes("--apply"),
+        masterOnly: isMasterOnly,
+        checkDatabaseConflictsInDryRun: isCheckDb,
+      })
+    : isDryRun
+      ? importProgresCater({
+          csvPath: csvArg,
+          targetPw: pwArg,
+          limit,
+          masterOnly: isMasterOnly,
+          dryRun: true,
+          checkDatabaseConflictsInDryRun: isCheckDb,
+          exportAuditCsv: false,
+        })
+      : importProgresCater({
+          csvPath: csvArg,
+          targetPw: pwArg,
+          limit,
+          masterOnly: isMasterOnly,
+          exportAuditCsv: process.argv.includes("--export-audit"),
+        });
+
+  runner
     .then((stats) => {
-      console.log("Result Stats:", stats);
+      console.log(JSON.stringify(stats, null, 2));
       process.exit(0);
     })
     .catch((err) => {

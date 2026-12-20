@@ -22,14 +22,18 @@ import {
 import { cn } from "@/lib/utils";
 import { ruteApi } from "../api";
 import type { OpsiItem, PelangganItem } from "../types";
-import { wilayahPelayananOpsi } from "../types";
+import {
+  getWilayahPreference,
+  setWilayahPreference,
+} from "@/lib/wilayah-preference";
 import { FieldSelect } from "./field-select";
 import { PindahRuteDialog } from "./pindah-rute-dialog";
 
 export function PenggabunganRuteView() {
-  // 1. Filter bertingkat: Wilayah > Petugas > Rute (Default: WP 5)
-  const [wilayah, setWilayah] = useState("WP 5");
-  const [wilayahList, setWilayahList] = useState<OpsiItem[]>(wilayahPelayananOpsi);
+  // 1. Filter bertingkat: Wilayah > Petugas > Rute
+  const [wilayah, setWilayah] = useState("");
+  const [wilayahList, setWilayahList] = useState<OpsiItem[]>([]);
+  const [wilayahLoading, setWilayahLoading] = useState(true);
   const [petugas, setPetugas] = useState("");
   const [rute, setRute] = useState("");
   const [petugasOpsi, setPetugasOpsi] = useState<OpsiItem[]>([]);
@@ -41,43 +45,56 @@ export function PenggabunganRuteView() {
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState(false);
 
-  const ubahWilayah = async (v: string) => {
-    setWilayah(v);
-    setPetugas("");
-    setRute("");
-    setRuteOpsi([]);
-    try {
-      const opts = await ruteApi.getPetugas(v);
-      setPetugasOpsi(opts);
-    } catch (err) {
-      console.error("Gagal memuat petugas:", err);
-      toast.error("Gagal memuat daftar petugas");
-    }
+  const ubahWilayah = (value: string) => {
+    if (!wilayahList.some((option) => option.value === value)) return;
+    setWilayahPreference(value);
+    window.location.reload();
   };
 
-  // Muat opsi wilayah dan pre-load petugas untuk WP 5 saat pertama kali komponen dirender
+  // Muat hanya opsi wilayah yang diizinkan, lalu ikuti preferensi global bila valid.
   useEffect(() => {
-    ruteApi
-      .getWilayah()
-      .then((opts) => {
-        if (opts.length > 0) setWilayahList(opts);
-      })
-      .catch((err) => console.error("Gagal memuat wilayah:", err));
+    let active = true;
+    void (async () => {
+      try {
+        const options = await ruteApi.getWilayah();
+        if (!active) return;
+        const preference = getWilayahPreference();
+        const initialWilayah = options.some(
+          (option) => option.value === preference,
+        )
+          ? preference!
+          : options.length === 1
+            ? options[0]!.value
+            : "";
+        setWilayahList(options);
+        setWilayah(initialWilayah);
+        if (initialWilayah) {
+          setPetugasOpsi(await ruteApi.getPetugas(initialWilayah));
+        }
+      } catch (error) {
+        if (active) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat wilayah atau daftar petugas.",
+          );
+        }
+      } finally {
+        if (active) setWilayahLoading(false);
+      }
+    })();
 
-    ruteApi
-      .getPetugas("WP 5")
-      .then(setPetugasOpsi)
-      .catch((err) => {
-        console.error("Gagal memuat petugas:", err);
-        toast.error("Gagal memuat daftar petugas");
-      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const ubahPetugas = async (v: string) => {
     setPetugas(v);
     setRute("");
+    setRuteOpsi([]);
     try {
-      const opts = await ruteApi.getRuteByPetugas(v);
+      const opts = await ruteApi.getRuteByPetugas(v, wilayah);
       setRuteOpsi(opts);
     } catch (err) {
       console.error("Gagal memuat rute:", err);
@@ -191,7 +208,13 @@ export function PenggabunganRuteView() {
               onChange={ubahWilayah}
               options={wilayahList}
               placeholder="Pilih wilayah pelayanan"
+              disabled={wilayahLoading || wilayahList.length === 0}
             />
+            {!wilayahLoading && wilayahList.length === 0 && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Tidak ada wilayah pelayanan yang tersedia untuk akun ini.
+              </p>
+            )}
             <FieldSelect
               label="Petugas Pencatat"
               value={petugas}
@@ -335,6 +358,9 @@ export function PenggabunganRuteView() {
                         {p.alamat}
                       </TableCell>
                       <TableCell className="text-xs font-mono">
+                        <span className="mr-1 text-[9px] text-muted-foreground">
+                          {p.wilayahPelayananKode ?? "PW—"}
+                        </span>
                         <Badge variant="outline">{p.rute}</Badge>
                       </TableCell>
                     </TableRow>

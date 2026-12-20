@@ -1,5 +1,12 @@
 import { db, pengaturanKonten, ruteCater, petugasCater, pelanggan } from "@cater/db"
-import { sql, eq, asc } from "drizzle-orm"
+import { sql, eq, asc, inArray } from "drizzle-orm"
+import type { WilayahScopeContext } from "@cater/types"
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope"
 
 /**
  * ==============================================================================
@@ -177,14 +184,44 @@ export async function dapatkanMapFaktorMedan(): Promise<Map<string, RuteFaktorMe
  */
 export async function simpanMapFaktorMedan(
   items: RuteFaktorMedanConfig[],
-  updatedBy = "SUPERADMIN"
+  updatedBy = "SUPERADMIN",
+  options?: { scope?: WilayahScopeContext }
 ): Promise<boolean> {
+  if (options?.scope && !options.scope.isCrossWilayah && items.length > 0) {
+    const kodes = Array.from(new Set(items.map((i) => i.ruteKode)));
+    const ruteRows = await db
+      .select({
+        kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+      })
+      .from(ruteCater)
+      .where(inArray(ruteCater.kode, kodes));
+    const rutePwMap = new Map(ruteRows.map((r) => [r.kode, r.wilayahPelayananKode]));
+    for (const kode of kodes) {
+      assertScopedRecordAccess(
+        options.scope,
+        rutePwMap.get(kode),
+        `Rute ${kode}`,
+        "kpi.faktor-medan.save"
+      );
+    }
+  }
+
   try {
+    // Pertahankan konfigurasi faktor medan dari rute di wilayah lain ketika menyimpan subset rute
+    const existingMap = await dapatkanMapFaktorMedan();
+    for (const item of items) {
+      if (item?.ruteKode) {
+        existingMap.set(item.ruteKode, item);
+      }
+    }
+    const mergedList = Array.from(existingMap.values());
+
     await db
       .insert(pengaturanKonten)
       .values({
         kunci: KUNCI_PENGATURAN_FAKTOR_MEDAN,
-        nilai: items as any,
+        nilai: mergedList as any,
         kategori: "kpi",
         keterangan: "Parameter Faktor Medan & Aksesibilitas Rute Catat Meter (ABK)",
         updatedAt: new Date(),
@@ -193,7 +230,7 @@ export async function simpanMapFaktorMedan(
       .onConflictDoUpdate({
         target: pengaturanKonten.kunci,
         set: {
-          nilai: items as any,
+          nilai: mergedList as any,
           kategori: "kpi",
           keterangan: "Parameter Faktor Medan & Aksesibilitas Rute Catat Meter (ABK)",
           updatedAt: new Date(),
@@ -208,10 +245,12 @@ export async function simpanMapFaktorMedan(
 }
 
 /**
- * Mengambil daftar lengkap seluruh 125 rute beserta status faktor medannya,
- * jumlah pelanggan, nama seksi, dan petugas pencatat default.
+ * Mengambil daftar lengkap seluruh rute beserta status faktor medannya,
+ * jumlah pelanggan, nama seksi, dan petugas pencatat default (sesuai scope PW).
  */
-export async function dapatkanDaftarFaktorMedanLengkap(): Promise<{
+export async function dapatkanDaftarFaktorMedanLengkap(
+  options?: { scope?: WilayahScopeContext; pw?: string }
+): Promise<{
   ruteList: RuteFaktorMedanConfig[]
   summary: {
     totalRute: number
@@ -224,15 +263,34 @@ export async function dapatkanDaftarFaktorMedanLengkap(): Promise<{
     countEkstrem: number
   }
 }> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.faktor-medan.list"
+  )
+  const rutePwCond = buildDrizzleWilayahCondition(
+    ruteCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const petugasPwCond = buildDrizzleWilayahCondition(
+    petugasCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const pelPwCond = buildDrizzleWilayahCondition(
+    pelanggan.wilayahPelayananKode,
+    effectivePws
+  )
+
   const [routes, listPetugas, countPerRute, savedMap] = await Promise.all([
-    db.select().from(ruteCater).orderBy(asc(ruteCater.kode)),
-    db.select().from(petugasCater),
+    db.select().from(ruteCater).where(rutePwCond).orderBy(asc(ruteCater.kode)),
+    db.select().from(petugasCater).where(petugasPwCond),
     db
       .select({
         ruteKode: pelanggan.ruteKode,
         total: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
+      .where(pelPwCond)
       .groupBy(pelanggan.ruteKode),
     dapatkanMapFaktorMedan(),
   ])
@@ -295,17 +353,43 @@ export async function dapatkanDaftarFaktorMedanLengkap(): Promise<{
  * - Jarak tempuh antar meter (dari GPS atau default).
  * - FAKTOR MEDAN RUTE (topografi, moda akses, tanjakan/tangga).
  */
-export async function hitungBebanKerjaRute(thbl: string): Promise<KonteksBebanKerja> {
+export async function hitungBebanKerjaRute(
+  thbl: string,
+  options?: { scope?: WilayahScopeContext; pw?: string }
+): Promise<KonteksBebanKerja> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.abk.hitung"
+  )
+  const bacaPwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  )
+  const bacaAliasPwClause = buildRawSqlWilayahCondition(
+    sql`b.wilayah_pelayanan_kode`,
+    effectivePws
+  )
+  const pelAliasPwClause = buildRawSqlWilayahCondition(
+    sql`p.wilayah_pelayanan_kode`,
+    effectivePws
+  )
+  const pelPwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  )
   const P = PARAMETER_ABK
 
   const [refRes, durasiRes, faktorMedanMap] = await Promise.all([
-    db.execute(sql`select max(thbl) as t from cater_baca_meter where thbl <= ${thbl}`),
+    db.execute(
+      sql`select max(thbl) as t from cater_baca_meter where thbl <= ${thbl} and ${bacaPwClause}`
+    ),
     db.execute(sql`
       select
         count(*)::int as total,
         count(case when durasi_detik > 0 then 1 end)::int as ada,
         coalesce(percentile_cont(0.5) within group (order by durasi_detik) filter (where durasi_detik > 0), 0)::float as median
-      from cater_baca_meter where thbl = ${thbl}
+      from cater_baca_meter where thbl = ${thbl} and ${bacaPwClause}
     `),
     dapatkanMapFaktorMedan(),
   ])
@@ -328,7 +412,7 @@ export async function hitungBebanKerjaRute(thbl: string): Promise<KonteksBebanKe
           bool_or(coalesce(mk.is_kendala_akses, false) or mk.kategori in ('KENDALA_AKSES', 'KERUSAKAN_FISIK')) as sulit
         from cater_baca_meter b
         left join master_kondisi_catat mk on mk.kode_tmss = b.tmss
-        where b.thbl = ${thblAcuan ?? ""}
+        where b.thbl = ${thblAcuan ?? ""} and ${bacaAliasPwClause}
         group by b.nolg
       )
       select
@@ -344,7 +428,7 @@ export async function hitungBebanKerjaRute(thbl: string): Promise<KonteksBebanKe
         count(p.titik_lokasi)::int as gps
       from pelanggan p
       left join kond k on k.nolg = p.nolg
-      where p.rute_kode is not null
+      where p.rute_kode is not null and ${pelAliasPwClause}
       group by 1, 2, 3
     `),
     db.execute(sql`
@@ -352,7 +436,7 @@ export async function hitungBebanKerjaRute(thbl: string): Promise<KonteksBebanKe
         select rute_kode, titik_lokasi as g,
           lag(titik_lokasi) over (partition by rute_kode order by no_urut_rute, nolg) as pg
         from pelanggan
-        where titik_lokasi is not null and rute_kode is not null
+        where titik_lokasi is not null and rute_kode is not null and ${pelPwClause}
       )
       select rute_kode as rute,
         count(*)::int as segmen,

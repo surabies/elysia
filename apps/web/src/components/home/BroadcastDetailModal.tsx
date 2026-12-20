@@ -190,7 +190,7 @@ export function BroadcastDetailModal({
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-muted-foreground font-mono">
                     <span className="font-semibold text-foreground">
                       {isKegiatan
-                        ? broadcast.lokasiWilayah || 'Pelayanan Wilayah 5'
+                        ? broadcast.lokasiWilayah || 'Wilayah layanan tidak dinyatakan'
                         : isPromoOrEvent
                           ? 'Program Resmi'
                           : broadcast.kategori}
@@ -511,7 +511,7 @@ export function BroadcastDetailModal({
                     <div className="rounded-xl border border-border bg-muted/30 p-3.5 space-y-1 text-copy-12">
                       <span className="font-semibold text-foreground flex items-center gap-1.5">
                         <Wrench className="size-3.5 text-primary" />
-                        <span>{isKegiatan ? 'Pelaksanaan Lapangan Tim Wilayah 5' : 'Tindakan Tim Reaksi Cepat'}</span>
+                        <span>{isKegiatan ? 'Pelaksanaan Kegiatan Lapangan' : 'Tindakan Tim Reaksi Cepat'}</span>
                       </span>
                       <p className="text-muted-foreground leading-relaxed break-words">
                         {broadcast.tindakanPenanganan}

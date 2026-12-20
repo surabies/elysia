@@ -16,7 +16,6 @@ import { Bagian, HalamanInfo } from "@/components/shared/HalamanInfo"
 import { RUTE } from "@/config/site"
 import {
   pengaturanService,
-  DEFAULT_KONTAK_LAYANAN,
   DEFAULT_PROFIL_PERUSAHAAN,
 } from "@/server/services/pengaturan/pengaturan.service"
 
@@ -29,7 +28,7 @@ export const dynamic = "force-dynamic"
 
 export default async function KontakPage() {
   const [kontak, profil] = await Promise.all([
-    pengaturanService.getPengaturan("kontak_layanan", DEFAULT_KONTAK_LAYANAN),
+    pengaturanService.getKontakLayananTerpadu(),
     pengaturanService.getPengaturan(
       "profil_perusahaan",
       DEFAULT_PROFIL_PERUSAHAAN

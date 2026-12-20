@@ -5,7 +5,6 @@ import { ChevronRight, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { BroadcastDetailModal } from "@/components/home/BroadcastDetailModal";
-import { DAFTAR_BROADCAST_AWAL } from "@/data/broadcast";
 import type { BroadcastGangguanItem } from "@/types/broadcast";
 
 interface BroadcastGangguanBannerProps {
@@ -13,7 +12,7 @@ interface BroadcastGangguanBannerProps {
 }
 
 export function BroadcastGangguanBanner({
-  daftarBroadcast = DAFTAR_BROADCAST_AWAL,
+  daftarBroadcast = [],
 }: BroadcastGangguanBannerProps) {
   const [isDismissed, setIsDismissed] = React.useState(false);
   const [isHovered, setIsHovered] = React.useState(false);
@@ -23,40 +22,32 @@ export function BroadcastGangguanBanner({
 
   const [daftar, setDaftar] =
     React.useState<BroadcastGangguanItem[]>(daftarBroadcast);
+  const [loadError, setLoadError] = React.useState(false);
 
   React.useEffect(() => {
-    fetch("/api/broadcast/public")
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          setDaftar(json.data);
-        }
-      })
-      .catch((error) => console.warn("[BROADCAST_PUBLIC_FETCH]", error));
-  }, []);
-
-  React.useEffect(() => {
-    function handleStorageChange() {
+    let active = true;
+    void (async () => {
       try {
-        const tersimpan = localStorage.getItem("elysia_broadcast_items");
-        if (tersimpan) {
-          const parsed = JSON.parse(tersimpan);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setDaftar(parsed);
-          }
+        const response = await fetch("/api/broadcast/public");
+        if (!response.ok) {
+          throw new Error(`Broadcast request failed with status ${response.status}`);
         }
+        const json = await response.json();
+        if (!json.success || !Array.isArray(json.data)) {
+          throw new Error("Respons siaran publik tidak valid.");
+        }
+        if (!active) return;
+        setDaftar(json.data);
+        setLoadError(false);
       } catch (error) {
-        console.warn("[BROADCAST_CACHE_SYNC]", error);
+        if (!active) return;
+        console.error("[BROADCAST_PUBLIC_FETCH]", error);
+        setDaftar([]);
+        setLoadError(true);
       }
-    }
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("elysia:broadcast-updated", handleStorageChange);
+    })();
     return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener(
-        "elysia:broadcast-updated",
-        handleStorageChange,
-      );
+      active = false;
     };
   }, []);
 
@@ -94,8 +85,16 @@ export function BroadcastGangguanBanner({
 
   const tickerDuration = Math.max(32, displayItems.length * 16);
 
-  if (isDismissed || broadcastAktif.length === 0) {
+  if (isDismissed || (broadcastAktif.length === 0 && !loadError)) {
     return null;
+  }
+
+  if (broadcastAktif.length === 0) {
+    return (
+      <p role="alert" className="px-4 py-2 text-center text-xs text-destructive">
+        Informasi siaran belum dapat dimuat. Coba muat ulang halaman.
+      </p>
+    );
   }
 
   const adaDarurat = broadcastAktif.some((b) => b.kategori === "DARURAT");

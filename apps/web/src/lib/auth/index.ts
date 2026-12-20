@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { auth as betterAuthInstance } from '../auth';
+import { resolveUserWilayahScope } from '@cater/backend/lib/auth/wilayah-scope';
 import { db, userRoles, type AppRole } from '@cater/db';
 import { eq } from 'drizzle-orm';
 
@@ -33,6 +34,8 @@ export const auth = cache(async function auth() {
       roles = ['USER'];
     }
 
+    const wilayahScope = await resolveUserWilayahScope(sessionData.user.id, roles);
+
     return {
       user: {
         id: sessionData.user.id,
@@ -43,6 +46,8 @@ export const auth = cache(async function auth() {
         wajibGantiPassword: Boolean((sessionData.user as { wajibGantiPassword?: boolean }).wajibGantiPassword),
         role: roles[0] ?? 'USER',
         roles,
+        wilayahKerja: wilayahScope.wilayahKerja,
+        wilayahScope,
       },
       session: sessionData.session,
     };

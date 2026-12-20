@@ -44,9 +44,11 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { masterApi } from '../api';
+import { getWilayahPreference } from '@/lib/wilayah-preference';
 
 export interface RuteMappingItem {
   kode: string;
+  wilayahPelayananKode: string | null;
   seksiKode: string | null;
   seksiNama: string | null;
   pencatatDefault: string | null;
@@ -59,6 +61,7 @@ export interface RuteMappingItem {
 export interface PetugasSummaryOption {
   id: string;
   nama: string;
+  wilayahPelayananKode: string | null;
   totalRute: number;
   totalSl: number;
 }
@@ -107,6 +110,21 @@ export function PemetaanPetugasRute() {
         setRoutes(fetchedRoutes);
         setPetugasOptions(fetchedPetugas);
         setWilayahOptions(fetchedWilayah);
+        setSelectedWilayahUrutan((previous) => {
+          if (fetchedWilayah.some((wilayah) => wilayah.kode === previous)) {
+            return previous;
+          }
+          const preference = getWilayahPreference();
+          if (
+            preference &&
+            preference !== 'ALL' &&
+            fetchedWilayah.some((wilayah) => wilayah.kode === preference)
+          ) {
+            return preference;
+          }
+          if (preference === 'ALL' && fetchedWilayah.length > 1) return 'ALL';
+          return fetchedWilayah.length === 1 ? fetchedWilayah[0]!.kode : 'ALL';
+        });
 
         // Set default selected petugas if not set
         setSelectedPetugasId((prev) => prev || (fetchedPetugas.length > 0 ? fetchedPetugas[0].id : ''));
@@ -130,9 +148,24 @@ export function PemetaanPetugasRute() {
         const fetchedPetugas: PetugasSummaryOption[] = data.petugasOptions || [];
         setRoutes(fetchedRoutes);
         setPetugasOptions(fetchedPetugas);
-        setWilayahOptions(data.wilayahOptions || []);
+        const fetchedWilayah: { kode: string; nama: string }[] = data.wilayahOptions || [];
+        setWilayahOptions(fetchedWilayah);
         setSelectedPetugasId((prev) => prev || (fetchedPetugas[0]?.id ?? ''));
-        setSelectedPetugasUrutan((prev) => prev || (fetchedPetugas[0]?.id ?? ''));
+        setSelectedWilayahUrutan((previous) => {
+          if (fetchedWilayah.some((wilayah) => wilayah.kode === previous)) {
+            return previous;
+          }
+          const preference = getWilayahPreference();
+          if (
+            preference &&
+            preference !== 'ALL' &&
+            fetchedWilayah.some((wilayah) => wilayah.kode === preference)
+          ) {
+            return preference;
+          }
+          if (preference === 'ALL' && fetchedWilayah.length > 1) return 'ALL';
+          return fetchedWilayah.length === 1 ? fetchedWilayah[0]!.kode : 'ALL';
+        });
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -176,9 +209,14 @@ export function PemetaanPetugasRute() {
   // 1. Rute yang sudah ada di petugas ini DIKECUALIKAN dari daftar dropdown
   const availableRoutesToAdd = React.useMemo(() => {
     return routes
-      .filter((r) => r.pencatatDefault !== selectedPetugasId)
+      .filter(
+        (r) =>
+          r.pencatatDefault !== selectedPetugasId &&
+          (!r.wilayahPelayananKode ||
+            r.wilayahPelayananKode === activePetugas?.wilayahPelayananKode)
+      )
       .sort((a, b) => a.kode.localeCompare(b.kode));
-  }, [routes, selectedPetugasId]);
+  }, [routes, selectedPetugasId, activePetugas]);
 
   // Info of selected route to add (e.g. owned by another officer)
   const selectedRouteToAddInfo = React.useMemo(() => {
@@ -323,7 +361,9 @@ export function PemetaanPetugasRute() {
   const urutanBaseList = React.useMemo(() => {
     let filtered = routes;
     if (selectedWilayahUrutan !== 'ALL') {
-      filtered = filtered.filter((r) => r.seksiKode === selectedWilayahUrutan);
+      filtered = filtered.filter(
+        (r) => r.wilayahPelayananKode === selectedWilayahUrutan
+      );
     }
     if (selectedPetugasUrutan) {
       filtered = filtered.filter((r) => r.pencatatDefault === selectedPetugasUrutan);
@@ -334,6 +374,20 @@ export function PemetaanPetugasRute() {
       (a, b) => a.noUrut - b.noUrut || a.kode.localeCompare(b.kode)
     );
   }, [routes, selectedWilayahUrutan, selectedPetugasUrutan]);
+  const urutanPetugasOptions = React.useMemo(() => {
+    if (selectedWilayahUrutan === 'ALL') return petugasOptions;
+    const assignedPetugasIds = new Set(
+      routes
+        .filter((route) => route.wilayahPelayananKode === selectedWilayahUrutan)
+        .map((route) => route.pencatatDefault)
+        .filter((id): id is string => Boolean(id))
+    );
+    return petugasOptions.filter(
+      (petugas) =>
+        petugas.wilayahPelayananKode === selectedWilayahUrutan ||
+        assignedPetugasIds.has(petugas.id)
+    );
+  }, [petugasOptions, routes, selectedWilayahUrutan]);
   const urutanList =
     urutanOverride?.key === urutanKey ? urutanOverride.list : urutanBaseList;
   const hasUrutanChanges =
@@ -530,7 +584,7 @@ export function PemetaanPetugasRute() {
                               </span>
                             </div>
                             <span className="font-mono text-label-11 text-muted-foreground mt-0.5">
-                              ID: {petugas.id}
+                              {petugas.wilayahPelayananKode ?? 'PW—'} · ID: {petugas.id}
                             </span>
                           </div>
 
@@ -607,6 +661,9 @@ export function PemetaanPetugasRute() {
                             return (
                               <SelectItem key={r.kode} value={r.kode} className="text-label-12">
                                 <span className="font-bold">{r.kode}</span>
+                                <span className="text-muted-foreground ml-1.5">
+                                  {r.wilayahPelayananKode ?? 'PW—'}
+                                </span>
                                 <span className="text-muted-foreground ml-1.5">
                                   {r.totalPelanggan} SL
                                 </span>
@@ -758,6 +815,12 @@ export function PemetaanPetugasRute() {
                                 </TableCell>
                                 <TableCell className="font-bold text-label-13 text-foreground">
                                   {rute.kode}
+                                  <Badge
+                                    variant="outline"
+                                    className="ml-2 align-middle font-mono text-[10px]"
+                                  >
+                                    {rute.wilayahPelayananKode ?? 'PW—'}
+                                  </Badge>
                                   {rute.seksiNama && (
                                     <span className="text-[11px] text-muted-foreground font-normal ml-2 font-sans">
                                       {rute.seksiNama}
@@ -832,22 +895,25 @@ export function PemetaanPetugasRute() {
                   {/* Menu Pencarian Posisi Atas: Pilih Wilayah */}
                   <div className="flex flex-col gap-1">
                     <label className="text-label-11 font-medium text-muted-foreground">
-                      Pilih Wilayah
+                      Pilih PW
                     </label>
                     <Select
                       value={selectedWilayahUrutan}
-                      onValueChange={setSelectedWilayahUrutan}
+                      onValueChange={(value) => {
+                        setSelectedWilayahUrutan(value);
+                        setSelectedPetugasUrutan('');
+                      }}
                     >
                       <SelectTrigger size="sm" className="h-8 text-label-12 font-mono w-full cursor-pointer">
                         <SelectValue placeholder="Pilih wilayah..." />
                       </SelectTrigger>
                       <SelectContent className="font-mono">
                         <SelectItem value="ALL" className="text-label-12">
-                          Semua Wilayah
+                          Semua PW
                         </SelectItem>
                         {wilayahOptions.map((w) => (
                           <SelectItem key={w.kode} value={w.kode} className="text-label-12">
-                            {w.kode} — {w.nama}
+                            {w.kode}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -867,9 +933,9 @@ export function PemetaanPetugasRute() {
                         <SelectValue placeholder="Pilih nama petugas..." />
                       </SelectTrigger>
                       <SelectContent className="font-mono">
-                        {petugasOptions.map((p) => (
+                        {urutanPetugasOptions.map((p) => (
                           <SelectItem key={p.id} value={p.id} className="text-label-12">
-                            {p.nama} · ID {p.id} — {p.totalRute} Rute
+                            {p.wilayahPelayananKode ?? 'PW—'} · {p.nama} · ID {p.id} — {p.totalRute} Rute
                           </SelectItem>
                         ))}
                       </SelectContent>

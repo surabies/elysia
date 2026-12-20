@@ -3,8 +3,24 @@
  * Lapisan: 2. Service Layer (Agregasi Beban Catat & Realisasi Pembacaan Nyata Database SSOT)
  */
 
-import { eq, and, sql, desc } from 'drizzle-orm';
-import { db, caterBacaMeter, petugasCater, pelanggan, ruteCater, periodePenagihan, daftarCatat, getActivePeriode } from '@cater/db';
+import { eq, and, sql } from 'drizzle-orm';
+import {
+  db,
+  caterBacaMeter,
+  petugasCater,
+  pelanggan,
+  ruteCater,
+  periodePenagihan,
+  periodePenagihanWilayah,
+  daftarCatat,
+  getActivePeriode,
+} from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface PetugasProgresItem {
   petugasId: string;
@@ -66,26 +82,75 @@ function getPreviousThbl(thbl: string): string {
 }
 
 export class CaterProgresService {
-  async getMonitoringProgres(thblParam?: string): Promise<MonitoringProgresResult> {
-    const thbl = thblParam || (await getActivePeriode());
+  async getMonitoringProgres(
+    thblParam?: string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<MonitoringProgresResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'cater.progres.monitoring'
+    );
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const thbl = thblParam || (await getActivePeriode(db, singlePw));
+
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const dpmCond = buildDrizzleWilayahCondition(daftarCatat.wilayahPelayananKode, effectivePws);
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+    const rawCaterCond = buildRawSqlWilayahCondition(sql`wilayah_pelayanan_kode`, effectivePws);
 
     // 0. Cek status siklus penagihan & ambil snapshot jumlah SL resmi SSOT
-    const [periodeInfo] = await db
-      .select({
-        status: periodePenagihan.status,
-        jumlahSl: periodePenagihan.jumlahSl,
-      })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, thbl));
+    let isLocked = false;
+    let snapshotJumlahSl: number | null = null;
+    if (effectivePws === null) {
+      const [periodeInfo] = await db
+        .select({
+          status: periodePenagihan.status,
+          jumlahSl: periodePenagihan.jumlahSl,
+        })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, thbl));
+      isLocked = periodeInfo?.status === 'TERKUNCI';
+      snapshotJumlahSl = periodeInfo?.jumlahSl ? Number(periodeInfo.jumlahSl) : null;
+    } else if (effectivePws.length > 0) {
+      const pwPeriodeCond = buildDrizzleWilayahCondition(
+        periodePenagihanWilayah.wilayahPelayananKode,
+        effectivePws
+      );
+      const pwRows = await db
+        .select({
+          status: periodePenagihanWilayah.status,
+          jumlahSl: periodePenagihanWilayah.jumlahSl,
+        })
+        .from(periodePenagihanWilayah)
+        .where(and(eq(periodePenagihanWilayah.periode, thbl), pwPeriodeCond));
+      if (pwRows.length > 0) {
+        isLocked = pwRows.every((r) => r.status === 'TERKUNCI');
+        snapshotJumlahSl = pwRows.reduce((acc, r) => acc + Number(r.jumlahSl ?? 0), 0);
+      } else {
+        const [periodeInfo] = await db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, thbl));
+        isLocked = periodeInfo?.status === 'TERKUNCI';
+      }
+    }
 
-    const isLocked = periodeInfo?.status === 'TERKUNCI';
     const prevThbl = getPreviousThbl(thbl);
 
     // Hitung total pelanggan riil SSOT di database
     const [pelangganRow] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(pelanggan)
-      .where(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`);
+      .where(and(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`, pelCond));
     const totalPelangganDb = Number(pelangganRow?.count ?? 0);
     const [dpmRow] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -94,13 +159,14 @@ export class CaterProgresService {
         and(
           eq(daftarCatat.periode, thbl),
           sql`${daftarCatat.status} != 'DICABUT'`,
+          dpmCond
         ),
       );
     const dpmTarget = dpmRow?.count ?? 0;
     const totalTargetKota = dpmTarget > 0
       ? dpmTarget
       : isLocked
-        ? (periodeInfo?.jumlahSl ? Number(periodeInfo.jumlahSl) : totalPelangganDb)
+        ? (snapshotJumlahSl ?? totalPelangganDb)
         : totalPelangganDb;
 
     // 1. Definisi SQL kriteria anomali identik 100% dengan Radar Anomali (cater-progress.service.ts)
@@ -125,18 +191,17 @@ export class CaterProgresService {
         ruteCodes: sql<string>`string_agg(distinct ${caterBacaMeter.ruteKode}, ', ')`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), caterCond))
       .groupBy(caterBacaMeter.petugasId);
 
     const readingMap = new Map(
       readingStats.map((r) => [r.petugasId?.toUpperCase() ?? 'UNKNOWN', r])
     );
 
-    // 2. Ambil master data petugas
-    const masterPetugas = await db.select().from(petugasCater);
+    // 2. Ambil master data petugas sesuai scope wilayah
+    const masterPetugas = await db.select().from(petugasCater).where(petugasCond);
 
     // 3. TARGET CATAT PROPORSIONAL BERDASARKAN DISTRIBUSI PELANGGAN RIIL
-    // Ambil beban pelanggan per rute dari tabel pelanggan (case-insensitive & trimmed)
     const rutePelangganStats = await db
       .select({
         ruteKode: sql<string>`upper(trim(${pelanggan.ruteKode}))`,
@@ -147,6 +212,7 @@ export class CaterProgresService {
         and(
           sql`${pelanggan.ruteKode} is not null`,
           sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`,
+          pelCond
         ),
       )
       .groupBy(sql`upper(trim(${pelanggan.ruteKode}))`);
@@ -162,6 +228,7 @@ export class CaterProgresService {
           eq(daftarCatat.periode, thbl),
           sql`${daftarCatat.status} != 'DICABUT'`,
           sql`${daftarCatat.ruteKode} is not null`,
+          dpmCond
         ),
       )
       .groupBy(sql`upper(trim(${daftarCatat.ruteKode}))`);
@@ -173,7 +240,7 @@ export class CaterProgresService {
     const masterRutes = await db
       .select()
       .from(ruteCater)
-      .where(eq(ruteCater.aktif, true));
+      .where(and(eq(ruteCater.aktif, true), ruteCond));
     const petugasDefaultRuteMap = new Map<string, string[]>();
     for (const mr of masterRutes) {
       if (mr.pencatatDefault && mr.kode) {
@@ -193,7 +260,7 @@ export class CaterProgresService {
         ruteCodes: sql<string>`string_agg(distinct upper(trim(${daftarCatat.ruteKode})), ', ')`,
       })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, thbl))
+      .where(and(eq(daftarCatat.periode, thbl), dpmCond))
       .groupBy(sql`upper(trim(${daftarCatat.petugasId}))`);
 
     const dcMap = new Map(
@@ -208,14 +275,14 @@ export class CaterProgresService {
         ruteCodes: sql<string>`string_agg(distinct upper(trim(${caterBacaMeter.ruteKode})), ', ')`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, prevThbl))
+      .where(and(eq(caterBacaMeter.thbl, prevThbl), caterCond))
       .groupBy(sql`upper(trim(${caterBacaMeter.petugasId}))`);
 
     const prevMap = new Map(
       prevStats.map((p) => [p.petugasId ?? '', p])
     );
 
-    // 4. Time-series Harian Lengkap Siklus 20 Hari Catat (Tanggal 1 s.d. 20 tanpa tanggal yang di-skip)
+    // 4. Time-series Harian Lengkap Siklus 20 Hari Catat
     const rawDaily = await db.execute(sql`
       SELECT 
         to_char(tgl_catat, 'YYYY-MM-DD') as tanggal,
@@ -224,7 +291,7 @@ export class CaterProgresService {
         count(case when is_anomali = true then 1 end)::int as anomali,
         round(coalesce(sum(pakai_m3::float), 0))::int as kubikasi
       FROM cater_baca_meter
-      WHERE thbl = ${thbl} AND tgl_catat IS NOT NULL
+      WHERE thbl = ${thbl} AND tgl_catat IS NOT NULL AND ${rawCaterCond}
       GROUP BY to_char(tgl_catat, 'YYYY-MM-DD'), to_char(tgl_catat, 'DD')
       ORDER BY tanggal ASC
     `);
@@ -317,7 +384,7 @@ export class CaterProgresService {
       // Fallback bertingkat: penugasan DPM (daftar_catat), histori bulan lalu, atau rata-rata proporsional kota.
       const target = rutePelangganSum > 0
         ? rutePelangganSum
-        : (dcStat?.count ?? (prev?.total ?? Math.round(totalTargetKota / masterPetugas.length)));
+        : (dcStat?.count ?? (prev?.total ?? (masterPetugas.length > 0 ? Math.round(totalTargetKota / masterPetugas.length) : 0)));
 
       const sisa = Math.max(0, target - terbaca);
       const persentase = target > 0 ? Number(((terbaca / target) * 100).toFixed(1)) : 100;
@@ -342,7 +409,7 @@ export class CaterProgresService {
       return {
         petugasId: pid,
         nama: prof.nama ?? pid,
-        wilayahKode: (prof as any)?.wilayahKode ?? 'WIL-KOTA',
+        wilayahKode: prof.wilayahPelayananKode ?? null,
         ruteList: assignedRutes,
         totalRute,
         target,

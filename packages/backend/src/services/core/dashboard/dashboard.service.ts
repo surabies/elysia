@@ -5,6 +5,16 @@
 
 import { sql } from 'drizzle-orm';
 import { db } from '@cater/db';
+import type { WilayahPelayananKode, WilayahScopeContext } from '@cater/types';
+import {
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
+
+export interface DashboardScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string | null;
+}
 
 export const effectiveReadingVolumeSql = sql`
   GREATEST(0, COALESCE(c.pakai_tagih, c.pakai_m3_revisi, c.pakai_m3)::numeric)
@@ -159,21 +169,42 @@ export class DashboardService {
    * Mengambil periode (THBL) aktif dari tabel periode_penagihan (status = 'BERJALAN')
    * atau periode terbaru di database tanpa hardcode.
    */
-  async getActivePeriod(): Promise<PeriodeInfo> {
-    const raw = await db.execute(sql`
-      SELECT coalesce(
-        (SELECT max(periode) FROM periode_penagihan WHERE status = 'BERJALAN'),
-        (SELECT max(periode) FROM periode_penagihan),
-        (
-          SELECT max(thbl) FROM (
-            SELECT thbl FROM cater_baca_meter WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
-            UNION ALL
-            SELECT thbl FROM rekening_drd WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
-          ) AS combined_periods
-        ),
-        to_char(CURRENT_DATE, 'YYYYMM')
-      ) AS active_thbl
-    `);
+  async getActivePeriod(options?: DashboardScopeOptions): Promise<PeriodeInfo> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getActivePeriod'
+    );
+    const ppwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+
+    const raw =
+      effectivePws !== null
+        ? await db.execute(sql`
+            SELECT coalesce(
+              (SELECT max(periode) FROM periode_penagihan_wilayah WHERE status = 'BERJALAN' AND ${ppwCond}),
+              (SELECT max(periode) FROM periode_penagihan_wilayah WHERE ${ppwCond}),
+              (SELECT max(periode) FROM periode_penagihan WHERE status = 'BERJALAN'),
+              (SELECT max(periode) FROM periode_penagihan),
+              to_char(CURRENT_DATE, 'YYYYMM')
+            ) AS active_thbl
+          `)
+        : await db.execute(sql`
+            SELECT coalesce(
+              (SELECT max(periode) FROM periode_penagihan WHERE status = 'BERJALAN'),
+              (SELECT max(periode) FROM periode_penagihan),
+              (
+                SELECT max(thbl) FROM (
+                  SELECT thbl FROM cater_baca_meter WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+                  UNION ALL
+                  SELECT thbl FROM rekening_drd WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+                ) AS combined_periods
+              ),
+              to_char(CURRENT_DATE, 'YYYYMM')
+            ) AS active_thbl
+          `);
 
     const thbl = String((raw[0] as any)?.active_thbl || getCurrentCalendarThbl());
     return formatPeriodeInfo(thbl);
@@ -183,42 +214,61 @@ export class DashboardService {
    * Mengambil periode yang terdaftar untuk siklus billing atau memiliki data
    * DPM, bacaan, maupun DRD. Periode baru tetap tersedia sebelum ada bacaan.
    */
-  async getAvailablePeriods(): Promise<PeriodeOption[]> {
+  async getAvailablePeriods(options?: DashboardScopeOptions): Promise<PeriodeOption[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getAvailablePeriods'
+    );
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
     const currentThbl = getCurrentCalendarThbl();
     const raw = await db.execute(sql`
       WITH periods AS (
-        SELECT trim(periode) AS thbl
-        FROM periode_penagihan
-        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        ${
+          effectivePws !== null
+            ? sql`
+                SELECT trim(periode) AS thbl
+                FROM periode_penagihan_wilayah
+                WHERE periode IS NOT NULL AND length(trim(periode)) = 6 AND ${pwCond}
+              `
+            : sql`
+                SELECT trim(periode) AS thbl
+                FROM periode_penagihan
+                WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+              `
+        }
         UNION
         SELECT trim(periode) AS thbl
         FROM daftar_catat
-        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        WHERE periode IS NOT NULL AND length(trim(periode)) = 6 AND ${pwCond}
         UNION
         SELECT trim(thbl) AS thbl
         FROM cater_baca_meter
-        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6 AND ${pwCond}
         UNION
         SELECT trim(thbl) AS thbl
         FROM rekening_drd
-        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6 AND ${pwCond}
       ),
       cater_counts AS (
         SELECT trim(thbl) AS thbl, count(*)::int AS total_cater
         FROM cater_baca_meter
-        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6 AND ${pwCond}
         GROUP BY trim(thbl)
       ),
       drd_counts AS (
         SELECT trim(thbl) AS thbl, count(*)::int AS total_drd
         FROM rekening_drd
-        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6
+        WHERE thbl IS NOT NULL AND length(trim(thbl)) = 6 AND ${pwCond}
         GROUP BY trim(thbl)
       ),
       dpm_counts AS (
         SELECT trim(periode) AS thbl, count(*)::int AS total_dpm
         FROM daftar_catat
-        WHERE periode IS NOT NULL AND length(trim(periode)) = 6
+        WHERE periode IS NOT NULL AND length(trim(periode)) = 6 AND ${pwCond}
         GROUP BY trim(periode)
       )
       SELECT
@@ -226,12 +276,25 @@ export class DashboardService {
         coalesce(c.total_cater, 0)::int AS total_cater,
         coalesce(d.total_drd, 0)::int AS total_drd,
         coalesce(m.total_dpm, 0)::int AS total_dpm,
-        EXISTS (
-          SELECT 1
-          FROM periode_penagihan active_period
-          WHERE trim(active_period.periode) = p.thbl
-            AND active_period.status = 'BERJALAN'
-        ) AS is_active_period
+        ${
+          effectivePws !== null
+            ? sql`EXISTS (
+                SELECT 1
+                FROM periode_penagihan_wilayah active_period
+                WHERE trim(active_period.periode) = p.thbl
+                  AND active_period.status = 'BERJALAN'
+                  AND ${buildRawSqlWilayahCondition(
+                    sql`active_period.wilayah_pelayanan_kode`,
+                    effectivePws
+                  )}
+              )`
+            : sql`EXISTS (
+                SELECT 1
+                FROM periode_penagihan active_period
+                WHERE trim(active_period.periode) = p.thbl
+                  AND active_period.status = 'BERJALAN'
+              )`
+        } AS is_active_period
       FROM periods p
       LEFT JOIN cater_counts c ON c.thbl = p.thbl
       LEFT JOIN drd_counts d ON d.thbl = p.thbl
@@ -249,47 +312,95 @@ export class DashboardService {
   /**
    * Mengambil seluruh ringkasan KPI eksekutif langsung dari PostgreSQL
    */
-  async getExecutiveSummary(thbl?: string): Promise<DashboardMetricSummary> {
-    const targetThbl = thbl || (await this.getActivePeriod()).thbl;
+  async getExecutiveSummary(
+    thbl?: string,
+    options?: DashboardScopeOptions
+  ): Promise<DashboardMetricSummary> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getExecutiveSummary'
+    );
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const targetThbl = thbl || (await this.getActivePeriod(options)).thbl;
 
-    // Cek status siklus penagihan & snapshot SL jika periode sudah closing / TERKUNCI
-    const rawPeriode = await db.execute(sql`
-      SELECT status, jumlah_sl 
-      FROM periode_penagihan 
-      WHERE periode = ${targetThbl} 
-      LIMIT 1
-    `);
+    // Cek status siklus penagihan & snapshot SL (per-PW bila terfilter, atau global)
+    const rawPeriode =
+      effectivePws !== null && effectivePws.length === 1
+        ? await db.execute(sql`
+            SELECT status, jumlah_sl
+            FROM periode_penagihan_wilayah
+            WHERE periode = ${targetThbl}
+              AND wilayah_pelayanan_kode = ${effectivePws[0]}
+            LIMIT 1
+          `)
+        : await db.execute(sql`
+            SELECT status, jumlah_sl
+            FROM periode_penagihan
+            WHERE periode = ${targetThbl}
+            LIMIT 1
+          `);
     const periodeRow = rawPeriode[0] as any;
     const isLocked = periodeRow?.status === 'TERKUNCI';
-    const snapshotSl = periodeRow?.jumlah_sl != null ? Number(periodeRow.jumlah_sl) : null;
+    const snapshotSl =
+      effectivePws === null || effectivePws.length === 1
+        ? periodeRow?.jumlah_sl != null
+          ? Number(periodeRow.jumlah_sl)
+          : null
+        : null;
 
     const raw = await db.execute(sql`
       SELECT
-        (SELECT count(*) FROM pelanggan WHERE status IN ('PELANGGAN AKTIF', 'AKTIF'))::int AS total_pelanggan,
+        (SELECT count(*) FROM pelanggan WHERE status IN ('PELANGGAN AKTIF', 'AKTIF') AND ${pwCond})::int AS total_pelanggan,
         (SELECT count(*) FROM daftar_catat
-          WHERE periode = ${targetThbl} AND status != 'DICABUT')::int AS target_dpm,
-        (SELECT count(*) FROM cater_baca_meter WHERE thbl = ${targetThbl})::int AS total_cater,
+          WHERE periode = ${targetThbl} AND status != 'DICABUT' AND ${pwCond})::int AS target_dpm,
+        (SELECT count(*) FROM cater_baca_meter WHERE thbl = ${targetThbl} AND ${pwCond})::int AS total_cater,
         (
           SELECT count(*) FROM cater_baca_meter
           WHERE thbl = ${targetThbl}
+            AND ${pwCond}
             AND is_anomali = false
             AND (kode_anomali_utama IS NULL OR kode_anomali_utama NOT LIKE 'WARN_%')
         )::int AS total_normal,
         (
           SELECT count(*) FROM cater_baca_meter
           WHERE thbl = ${targetThbl}
+            AND ${pwCond}
             AND is_anomali = true
         )::int AS total_anomali,
         (
           SELECT coalesce(sum(${effectiveReadingVolumeSql}), 0)::float
           FROM cater_baca_meter c
-          WHERE c.thbl = ${targetThbl}
+          WHERE c.thbl = ${targetThbl} AND ${cPwCond}
         ) AS total_kubikasi,
-        (SELECT coalesce(sum(total_tagihan), 0)::float FROM rekening_drd WHERE thbl = ${targetThbl}) AS total_rupiah,
-        (SELECT count(*) FROM rute_cater)::int AS total_rute,
-        (SELECT count(*) FROM petugas_cater WHERE aktif = true)::int AS total_petugas,
-        (SELECT count(*) FROM cater_mandiri_pelanggan WHERE upper(trim(status_verifikasi)) IN ('PENDING', 'MENUNGGU'))::int AS total_mandiri_menunggu,
-        (SELECT count(*) FROM cater_mandiri_pelanggan WHERE thbl = ${targetThbl} AND upper(trim(status_verifikasi)) IN ('PENDING', 'APPROVED', 'MENUNGGU'))::int AS total_mandiri_periode
+        (SELECT coalesce(sum(total_tagihan), 0)::float FROM rekening_drd WHERE thbl = ${targetThbl} AND ${pwCond}) AS total_rupiah,
+        (SELECT count(*) FROM rute_cater WHERE aktif = true AND ${pwCond})::int AS total_rute,
+        (SELECT count(*) FROM petugas_cater WHERE aktif = true AND ${pwCond})::int AS total_petugas,
+        (
+          SELECT count(*)
+          FROM cater_mandiri_pelanggan m
+          LEFT JOIN pelanggan p ON p.nolg = m.nolg
+          WHERE upper(trim(m.status_verifikasi)) IN ('PENDING', 'MENUNGGU') AND ${pPwCond}
+        )::int AS total_mandiri_menunggu,
+        (
+          SELECT count(*)
+          FROM cater_mandiri_pelanggan m
+          LEFT JOIN pelanggan p ON p.nolg = m.nolg
+          WHERE m.thbl = ${targetThbl}
+            AND upper(trim(m.status_verifikasi)) IN ('PENDING', 'APPROVED', 'MENUNGGU')
+            AND ${pPwCond}
+        )::int AS total_mandiri_periode
     `);
 
     const row = (raw[0] || {}) as any;
@@ -327,8 +438,20 @@ export class DashboardService {
   /**
    * Mengambil breakdown statistik per Kecamatan wilayah pelayanan
    */
-  async getWilayahBreakdown(thbl?: string): Promise<WilayahStat[]> {
-    const targetThbl = thbl || (await this.getActivePeriod()).thbl;
+  async getWilayahBreakdown(
+    thbl?: string,
+    options?: DashboardScopeOptions
+  ): Promise<WilayahStat[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getWilayahBreakdown'
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const targetThbl = thbl || (await this.getActivePeriod(options)).thbl;
 
     const raw = await db.execute(sql`
       SELECT
@@ -338,10 +461,11 @@ export class DashboardService {
         coalesce(sum(${effectiveReadingVolumeSql}), 0)::float AS total_pakai,
         coalesce(sum(r.total_tagihan), 0)::float AS total_rupiah
       FROM kecamatan k
-      LEFT JOIN kelurahan kel ON kel.kecamatan_kode = k.kode
-      LEFT JOIN pelanggan p
+      INNER JOIN kelurahan kel ON kel.kecamatan_kode = k.kode
+      INNER JOIN pelanggan p
         ON p.kelurahan_kode = kel.kode
         AND p.status IN ('PELANGGAN AKTIF', 'AKTIF')
+        AND ${pPwCond}
       LEFT JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${targetThbl}
       LEFT JOIN rekening_drd r ON r.nolg = p.nolg AND r.thbl = ${targetThbl}
       GROUP BY k.kode, k.nama
@@ -363,8 +487,20 @@ export class DashboardService {
   /**
    * Mengambil breakdown golongan tarif pelanggan dominan (Top 6)
    */
-  async getTarifBreakdown(thbl?: string): Promise<TarifStat[]> {
-    const targetThbl = thbl || (await this.getActivePeriod()).thbl;
+  async getTarifBreakdown(
+    thbl?: string,
+    options?: DashboardScopeOptions
+  ): Promise<TarifStat[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getTarifBreakdown'
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const targetThbl = thbl || (await this.getActivePeriod(options)).thbl;
 
     const raw = await db.execute(sql`
       SELECT 
@@ -377,7 +513,7 @@ export class DashboardService {
       LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode 
       LEFT JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${targetThbl}
       LEFT JOIN rekening_drd r ON r.nolg = p.nolg AND r.thbl = ${targetThbl}
-      WHERE p.status IN ('PELANGGAN AKTIF', 'AKTIF')
+      WHERE p.status IN ('PELANGGAN AKTIF', 'AKTIF') AND ${pPwCond}
       GROUP BY p.tarif_kode, t.nama 
       ORDER BY total_pelanggan DESC 
       LIMIT 6
@@ -395,25 +531,66 @@ export class DashboardService {
   /**
    * Mengambil antrean pekerjaan operasional / task queue
    */
-  async getAntreanTindakan(thbl?: string): Promise<AntreanTindakan> {
-    const targetThbl = thbl || (await this.getActivePeriod()).thbl;
+  async getAntreanTindakan(
+    thbl?: string,
+    options?: DashboardScopeOptions
+  ): Promise<AntreanTindakan> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getAntreanTindakan'
+    );
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const gPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(g.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws
+    );
+    const targetThbl = thbl || (await this.getActivePeriod(options)).thbl;
 
     const raw = await db.execute(sql`
       SELECT
         (
           SELECT count(*) FROM cater_baca_meter 
-          WHERE thbl = ${targetThbl} 
+          WHERE thbl = ${targetThbl}
+            AND ${pwCond}
             AND status_verifikasi NOT IN ('APPROVED_FINAL', 'CORRECTED_POST_VERIF', 'LOCKED_BILLING', 'NEED_RESURVEY')
         )::int AS verif_menunggu,
         (
           SELECT count(*) FROM cater_baca_meter
           WHERE thbl = ${targetThbl}
+            AND ${pwCond}
             AND status_verifikasi NOT IN ('APPROVED_FINAL', 'CORRECTED_POST_VERIF', 'LOCKED_BILLING')
             AND is_anomali = true
         )::int AS verif_anomali,
-        (SELECT count(*) FROM cater_mandiri_pelanggan WHERE (thbl = ${targetThbl} OR thbl IS NULL) AND upper(trim(status_verifikasi)) IN ('PENDING', 'MENUNGGU'))::int AS mandiri_menunggu,
-        (SELECT count(*) FROM pengaduan WHERE status NOT IN ('SELESAI', 'DITUTUP', 'DITOLAK'))::int AS pengaduan_terbuka,
-        (SELECT count(*) FROM pengaduan WHERE status NOT IN ('SELESAI', 'DITUTUP', 'DITOLAK') AND prioritas IN ('TINGGI', 'DARURAT'))::int AS pengaduan_darurat
+        (
+          SELECT count(*)
+          FROM cater_mandiri_pelanggan m
+          LEFT JOIN pelanggan p ON p.nolg = m.nolg
+          WHERE (m.thbl = ${targetThbl} OR m.thbl IS NULL)
+            AND upper(trim(m.status_verifikasi)) IN ('PENDING', 'MENUNGGU')
+            AND ${pPwCond}
+        )::int AS mandiri_menunggu,
+        (
+          SELECT count(*)
+          FROM pengaduan g
+          LEFT JOIN pelanggan p ON p.nolg = g.pelanggan_id
+          WHERE g.status NOT IN ('SELESAI', 'DITUTUP', 'DITOLAK') AND ${gPwCond}
+        )::int AS pengaduan_terbuka,
+        (
+          SELECT count(*)
+          FROM pengaduan g
+          LEFT JOIN pelanggan p ON p.nolg = g.pelanggan_id
+          WHERE g.status NOT IN ('SELESAI', 'DITUTUP', 'DITOLAK')
+            AND g.prioritas IN ('TINGGI', 'DARURAT')
+            AND ${gPwCond}
+        )::int AS pengaduan_darurat
     `);
 
     const row = (raw[0] || {}) as any;
@@ -436,12 +613,29 @@ export class DashboardService {
   /**
    * Mengambil status kesiapan billing & distribusi tahapan verifikasi V1-V3 untuk periode aktif
    */
-  async getKesiapanBilling(thbl?: string): Promise<KesiapanBilling> {
-    const targetThbl = thbl || (await this.getActivePeriod()).thbl;
+  async getKesiapanBilling(
+    thbl?: string,
+    options?: DashboardScopeOptions
+  ): Promise<KesiapanBilling> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getKesiapanBilling'
+    );
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const targetThbl = thbl || (await this.getActivePeriod(options)).thbl;
+
+    const statusSubquery =
+      effectivePws !== null && effectivePws.length === 1
+        ? sql`coalesce((SELECT status FROM periode_penagihan_wilayah WHERE periode = ${targetThbl} AND wilayah_pelayanan_kode = ${effectivePws[0]} LIMIT 1), 'BERJALAN')`
+        : sql`coalesce((SELECT status FROM periode_penagihan WHERE periode = ${targetThbl} LIMIT 1), 'BERJALAN')`;
 
     const raw = await db.execute(sql`
       SELECT
-        coalesce((SELECT status FROM periode_penagihan WHERE periode = ${targetThbl} LIMIT 1), 'BERJALAN') AS status_periode,
+        ${statusSubquery} AS status_periode,
         count(*)::int AS total_cater,
         count(*) FILTER (WHERE status_verifikasi IN ('DRAFT', 'SUBMITTED'))::int AS submitted,
         count(*) FILTER (WHERE status_verifikasi = 'NEED_RESURVEY')::int AS need_resurvey,
@@ -450,7 +644,7 @@ export class DashboardService {
         count(*) FILTER (WHERE status_verifikasi IN ('APPROVED_FINAL', 'CORRECTED_POST_VERIF'))::int AS approved_final,
         count(*) FILTER (WHERE status_verifikasi = 'LOCKED_BILLING')::int AS locked_billing
       FROM cater_baca_meter
-      WHERE thbl = ${targetThbl}
+      WHERE thbl = ${targetThbl} AND ${pwCond}
     `);
 
     const row = (raw[0] || {}) as any;
@@ -478,10 +672,17 @@ export class DashboardService {
    * Mengambil data terpadu untuk halaman dashboard dalam satu orkestrasi paralel.
    * Jika `requestedThbl` tidak diisi, otomatis menampilkan periode terbaru yang memiliki data.
    */
-  async getDashboardData(requestedThbl?: string) {
+  async getDashboardData(requestedThbl?: string, options?: DashboardScopeOptions) {
+    // Validasi scope & parameter pw di muka sebelum menjalankan query paralel
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'dashboard.getDashboardData'
+    );
+
     const [latestActivePeriode, availablePeriods] = await Promise.all([
-      this.getActivePeriod(),
-      this.getAvailablePeriods(),
+      this.getActivePeriod(options),
+      this.getAvailablePeriods(options),
     ]);
 
     const currentCalendarThbl = getCurrentCalendarThbl();
@@ -500,18 +701,22 @@ export class DashboardService {
       !(currentMonthOption?.hasData ?? false);
 
     const [summary, wilayah, tarif, antrean, kesiapanBilling] = await Promise.all([
-      this.getExecutiveSummary(periode.thbl),
-      this.getWilayahBreakdown(periode.thbl),
-      this.getTarifBreakdown(periode.thbl),
-      this.getAntreanTindakan(periode.thbl),
-      this.getKesiapanBilling(periode.thbl),
+      this.getExecutiveSummary(periode.thbl, options),
+      this.getWilayahBreakdown(periode.thbl, options),
+      this.getTarifBreakdown(periode.thbl, options),
+      this.getAntreanTindakan(periode.thbl, options),
+      this.getKesiapanBilling(periode.thbl, options),
     ]);
+
+    const activeWilayahFilter: WilayahPelayananKode | 'ALL' =
+      effectivePws && effectivePws.length === 1 ? effectivePws[0]! : 'ALL';
 
     return {
       periode,
       availablePeriods,
       currentCalendarLabel: formatPeriodeInfo(currentCalendarThbl).label,
       isHistoricalFallback,
+      activeWilayahFilter,
       summary,
       wilayah,
       tarif,

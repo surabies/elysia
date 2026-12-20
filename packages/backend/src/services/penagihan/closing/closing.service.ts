@@ -9,6 +9,7 @@ import { eq, and, sql, inArray, notInArray, isNull, desc, asc } from 'drizzle-or
 import {
   db,
   periodePenagihan,
+  periodePenagihanWilayah,
   caterBacaMeter,
   daftarCatat,
   rekeningDrd,
@@ -20,11 +21,24 @@ import {
   golonganTarif,
   ruteCater,
   kelurahan,
+  wilayahPelayananKelurahan,
   user,
   nextPeriode,
   carryForwardPeriode,
   type PeriodePenagihan,
 } from '@cater/db';
+import {
+  assertRecordWithinWilayahFilter,
+  normalizeWilayahPelayananKode,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import {
   hitungRincianHargaAir,
   hitungTotalTagihan,
@@ -42,9 +56,19 @@ import { acquirePeriodeLockInTx, withPeriodeLock } from './closing-lock';
 import { assertPeriodeValid } from './closing-validation';
 import {
   getAffectedMasterDpmAccounts,
+  hasReadingsWithoutDpm,
   reconcileMasterDpm,
+  summarizeDpmProgress,
   type MasterDpmReconciliation,
 } from "./closing-reconciliation";
+import {
+  buildLockedPwReconciliationQuery,
+  buildClosingPreviewReadingPwMismatchCount,
+  buildClosingPreviewReadingDpmInsert,
+  buildClosingPreviewReadingDpmUpdate,
+  executeReadingDpmReconciliation,
+  getLockedPwReconciliationError,
+} from './reading-dpm-reconciliation';
 
 const UKURAN_BATCH = 500;
 const MAKS_CONTOH_HAMBATAN = 20;
@@ -110,7 +134,12 @@ export interface PratinjauClosingResult {
   audit?: ClosingAuditInfo;
 }
 
-export interface EksekusiClosingInput {
+export interface ClosingScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
+
+export interface EksekusiClosingInput extends ClosingScopeOptions {
   periode: string; // e.g. '202601'
   tanggalJatuhTempo: Date;
   userId?: string | null;
@@ -235,13 +264,163 @@ export class ClosingService {
     return { id: u?.id ?? null, name: u?.name ?? null };
   }
 
-  private async getMasterDpmReconciliation(periode: string) {
+  private resolveClosingScope(
+    options?: ClosingScopeOptions,
+    contextLabel = 'closing'
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      contextLabel
+    );
+    const singlePw =
+      effectivePws && effectivePws.length === 1 ? effectivePws[0] : null;
+    return {
+      effectivePws,
+      singlePw,
+      pelCond: buildDrizzleWilayahCondition(
+        pelanggan.wilayahPelayananKode,
+        effectivePws
+      ),
+      dpmCond: buildDrizzleWilayahCondition(
+        daftarCatat.wilayahPelayananKode,
+        effectivePws
+      ),
+      caterCond: buildDrizzleWilayahCondition(
+        caterBacaMeter.wilayahPelayananKode,
+        effectivePws
+      ),
+      drdCond: buildDrizzleWilayahCondition(
+        rekeningDrd.wilayahPelayananKode,
+        effectivePws
+      ),
+      ruteCond: buildDrizzleWilayahCondition(
+        ruteCater.wilayahPelayananKode,
+        effectivePws
+      ),
+    };
+  }
+
+  private async getEffectivePeriodeRow(
+    periodeStr: string,
+    effectivePws: WilayahPelayananKode[] | null
+  ): Promise<
+    | {
+        periode: string;
+        status: string;
+        tanggalJatuhTempo: Date | null;
+        ditutupAt: Date | null;
+        ditutupById: string | null;
+        masterPelUploadedAt: Date | null;
+        masterPelConfirmedAt: Date | null;
+        masterPelTarget: string | null;
+        jumlahSl: number | null;
+      }
+    | undefined
+  > {
+    const [globalRow] = await db
+      .select()
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeStr));
+
+    if (effectivePws === null) {
+      return globalRow;
+    }
+    if (effectivePws.length === 0) {
+      return undefined;
+    }
+    if (effectivePws.length === 1) {
+      const [pwRow] = await db
+        .select()
+        .from(periodePenagihanWilayah)
+        .where(
+          and(
+            eq(periodePenagihanWilayah.periode, periodeStr),
+            eq(periodePenagihanWilayah.wilayahPelayananKode, effectivePws[0]!)
+          )
+        );
+      if (pwRow) {
+        return {
+          periode: pwRow.periode,
+          status:
+            globalRow?.status === 'TERKUNCI' ? 'TERKUNCI' : pwRow.status,
+          tanggalJatuhTempo:
+            pwRow.tanggalJatuhTempo ?? globalRow?.tanggalJatuhTempo ?? null,
+          ditutupAt: pwRow.ditutupAt ?? globalRow?.ditutupAt ?? null,
+          ditutupById: pwRow.ditutupById ?? globalRow?.ditutupById ?? null,
+          masterPelUploadedAt:
+            pwRow.masterPelUploadedAt ?? globalRow?.masterPelUploadedAt ?? null,
+          masterPelConfirmedAt:
+            pwRow.masterPelConfirmedAt ?? globalRow?.masterPelConfirmedAt ?? null,
+          masterPelTarget:
+            pwRow.masterPelTarget ?? globalRow?.masterPelTarget ?? null,
+          jumlahSl: pwRow.jumlahSl ?? null,
+        };
+      }
+      if (globalRow?.status === 'TERKUNCI') {
+        return globalRow;
+      }
+      return undefined;
+    }
+
+    const pwRows = await db
+      .select()
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.periode, periodeStr),
+          inArray(periodePenagihanWilayah.wilayahPelayananKode, effectivePws)
+        )
+      );
+    if (pwRows.length === 0) {
+      return globalRow?.status === 'TERKUNCI' ? globalRow : undefined;
+    }
+    const allLocked =
+      globalRow?.status === 'TERKUNCI' ||
+      (pwRows.length === effectivePws.length &&
+        pwRows.every((r) => r.status === 'TERKUNCI'));
+    const latest = pwRows[0]!;
+    return {
+      periode: periodeStr,
+      status: allLocked ? 'TERKUNCI' : 'BERJALAN',
+      tanggalJatuhTempo:
+        latest.tanggalJatuhTempo ?? globalRow?.tanggalJatuhTempo ?? null,
+      ditutupAt: allLocked ? latest.ditutupAt ?? globalRow?.ditutupAt ?? null : null,
+      ditutupById: allLocked
+        ? latest.ditutupById ?? globalRow?.ditutupById ?? null
+        : null,
+      masterPelUploadedAt:
+        latest.masterPelUploadedAt ?? globalRow?.masterPelUploadedAt ?? null,
+      masterPelConfirmedAt:
+        latest.masterPelConfirmedAt ?? globalRow?.masterPelConfirmedAt ?? null,
+      masterPelTarget:
+        latest.masterPelTarget ?? globalRow?.masterPelTarget ?? null,
+      jumlahSl: pwRows.reduce((acc, r) => acc + (r.jumlahSl ?? 0), 0),
+    };
+  }
+
+  private async getMasterDpmReconciliation(
+    periode: string,
+    effectivePws: WilayahPelayananKode[] | null = null
+  ) {
+    const pelCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+    const dpmCond = buildDrizzleWilayahCondition(
+      daftarCatat.wilayahPelayananKode,
+      effectivePws
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
     const [masterRows, dpmRows, readingRows, eligibleReadingRows] =
       await Promise.all([
         db
           .select({ nolg: pelanggan.nolg })
           .from(pelanggan)
-          .where(statusLayakClosing(periode)),
+          .where(and(statusLayakClosing(periode), pelCond)),
         db
           .select({ nolg: daftarCatat.nolg })
           .from(daftarCatat)
@@ -249,12 +428,13 @@ export class ClosingService {
             and(
               eq(daftarCatat.periode, periode),
               sql`${daftarCatat.status} <> 'DICABUT'`,
+              dpmCond,
             ),
           ),
         db
           .select({ nolg: caterBacaMeter.nolg })
           .from(caterBacaMeter)
-          .where(eq(caterBacaMeter.thbl, periode)),
+          .where(and(eq(caterBacaMeter.thbl, periode), caterCond)),
         db
           .select({ nolg: caterBacaMeter.nolg })
           .from(caterBacaMeter)
@@ -263,6 +443,7 @@ export class ClosingService {
             and(
               eq(caterBacaMeter.thbl, periode),
               statusLayakClosing(periode),
+              pelCond,
             ),
           ),
       ]);
@@ -415,68 +596,16 @@ export class ClosingService {
   /**
    * Pratinjau Kesiapan Penutupan Buku (Closing Preview)
    */
-  async pratinjauClosing(periodeStr: string): Promise<PratinjauClosingResult> {
-    const [periodeRow] = await db
-      .select()
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
-
-    // Sinkronisasi otomatis DPM periode berjalan:
-    // 1) Injeksi pelanggan yang SUDAH memiliki bacaan lapangan di periode ini namun belum ada di daftar_catat.
-    //    DICABUT tetap ditagih untuk periode ini jika ada di DPM; status N+1 ditentukan lewat konfirmasi PEL.
-    //    CATATAN PENTING: Hanya yang memiliki bacaan di periode ini (c.id IS NOT NULL) agar pelanggan baru PBPK
-    //    yang diantrekan di akhir bulan (tgl 29) untuk siklus N+1 tidak ketarik mundur menghambat tutup buku N!
-    // 2) Tandai DICATAT bila sudah ada laporan bacaan di cater_baca_meter periode ini
-    if (periodeRow && periodeRow.status !== 'TERKUNCI') {
-      await db.execute(sql`
-        INSERT INTO daftar_catat (
-          id, periode, nolg, rute_kode, petugas_id, urutan,
-          stand_awal, pakai_lalu, sumber, status, selesai_at, catatan, created_at, updated_at
-        )
-        SELECT
-          'dpm-' || ${periodeStr} || '-' || p.nolg,
-          ${periodeStr},
-          p.nolg,
-          COALESCE(c.rute_kode, p.rute_kode),
-          c.petugas_id,
-          COALESCE(NULLIF(p.no_urut_rute, 0), 999),
-          COALESCE(c.stml, 0),
-          COALESCE(c.pakai_lalu, 0),
-          'PBPK',
-          'DICATAT',
-          c.tgl_catat,
-          'Terdeteksi dari laporan baca meter ' || c.sumber_catat,
-          p.created_at,
-          NOW()
-        FROM pelanggan p
-        INNER JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${periodeStr}
-        LEFT JOIN daftar_catat dc ON dc.nolg = p.nolg AND dc.periode = ${periodeStr}
-        WHERE dc.id IS NULL
-          AND (
-            p.status NOT IN ('NON AKTIF', 'NON AKTIF (R)')
-            OR EXISTS (
-              SELECT 1 FROM daftar_catat AS dpm_r_nomor
-              WHERE dpm_r_nomor.nolg = p.nolg
-                AND dpm_r_nomor.periode = ${periodeStr}
-                AND dpm_r_nomor.sumber = 'R_NOMOR'
-            )
-          )
-        ON CONFLICT (periode, nolg) DO NOTHING
-      `);
-
-      await db.execute(sql`
-        UPDATE daftar_catat AS dc
-        SET status = 'DICATAT',
-            selesai_at = COALESCE(dc.selesai_at, c.tgl_catat, NOW()),
-            updated_at = NOW()
-        FROM cater_baca_meter AS c
-        WHERE dc.periode = ${periodeStr}
-          AND c.thbl = ${periodeStr}
-          AND dc.nolg = c.nolg
-          AND dc.status = 'BELUM_DICATAT'
-      `);
-    }
-
+  async pratinjauClosing(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ): Promise<PratinjauClosingResult> {
+    const { effectivePws, pelCond, dpmCond, drdCond } =
+      this.resolveClosingScope(options, 'closing.pratinjau');
+    const periodeRow = await this.getEffectivePeriodeRow(
+      periodeStr,
+      effectivePws
+    );
     // 1. Data DPM (Target Beban Kerja)
     const dpmRows = await db
       .select({
@@ -484,17 +613,11 @@ export class ClosingService {
         count: sql<number>`count(*)::int`,
       })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, periodeStr))
+      .where(and(eq(daftarCatat.periode, periodeStr), dpmCond))
       .groupBy(daftarCatat.status);
 
-    let dpmTotal = 0;
-    let dpmSelesai = 0;
-    for (const d of dpmRows) {
-      dpmTotal += d.count;
-      if (d.status === 'DICATAT') {
-        dpmSelesai += d.count;
-      }
-    }
+    const { total: dpmTotal, selesai: dpmSelesai } =
+      summarizeDpmProgress(dpmRows);
 
     // Verification covers every recorded reading; invoice eligibility is resolved separately from the period DPM.
     const caterRows = await db
@@ -531,14 +654,8 @@ export class ClosingService {
         sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
       )
       .where(
-        eq(caterBacaMeter.thbl, periodeStr)
+        and(eq(caterBacaMeter.thbl, periodeStr), pelCond)
       );
-
-    // Fallback DPM jika daftarCatat belum diisi di legacy data:
-    if (dpmTotal === 0 && caterRows.length > 0) {
-      dpmTotal = caterRows.length;
-      dpmSelesai = caterRows.length;
-    }
 
     const dpmBelumSelesai = Math.max(0, dpmTotal - dpmSelesai);
     const readRatePersen = dpmTotal > 0 ? Number(((dpmSelesai / dpmTotal) * 100).toFixed(2)) : 0;
@@ -581,13 +698,13 @@ export class ClosingService {
     const existingDrd = await db
       .select({ nolg: rekeningDrd.nolg })
       .from(rekeningDrd)
-      .where(eq(rekeningDrd.thbl, periodeStr));
+      .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond));
     const setSudahDitagih = new Set(existingDrd.map((d) => d.nolg));
 
     const hambatan: HambatanClosing[] = [];
 
     const masterDpmReconciliation =
-      await this.getMasterDpmReconciliation(periodeStr);
+      await this.getMasterDpmReconciliation(periodeStr, effectivePws);
     if (!masterDpmReconciliation.matches) {
       const affectedNolgs = getAffectedMasterDpmAccounts(
         masterDpmReconciliation,
@@ -600,15 +717,26 @@ export class ClosingService {
       });
     }
 
+    if (hasReadingsWithoutDpm(dpmTotal, caterRows.length)) {
+      hambatan.push({
+        kode: 'DPM_BELUM_DIREKONSILIASI',
+        pesan: `Belum ada target DPM periode ${periodeStr}, sementara ${caterRows.length.toLocaleString('id-ID')} bacaan tersedia. Pratinjau tetap baca-saja; jalankan rekonsiliasi bacaan ke DPM secara eksplisit sebelum melanjutkan.`,
+        jumlah: caterRows.length,
+        contoh: caterRows.slice(0, MAKS_CONTOH_HAMBATAN).map((reading) => reading.nolg),
+      });
+    }
+
     // Cek apakah masih ada mutasi ganti meter (Stand Angkat) yang belum disetujui
     const periodeNum = Number(periodeStr);
     const pendingMutasiRows = await db
       .select({ nolg: waterMeterMutasi.nolg })
       .from(waterMeterMutasi)
+      .innerJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
       .where(
         and(
           eq(waterMeterMutasi.periode, periodeNum),
-          eq(waterMeterMutasi.statusVerifikasi, 'PENDING')
+          eq(waterMeterMutasi.statusVerifikasi, 'PENDING'),
+          pelCond
         )
       );
 
@@ -626,10 +754,12 @@ export class ClosingService {
     const belumLengkapRows = await db
       .select({ nolg: waterMeterMutasi.nolg, createdAt: waterMeterMutasi.createdAt })
       .from(waterMeterMutasi)
+      .innerJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
       .where(
         and(
           eq(waterMeterMutasi.periode, periodeNum),
-          eq(waterMeterMutasi.statusVerifikasi, 'DATA_METER_BELUM_LENGKAP')
+          eq(waterMeterMutasi.statusVerifikasi, 'DATA_METER_BELUM_LENGKAP'),
+          pelCond
         )
       );
     if (belumLengkapRows.length > 0) {
@@ -671,7 +801,8 @@ export class ClosingService {
         .where(
           and(
             eq(daftarCatat.periode, periodeStr),
-            eq(daftarCatat.status, 'BELUM_DICATAT')
+            eq(daftarCatat.status, 'BELUM_DICATAT'),
+            dpmCond
           )
         )
         .limit(MAKS_CONTOH_HAMBATAN);
@@ -734,7 +865,7 @@ export class ClosingService {
           totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
-        .where(eq(rekeningDrd.thbl, periodeStr));
+        .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond));
 
       if (drdAgg && drdAgg.totalSl > 0) {
         finalJumlahSl = drdAgg.totalSl;
@@ -787,6 +918,7 @@ export class ClosingService {
         masterDpmReconciliation.matches &&
         pendingMutasiRows.length === 0 &&
         verifBelumSelesai === 0 &&
+        dpmTotal > 0 &&
         dpmBelumSelesai === 0 &&
         barisAnomaliTarif.length === 0 &&
         caterRows.length > 0,
@@ -799,6 +931,100 @@ export class ClosingService {
           : null,
       },
     };
+  }
+
+  async reconcilePratinjauReadings(
+    periodeStr: string,
+    options?: ClosingScopeOptions,
+  ) {
+    return withPeriodeLock(
+      periodeStr,
+      `Rekonsiliasi DPM periode ${periodeStr} sedang berlangsung. Mohon tunggu lalu coba kembali.`,
+      async () => {
+        const { effectivePws } = this.resolveClosingScope(
+          options,
+          'closing.pratinjau.reconcile-readings',
+        );
+        const [periodeRow, lockedPwRows] = await Promise.all([
+          this.getEffectivePeriodeRow(periodeStr, effectivePws),
+          effectivePws?.length === 0
+            ? Promise.resolve([])
+            : db.execute<{ wilayah_pelayanan_kode: string }>(
+                buildLockedPwReconciliationQuery(periodeStr, effectivePws),
+              ),
+        ]);
+
+        const lockedPwError = getLockedPwReconciliationError(
+          periodeStr,
+          lockedPwRows.map((row) => row.wilayah_pelayanan_kode),
+        );
+        if (lockedPwError) {
+          throw new ClosingError('CONFLICT', lockedPwError);
+        }
+
+        if (periodeRow?.status === 'TERKUNCI') {
+          throw new ClosingError(
+            'CONFLICT',
+            `Periode ${periodeStr} sudah terkunci. Rekonsiliasi bacaan ke DPM tidak diizinkan.`,
+          );
+        }
+
+        if (effectivePws?.length === 0) {
+          return {
+            periode: periodeStr,
+            message: `Tidak ada wilayah pelayanan dalam scope; tidak ada perubahan DPM periode ${periodeStr}.`,
+          };
+        }
+
+        if (!periodeRow) {
+          return {
+            periode: periodeStr,
+            message: `Periode ${periodeStr} belum tersedia untuk scope ini; DPM tidak diubah.`,
+          };
+        }
+
+        if (effectivePws && effectivePws.length > 1) {
+          const targetPwRows = await db
+            .select({ pw: periodePenagihanWilayah.wilayahPelayananKode })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, periodeStr),
+                inArray(
+                  periodePenagihanWilayah.wilayahPelayananKode,
+                  effectivePws,
+                ),
+              ),
+            );
+          if (targetPwRows.length !== effectivePws.length) {
+            return {
+              periode: periodeStr,
+              message: `Periode ${periodeStr} belum tersedia untuk seluruh wilayah dalam scope; DPM tidak diubah.`,
+            };
+          }
+        }
+
+        const [mismatchRow] = await db.execute<{ count: number }>(
+          buildClosingPreviewReadingPwMismatchCount(periodeStr, effectivePws),
+        );
+        if (Number(mismatchRow?.count ?? 0) > 0) {
+          throw new ClosingError(
+            'CONFLICT',
+            `Ditemukan ${mismatchRow.count} bacaan/DPM dengan wilayah pelayanan berbeda dari master pelanggan. DPM tidak diubah; koreksi snapshot wilayah sebelum mencoba kembali.`,
+          );
+        }
+
+        await executeReadingDpmReconciliation((query) => db.execute(query), [
+          buildClosingPreviewReadingDpmInsert(periodeStr, effectivePws),
+          buildClosingPreviewReadingDpmUpdate(periodeStr, effectivePws),
+        ]);
+
+        return {
+          periode: periodeStr,
+          message: `Rekonsiliasi bacaan pratinjau ke DPM periode ${periodeStr} selesai. Baris yang sudah ada hanya diperbarui jika statusnya BELUM_DICATAT.`,
+        };
+      },
+    );
   }
 
   /**
@@ -815,20 +1041,29 @@ export class ClosingService {
 
   private async jalankanEksekusiClosing(input: EksekusiClosingInput): Promise<HasilEksekusiClosing> {
     const { periode: periodeStr, tanggalJatuhTempo, userId } = input;
+    const { effectivePws, singlePw, pelCond, dpmCond, caterCond, drdCond } =
+      this.resolveClosingScope(input, 'closing.eksekusi');
 
-    const [existingPeriode] = await db
-      .select()
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
+    if (effectivePws !== null && effectivePws.length === 0) {
+      throw new ClosingError(
+        'FORBIDDEN',
+        'Akun Anda belum memiliki penugasan Wilayah Pelayanan untuk menjalankan tutup buku.'
+      );
+    }
+
+    const existingPeriode = await this.getEffectivePeriodeRow(
+      periodeStr,
+      effectivePws
+    );
 
     if (existingPeriode?.status === 'TERKUNCI') {
       throw new Error(
-        `Periode ${periodeStr} sudah ditutup dan terkunci sebelumnya. Tidak ada perubahan data yang dilakukan.`
+        `Periode ${periodeStr}${singlePw ? ` (${singlePw})` : ''} sudah ditutup dan terkunci sebelumnya. Tidak ada perubahan data yang dilakukan.`
       );
     }
 
     const masterDpmReconciliation =
-      await this.getMasterDpmReconciliation(periodeStr);
+      await this.getMasterDpmReconciliation(periodeStr, effectivePws);
     if (!masterDpmReconciliation.matches) {
       throw new Error(this.formatMasterDpmMismatch(masterDpmReconciliation));
     }
@@ -840,10 +1075,12 @@ export class ClosingService {
         count: sql<number>`count(*)::int`,
       })
       .from(waterMeterMutasi)
+      .innerJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
       .where(
         and(
           eq(waterMeterMutasi.periode, periodeNum),
-          eq(waterMeterMutasi.statusVerifikasi, 'PENDING')
+          eq(waterMeterMutasi.statusVerifikasi, 'PENDING'),
+          pelCond
         )
       );
 
@@ -884,7 +1121,7 @@ export class ClosingService {
         sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
       )
       .where(
-        eq(caterBacaMeter.thbl, periodeStr)
+        and(eq(caterBacaMeter.thbl, periodeStr), pelCond)
       );
 
     if (guardRowsClosing.length === 0) {
@@ -931,7 +1168,8 @@ export class ClosingService {
       .where(
         and(
           eq(daftarCatat.periode, periodeStr),
-          eq(daftarCatat.status, 'BELUM_DICATAT')
+          eq(daftarCatat.status, 'BELUM_DICATAT'),
+          dpmCond
         )
       );
 
@@ -952,6 +1190,7 @@ export class ClosingService {
       .select({
         id: caterBacaMeter.id,
         nolg: caterBacaMeter.nolg,
+        wilayahPelayananKode: sql<string | null>`coalesce(${caterBacaMeter.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
         pakaiM3: caterBacaMeter.pakaiM3,
         pakaiM3Revisi: caterBacaMeter.pakaiM3Revisi,
         pakaiTagih: caterBacaMeter.pakaiTagih,
@@ -966,13 +1205,14 @@ export class ClosingService {
         and(
           eq(caterBacaMeter.thbl, periodeStr),
           statusLayakClosing(periodeStr),
+          pelCond
         )
       );
 
     const existingDrd = await db
       .select({ nolg: rekeningDrd.nolg })
       .from(rekeningDrd)
-      .where(eq(rekeningDrd.thbl, periodeStr));
+      .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond));
     const setSudahDitagih = new Set(existingDrd.map((d) => d.nolg));
 
     const siapDitagih = caterList.filter((c) => !setSudahDitagih.has(c.nolg));
@@ -985,14 +1225,32 @@ export class ClosingService {
 
     await db.transaction(async (tx) => {
       // Re-check status di dalam transaksi untuk menjamin atomisitas & mencegah race condition
-      const [lockedCheck] = await tx
-        .select({ status: periodePenagihan.status })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, periodeStr));
+      const [lockedCheck, lockedPwCheck] = await Promise.all([
+        tx
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, periodeStr))
+          .then((rows) => rows[0]),
+        singlePw
+          ? tx
+              .select({ status: periodePenagihanWilayah.status })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, periodeStr),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw)
+                )
+              )
+              .then((rows) => rows[0])
+          : Promise.resolve(undefined),
+      ]);
 
-      if (lockedCheck?.status === 'TERKUNCI') {
+      if (
+        lockedCheck?.status === 'TERKUNCI' ||
+        lockedPwCheck?.status === 'TERKUNCI'
+      ) {
         throw new Error(
-          `Periode ${periodeStr} sudah ditutup oleh proses lain. Transaksi dibatalkan agar data tidak ganda.`
+          `Periode ${periodeStr}${singlePw ? ` (${singlePw})` : ''} sudah ditutup oleh proses lain. Transaksi dibatalkan agar data tidak ganda.`
         );
       }
 
@@ -1004,6 +1262,7 @@ export class ClosingService {
           and(
             eq(caterBacaMeter.thbl, periodeStr),
             notInArray(caterBacaMeter.statusVerifikasi, [...FINAL_VERIFIKASI_STATUSES]),
+            caterCond
           ),
         );
       if ((belumFinal?.jumlah ?? 0) > 0) {
@@ -1035,6 +1294,7 @@ export class ClosingService {
               id: `drd-${periodeStr}-${item.nolg}`,
               thbl: periodeStr,
               nolg: item.nolg,
+              wilayahPelayananKode: item.wilayahPelayananKode,
               pakaiM3: String(volumeM3),
               blokM3: tentukanBlok(volumeM3),
               rincianBlok: rincian.rincianBlok,
@@ -1054,6 +1314,7 @@ export class ClosingService {
             .onConflictDoUpdate({
               target: [rekeningDrd.thbl, rekeningDrd.nolg],
               set: {
+                wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${rekeningDrd.wilayahPelayananKode})`,
                 pakaiM3: sql`EXCLUDED.pakai_m3`,
                 blokM3: sql`EXCLUDED.blok_m3`,
                 rincianBlok: sql`EXCLUDED.rincian_blok`,
@@ -1070,49 +1331,149 @@ export class ClosingService {
         }
       }
 
-      // 2. Kunci seluruh pembacaan meter periode ini menjadi LOCKED_BILLING
+      // 2. Kunci seluruh pembacaan meter periode ini menjadi LOCKED_BILLING (sesuai scope PW)
       await tx
         .update(caterBacaMeter)
         .set({ statusVerifikasi: 'LOCKED_BILLING', updatedAt: waktuTutup })
-        .where(eq(caterBacaMeter.thbl, periodeStr));
+        .where(and(eq(caterBacaMeter.thbl, periodeStr), caterCond));
 
-      // 3. Ambil total resmi DRD dari database
-      const [drdAgg] = await tx
+      // 3. Simpan kunci per-wilayah pada periode_penagihan_wilayah untuk setiap PW yang ditutup
+      const drdByPwRows = await tx
         .select({
+          pw: rekeningDrd.wilayahPelayananKode,
           totalSl: sql<number>`count(*)::int`,
           totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
           totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
-        .where(eq(rekeningDrd.thbl, periodeStr));
+        .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond))
+        .groupBy(rekeningDrd.wilayahPelayananKode);
 
-      const finalTotalSl = drdAgg?.totalSl ?? (diterbitkan + setSudahDitagih.size);
-      const finalTotalM3 = drdAgg?.totalM3 ?? akumulasiTotalM3;
-      const finalTotalTagihan = drdAgg?.totalTagihan ? Number(drdAgg.totalTagihan) : akumulasiTotalTagihan;
+      const pwsToLock = new Set<WilayahPelayananKode>(
+        effectivePws ?? []
+      );
+      for (const row of drdByPwRows) {
+        const normalized = normalizeWilayahPelayananKode(row.pw);
+        if (normalized) pwsToLock.add(normalized);
+      }
 
-      // 4. Kunci Periode Penagihan & Simpan Snapshot Audit (gunakan valid user.id agar FK aman)
-      await tx
-        .insert(periodePenagihan)
-        .values({
-          periode: periodeStr,
-          status: 'TERKUNCI',
-          tanggalJatuhTempo,
-          ditutupAt: waktuTutup,
-          ditutupById: resolvedUser.id,
-          jumlahSl: finalTotalSl,
-          totalM3: String(finalTotalM3),
-          totalTagihan: String(finalTotalTagihan),
-        })
-        .onConflictDoUpdate({
-          target: periodePenagihan.periode,
-          set: {
+      const drdByPwMap = new Map(
+        drdByPwRows
+          .map((r) => [normalizeWilayahPelayananKode(r.pw), r] as const)
+          .filter((entry): entry is [WilayahPelayananKode, (typeof drdByPwRows)[number]] => Boolean(entry[0]))
+      );
+
+      for (const pwKode of pwsToLock) {
+        const agg = drdByPwMap.get(pwKode);
+        await tx
+          .insert(periodePenagihanWilayah)
+          .values({
+            periode: periodeStr,
+            wilayahPelayananKode: pwKode,
             status: 'TERKUNCI',
             tanggalJatuhTempo,
             ditutupAt: waktuTutup,
             ditutupById: resolvedUser.id,
-            jumlahSl: finalTotalSl,
-            totalM3: String(finalTotalM3),
-            totalTagihan: String(finalTotalTagihan),
+            jumlahSl: agg?.totalSl ?? 0,
+            totalM3: String(agg?.totalM3 ?? 0),
+            totalTagihan: String(Number(agg?.totalTagihan ?? 0)),
+          })
+          .onConflictDoUpdate({
+            target: [
+              periodePenagihanWilayah.periode,
+              periodePenagihanWilayah.wilayahPelayananKode,
+            ],
+            set: {
+              status: 'TERKUNCI',
+              tanggalJatuhTempo,
+              ditutupAt: waktuTutup,
+              ditutupById: resolvedUser.id,
+              jumlahSl: agg?.totalSl ?? 0,
+              totalM3: String(agg?.totalM3 ?? 0),
+              totalTagihan: String(Number(agg?.totalTagihan ?? 0)),
+              updatedAt: waktuTutup,
+            },
+          });
+      }
+
+      // 4. Evaluasi rollup korporat periode_penagihan:
+      // Kunci global HANYA jika eksekusi dilakukan lintas-wilayah penuh (effectivePws === null)
+      // ATAU seluruh wilayah yang memiliki DPM/bacaan pada periode ini sudah berstatus TERKUNCI.
+      const [allGlobalDrdAgg, activePwsInPeriode, lockedPwsInPeriode] =
+        await Promise.all([
+          tx
+            .select({
+              totalSl: sql<number>`count(*)::int`,
+              totalM3: sql<number>`coalesce(sum(${rekeningDrd.pakaiM3}::numeric), 0)::float`,
+              totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
+            })
+            .from(rekeningDrd)
+            .where(eq(rekeningDrd.thbl, periodeStr))
+            .then((rows) => rows[0]),
+          tx.execute<{ pw: string }>(sql`
+            SELECT DISTINCT wilayah_pelayanan_kode AS pw
+            FROM (
+              SELECT wilayah_pelayanan_kode FROM daftar_catat WHERE periode = ${periodeStr} AND wilayah_pelayanan_kode IS NOT NULL
+              UNION
+              SELECT wilayah_pelayanan_kode FROM cater_baca_meter WHERE thbl = ${periodeStr} AND wilayah_pelayanan_kode IS NOT NULL
+            ) active_pws
+          `),
+          tx
+            .select({ pw: periodePenagihanWilayah.wilayahPelayananKode })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, periodeStr),
+                eq(periodePenagihanWilayah.status, 'TERKUNCI')
+              )
+            ),
+        ]);
+
+      const activePwList = (Array.isArray(activePwsInPeriode)
+        ? activePwsInPeriode
+        : (activePwsInPeriode as any)?.rows ?? []
+      )
+        .map((r: any) => normalizeWilayahPelayananKode(r.pw))
+        .filter((pw: WilayahPelayananKode | null): pw is WilayahPelayananKode => Boolean(pw));
+      const lockedPwSet = new Set(
+        lockedPwsInPeriode
+          .map((r) => normalizeWilayahPelayananKode(r.pw))
+          .filter((pw): pw is WilayahPelayananKode => Boolean(pw))
+      );
+      const shouldLockGlobal =
+        effectivePws === null ||
+        (activePwList.length > 0 &&
+          activePwList.every((pw: WilayahPelayananKode) => lockedPwSet.has(pw)));
+
+      const globalTotalSl = allGlobalDrdAgg?.totalSl ?? 0;
+      const globalTotalM3 = allGlobalDrdAgg?.totalM3 ?? 0;
+      const globalTotalTagihan = allGlobalDrdAgg?.totalTagihan
+        ? Number(allGlobalDrdAgg.totalTagihan)
+        : 0;
+
+      await tx
+        .insert(periodePenagihan)
+        .values({
+          periode: periodeStr,
+          status: shouldLockGlobal ? 'TERKUNCI' : 'BERJALAN',
+          tanggalJatuhTempo,
+          ditutupAt: shouldLockGlobal ? waktuTutup : null,
+          ditutupById: shouldLockGlobal ? resolvedUser.id : null,
+          jumlahSl: globalTotalSl,
+          totalM3: String(globalTotalM3),
+          totalTagihan: String(globalTotalTagihan),
+        })
+        .onConflictDoUpdate({
+          target: periodePenagihan.periode,
+          set: {
+            status: shouldLockGlobal ? 'TERKUNCI' : 'BERJALAN',
+            tanggalJatuhTempo,
+            ...(shouldLockGlobal
+              ? { ditutupAt: waktuTutup, ditutupById: resolvedUser.id }
+              : {}),
+            jumlahSl: globalTotalSl,
+            totalM3: String(globalTotalM3),
+            totalTagihan: String(globalTotalTagihan),
             updatedAt: waktuTutup,
           },
         });
@@ -1125,7 +1486,7 @@ export class ClosingService {
         totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
       })
       .from(rekeningDrd)
-      .where(eq(rekeningDrd.thbl, periodeStr));
+      .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond));
 
     return {
       periode: periodeStr,
@@ -1148,24 +1509,33 @@ export class ClosingService {
    * Mengesahkan seluruh pembacaan meter yang layak tagih (SUBMITTED / VERIFIED / VERIFIED_L1 / VERIFIED_L2)
    * menjadi APPROVED_FINAL, serta menolak meloloskan data ANOMALY / NEED_RESURVEY / kubikasi negatif.
    */
-  async postingDatameterMassal(periodeStr: string, _userId?: string | null): Promise<{ diposting: number; message: string }> {
+  async postingDatameterMassal(
+    periodeStr: string,
+    _userId?: string | null,
+    options?: ClosingScopeOptions
+  ): Promise<{ diposting: number; message: string }> {
     assertPeriodeValid(periodeStr);
     return withPeriodeLock(
       periodeStr,
       `Proses pengesahan bacaan meter periode ${periodeStr} sedang berlangsung. Mohon tunggu sebentar; data Anda tetap aman.`,
-      () => this.jalankanPostingDatameter(periodeStr),
+      () => this.jalankanPostingDatameter(periodeStr, options),
     );
   }
 
-  private async jalankanPostingDatameter(periodeStr: string): Promise<{ diposting: number; message: string }> {
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
+  private async jalankanPostingDatameter(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ): Promise<{ diposting: number; message: string }> {
+    const { effectivePws, singlePw, pelCond, caterCond } =
+      this.resolveClosingScope(options, 'closing.posting-datameter');
+    const periodeRow = await this.getEffectivePeriodeRow(
+      periodeStr,
+      effectivePws
+    );
 
     if (periodeRow?.status === 'TERKUNCI') {
       throw new Error(
-        `Periode ${periodeStr} sudah terkunci. Pengesahan bacaan meter tidak dapat dijalankan ulang pada periode yang telah ditutup.`
+        `Periode ${periodeStr}${singlePw ? ` (${singlePw})` : ''} sudah terkunci. Pengesahan bacaan meter tidak dapat dijalankan ulang pada periode yang telah ditutup.`
       );
     }
 
@@ -1200,7 +1570,7 @@ export class ClosingService {
         sql`${waterMeterMutasi.id} = COALESCE(${caterBacaMeter.waterMeterMutasiId}, 'mutasi-' || ${caterBacaMeter.thbl} || '-' || ${caterBacaMeter.nolg})`,
       )
       .where(
-        eq(caterBacaMeter.thbl, periodeStr)
+        and(eq(caterBacaMeter.thbl, periodeStr), pelCond)
       );
 
     const blockingRows = allRowsPosting
@@ -1228,7 +1598,7 @@ export class ClosingService {
       })
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-      .where(eq(caterBacaMeter.thbl, periodeStr));
+      .where(and(eq(caterBacaMeter.thbl, periodeStr), pelCond));
 
     if (!caterCounts || caterCounts.total === 0) {
       throw new Error(
@@ -1252,6 +1622,7 @@ export class ClosingService {
       .where(
         and(
           eq(caterBacaMeter.thbl, periodeStr),
+          caterCond,
           inArray(caterBacaMeter.statusVerifikasi, [
             'SUBMITTED',
             'VERIFIED',
@@ -1277,20 +1648,26 @@ export class ClosingService {
   /**
    * Evaluasi Status 12 Tahapan Alur Tutup Bulan (Closing Workflow Pipeline)
    */
-  async getWorkflowStages(periodeStr: string): Promise<{ periode: string; isClosed: boolean; stages: WorkflowStageInfo[] }> {
+  async getWorkflowStages(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ): Promise<{ periode: string; isClosed: boolean; stages: WorkflowStageInfo[] }> {
+    const { effectivePws, pelCond, dpmCond, drdCond } =
+      this.resolveClosingScope(options, 'closing.workflow-status');
     const periodeNum = Number(periodeStr);
+    const nextThbl = nextPeriode(periodeStr);
 
     // Kueri paralel untuk efisiensi
     const [
-      periodeRow,
+      effectivePeriode,
       pelangganCounts,
       mutasiCounts,
       caterStatusCounts,
       drdAgg,
-      nextPeriodeRow,
+      effectiveNextPeriode,
       nextDpmCount,
     ] = await Promise.all([
-      db.select().from(periodePenagihan).where(eq(periodePenagihan.periode, periodeStr)),
+      this.getEffectivePeriodeRow(periodeStr, effectivePws),
       db
         .select({
           total: sql<number>`count(*)::int`,
@@ -1299,7 +1676,7 @@ export class ClosingService {
           tanpaUrutan: sql<number>`count(case when ${pelanggan.noUrutRute} is null then 1 end)::int`,
         })
         .from(pelanggan)
-        .where(statusLayakClosing(periodeStr)),
+        .where(and(statusLayakClosing(periodeStr), pelCond)),
       db
         .select({
           total: sql<number>`count(*)::int`,
@@ -1307,7 +1684,8 @@ export class ClosingService {
           approved: sql<number>`count(case when ${waterMeterMutasi.statusVerifikasi} = 'APPROVED' then 1 end)::int`,
         })
         .from(waterMeterMutasi)
-        .where(eq(waterMeterMutasi.periode, periodeNum)),
+        .innerJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
+        .where(and(eq(waterMeterMutasi.periode, periodeNum), pelCond)),
       db
         .select({
           total: sql<number>`count(*)::int`,
@@ -1318,9 +1696,7 @@ export class ClosingService {
         })
         .from(caterBacaMeter)
         .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-        .where(
-          eq(caterBacaMeter.thbl, periodeStr)
-        ),
+        .where(and(eq(caterBacaMeter.thbl, periodeStr), pelCond)),
       db
         .select({
           totalSl: sql<number>`count(*)::int`,
@@ -1328,28 +1704,16 @@ export class ClosingService {
           totalTagihan: sql<number>`coalesce(sum(${rekeningDrd.totalTagihan}::numeric), 0)::numeric`,
         })
         .from(rekeningDrd)
-        .where(eq(rekeningDrd.thbl, periodeStr)),
-      // Cek periode N+1
-      (async () => {
-        const nextMonthYear = parseInt(periodeStr.slice(0, 4));
-        const nextMonthMonth = parseInt(periodeStr.slice(4, 6)) + 1;
-        const nextThbl = nextMonthMonth > 12
-          ? `${nextMonthYear + 1}01`
-          : `${nextMonthYear}${String(nextMonthMonth).padStart(2, '0')}`;
-        return db.select().from(periodePenagihan).where(eq(periodePenagihan.periode, nextThbl));
-      })(),
-      (async () => {
-        const nextMonthYear = parseInt(periodeStr.slice(0, 4));
-        const nextMonthMonth = parseInt(periodeStr.slice(4, 6)) + 1;
-        const nextThbl = nextMonthMonth > 12
-          ? `${nextMonthYear + 1}01`
-          : `${nextMonthYear}${String(nextMonthMonth).padStart(2, '0')}`;
-        return db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(daftarCatat)
-          .where(eq(daftarCatat.periode, nextThbl));
-      })(),
+        .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond)),
+      this.getEffectivePeriodeRow(nextThbl, effectivePws),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(daftarCatat)
+        .where(and(eq(daftarCatat.periode, nextThbl), dpmCond)),
     ]);
+
+    const periodeRow = effectivePeriode ? [effectivePeriode] : [];
+    const nextPeriodeRow = effectiveNextPeriode ? [effectiveNextPeriode] : [];
 
     const isPeriodLocked = periodeRow[0]?.status === 'TERKUNCI';
     const targetPeriodePel = nextPeriode(periodeStr);
@@ -1569,11 +1933,16 @@ export class ClosingService {
    * - PRA_CLOSING (periode BERJALAN & DRD belum terbit): mendeteksi rute yang masih memiliki meter BELUM_DICATAT.
    * - PASCA_CLOSING (periode TERKUNCI / DRD sudah terbit): mengaudit kesamaan 100% Master = DPM = Baca = DRD.
    */
-  async getCekSelisihPelanggan(periodeStr: string): Promise<CekSelisihPelangganResult> {
+  async getCekSelisihPelanggan(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ): Promise<CekSelisihPelangganResult> {
+    const { effectivePws, pelCond, dpmCond, drdCond, ruteCond } =
+      this.resolveClosingScope(options, 'closing.cek-selisih');
     const masterDpmReconciliation =
-      await this.getMasterDpmReconciliation(periodeStr);
+      await this.getMasterDpmReconciliation(periodeStr, effectivePws);
     const [
-      periodeRowRes,
+      effectivePeriode,
       masterCountRes,
       dpmCountRes,
       caterActiveCountRes,
@@ -1581,24 +1950,19 @@ export class ClosingService {
       drdCountRes,
       masterRuteRows,
     ] = await Promise.all([
-      db
-        .select({
-          status: periodePenagihan.status,
-          jumlahSl: periodePenagihan.jumlahSl,
-        })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, periodeStr)),
+      this.getEffectivePeriodeRow(periodeStr, effectivePws),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(pelanggan)
-        .where(statusLayakClosing(periodeStr)),
+        .where(and(statusLayakClosing(periodeStr), pelCond)),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(daftarCatat)
         .where(
           and(
             eq(daftarCatat.periode, periodeStr),
-            sql`${daftarCatat.status} != 'DICABUT'`
+            sql`${daftarCatat.status} != 'DICABUT'`,
+            dpmCond
           )
         ),
       db
@@ -1610,6 +1974,7 @@ export class ClosingService {
             eq(caterBacaMeter.thbl, periodeStr),
             statusLayakClosing(periodeStr),
             sql`${pelanggan.status} <> 'DICABUT'`,
+            pelCond
           )
         ),
       db
@@ -1626,19 +1991,21 @@ export class ClosingService {
         .where(
           and(
             eq(caterBacaMeter.thbl, periodeStr),
-            sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`
+            sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`,
+            pelCond
           )
         ),
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(rekeningDrd)
-        .where(eq(rekeningDrd.thbl, periodeStr)),
+        .where(and(eq(rekeningDrd.thbl, periodeStr), drdCond)),
       db
         .select({ kode: ruteCater.kode, seksiNama: ruteCater.seksiNama })
-        .from(ruteCater),
+        .from(ruteCater)
+        .where(ruteCond),
     ]);
 
-    const isLocked = periodeRowRes[0]?.status === 'TERKUNCI';
+    const isLocked = effectivePeriode?.status === 'TERKUNCI';
     const totalDrd = drdCountRes[0]?.count ?? 0;
 
     const modeAudit: 'PRA_CLOSING' | 'PASCA_CLOSING' =
@@ -1688,7 +2055,7 @@ export class ClosingService {
             totalPelanggan: sql<number>`count(*)::int`,
           })
           .from(pelanggan)
-            .where(statusLayakClosing(periodeStr))
+          .where(and(statusLayakClosing(periodeStr), pelCond))
           .groupBy(pelanggan.ruteKode)
           .orderBy(asc(pelanggan.ruteKode)),
         db
@@ -1700,7 +2067,8 @@ export class ClosingService {
           .where(
             and(
               eq(daftarCatat.periode, periodeStr),
-              sql`${daftarCatat.status} != 'DICABUT'`
+              sql`${daftarCatat.status} != 'DICABUT'`,
+              dpmCond
             )
           )
           .groupBy(daftarCatat.ruteKode),
@@ -1722,7 +2090,8 @@ export class ClosingService {
               .where(
                 and(
                   eq(caterBacaMeter.thbl, periodeStr),
-                  sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`
+                  sql`(${statusLayakClosing(periodeStr)} OR ${rekeningDrd.nolg} IS NOT NULL)`,
+                  pelCond
                 )
               )
               .groupBy(pelanggan.ruteKode)
@@ -1744,6 +2113,7 @@ export class ClosingService {
                   and(
                     eq(daftarCatat.periode, periodeStr),
                     sql`${daftarCatat.status} <> 'DICABUT'`,
+                    dpmCond
                   ),
                 )
                 .groupBy(daftarCatat.ruteKode)
@@ -1758,6 +2128,7 @@ export class ClosingService {
                   and(
                     eq(caterBacaMeter.thbl, periodeStr),
                     statusLayakClosing(periodeStr),
+                    pelCond
                   ),
                 )
                 .groupBy(pelanggan.ruteKode),
@@ -1768,7 +2139,7 @@ export class ClosingService {
           })
           .from(rekeningDrd)
           .innerJoin(pelanggan, eq(rekeningDrd.nolg, pelanggan.nolg))
-          .where(eq(rekeningDrd.thbl, periodeStr))
+          .where(and(eq(rekeningDrd.thbl, periodeStr), pelCond))
           .groupBy(pelanggan.ruteKode),
       ]);
 
@@ -1848,7 +2219,8 @@ export class ClosingService {
           and(
             eq(caterBacaMeter.thbl, periodeStr),
             statusLayakClosing(periodeStr),
-            isNull(rekeningDrd.nolg)
+            isNull(rekeningDrd.nolg),
+            pelCond
           )
         )
         .limit(50);
@@ -1877,7 +2249,8 @@ export class ClosingService {
           and(
             eq(daftarCatat.periode, periodeStr),
             eq(daftarCatat.status, 'BELUM_DICATAT'),
-            statusLayakClosing(periodeStr)
+            statusLayakClosing(periodeStr),
+            dpmCond
           )
         )
         .orderBy(asc(daftarCatat.ruteKode), asc(daftarCatat.nolg))
@@ -1916,7 +2289,11 @@ export class ClosingService {
    * Komparasi Konsumsi Kubikasi & Rupiah Tagihan Periode N vs N-1 (100% Data Riil Tanpa Estimasi Fiktif).
    * Jika DRD periode kini belum diterbitkan (Pra-Closing di Langkah 3), menggunakan kalkulasi proyeksi riil dari cater_baca_meter.
    */
-  async getPerbandinganPeriode(periodeStr: string): Promise<PerbandinganPeriodeResult> {
+  async getPerbandinganPeriode(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ): Promise<PerbandinganPeriodeResult> {
+    const { pelCond } = this.resolveClosingScope(options, 'closing.perbandingan');
     const year = parseInt(periodeStr.slice(0, 4));
     const month = parseInt(periodeStr.slice(4, 6));
     const prevMonth = month === 1 ? 12 : month - 1;
@@ -1937,7 +2314,7 @@ export class ClosingService {
         })
         .from(rekeningDrd)
         .innerJoin(pelanggan, eq(rekeningDrd.nolg, pelanggan.nolg))
-        .where(eq(rekeningDrd.thbl, periodeStr))
+        .where(and(eq(rekeningDrd.thbl, periodeStr), pelCond))
         .groupBy(pelanggan.tarifKode),
       db
         .select({
@@ -1948,7 +2325,7 @@ export class ClosingService {
         })
         .from(rekeningDrd)
         .innerJoin(pelanggan, eq(rekeningDrd.nolg, pelanggan.nolg))
-        .where(eq(rekeningDrd.thbl, periodeLaluStr))
+        .where(and(eq(rekeningDrd.thbl, periodeLaluStr), pelCond))
         .groupBy(pelanggan.tarifKode),
       db.select().from(golonganTarif),
     ]);
@@ -1986,7 +2363,8 @@ export class ClosingService {
           .where(
             and(
               eq(caterBacaMeter.thbl, periodeStr),
-              statusLayakClosing(periodeStr)
+              statusLayakClosing(periodeStr),
+              pelCond
             )
           ),
         this.muatKonteksTarif(periodeStr),
@@ -2104,13 +2482,18 @@ export class ClosingService {
   /**
    * Tahap 2: Ambil Daftar Mutasi Stand Angkat (Water Meter Mutasi)
    */
-  async getStandAngkatMutasi(periodeStr: string) {
+  async getStandAngkatMutasi(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ) {
+    const { pelCond } = this.resolveClosingScope(options, 'closing.stand-angkat.list');
     const periodeNum = Number(periodeStr);
     const mutasiList = await db
       .select({
         id: waterMeterMutasi.id,
         nolg: waterMeterMutasi.nolg,
         namaPelanggan: pelanggan.nama,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         periode: waterMeterMutasi.periode,
         tglGanti: waterMeterMutasi.tglGanti,
         alasan: waterMeterMutasi.alasan,
@@ -2124,7 +2507,7 @@ export class ClosingService {
       })
       .from(waterMeterMutasi)
       .leftJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
-      .where(eq(waterMeterMutasi.periode, periodeNum))
+      .where(and(eq(waterMeterMutasi.periode, periodeNum), pelCond))
       .orderBy(desc(waterMeterMutasi.createdAt));
 
     return mutasiList;
@@ -2137,8 +2520,13 @@ export class ClosingService {
     id: string,
     verifikatorId: string | null,
     status: 'APPROVED' | 'REJECTED',
-    catatan?: string
+    catatan?: string,
+    options?: ClosingScopeOptions
   ) {
+    const { effectivePws } = this.resolveClosingScope(
+      options,
+      'closing.stand-angkat.verify'
+    );
     const [existingMutasi] = await db
       .select({
         id: waterMeterMutasi.id,
@@ -2156,12 +2544,50 @@ export class ClosingService {
       throw new ClosingError('NOT_FOUND', `Data pergantian meter dengan ID '${id}' tidak ditemukan.`);
     }
 
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, String(existingMutasi.periode)));
+    const [cust] = await db
+      .select({
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
+      .from(pelanggan)
+      .where(eq(pelanggan.nolg, existingMutasi.nolg))
+      .limit(1);
 
-    if (periodeRow?.status === 'TERKUNCI') {
+    assertScopedRecordAccess(
+      options?.scope,
+      cust?.wilayahPelayananKode,
+      `Pergantian meter ${existingMutasi.nolg}`,
+      'closing.stand-angkat.verify'
+    );
+    assertRecordWithinWilayahFilter(
+      effectivePws,
+      cust?.wilayahPelayananKode,
+      `Pergantian meter ${existingMutasi.nolg}`
+    );
+
+    const [periodeRow, pwPeriodeRow] = await Promise.all([
+      db
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, String(existingMutasi.periode)))
+        .then((rows) => rows[0]),
+      cust?.wilayahPelayananKode
+        ? db
+            .select({ status: periodePenagihanWilayah.status })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, String(existingMutasi.periode)),
+                eq(periodePenagihanWilayah.wilayahPelayananKode, cust.wilayahPelayananKode)
+              )
+            )
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+    ]);
+
+    if (
+      periodeRow?.status === 'TERKUNCI' ||
+      pwPeriodeRow?.status === 'TERKUNCI'
+    ) {
       throw new Error(
         `Periode ${existingMutasi.periode} sudah terkunci. Status pergantian meter tidak dapat diubah kembali.`
       );
@@ -2181,11 +2607,29 @@ export class ClosingService {
     await db.transaction(async (tx) => {
       // Serialisasi dengan closing/pengesahan pada periode yang sama, lalu cek ulang status kunci.
       await acquirePeriodeLockInTx(tx, String(existingMutasi.periode));
-      const [periodeTerkunci] = await tx
-        .select({ status: periodePenagihan.status })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, String(existingMutasi.periode)));
-      if (periodeTerkunci?.status === 'TERKUNCI') {
+      const [periodeTerkunci, pwPeriodeTerkunci] = await Promise.all([
+        tx
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, String(existingMutasi.periode)))
+          .then((rows) => rows[0]),
+        cust?.wilayahPelayananKode
+          ? tx
+              .select({ status: periodePenagihanWilayah.status })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, String(existingMutasi.periode)),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, cust.wilayahPelayananKode)
+                )
+              )
+              .then((rows) => rows[0])
+          : Promise.resolve(undefined),
+      ]);
+      if (
+        periodeTerkunci?.status === 'TERKUNCI' ||
+        pwPeriodeTerkunci?.status === 'TERKUNCI'
+      ) {
         throw new ClosingError(
           'CONFLICT',
           `Periode ${existingMutasi.periode} sudah terkunci. Status pergantian meter tidak dapat diubah kembali.`,
@@ -2298,21 +2742,92 @@ export class ClosingService {
    * Info Periode Kerja Aktif & Daftar Periode Penagihan
    * Mendukung sekaligus kontrak Closing Console dan hook terpusat `usePeriodeKerja`.
    */
-  async getPeriodeKerja() {
-    const daftarRows = await db
-      .select({
-        periode: periodePenagihan.periode,
-        status: periodePenagihan.status,
-        jumlahSl: periodePenagihan.jumlahSl,
-      })
-      .from(periodePenagihan)
-      .orderBy(desc(periodePenagihan.periode));
+  async getPeriodeKerja(options?: ClosingScopeOptions) {
+    const { effectivePws, singlePw } = this.resolveClosingScope(
+      options,
+      'closing.periode-kerja'
+    );
 
-    const daftarPeriode = daftarRows.map((r) => ({
-      periode: r.periode,
-      status: r.status as 'BERJALAN' | 'TERKUNCI',
-      jumlahSl: r.jumlahSl,
-    }));
+    const [globalRows, pwRows] = await Promise.all([
+      db
+        .select({
+          periode: periodePenagihan.periode,
+          status: periodePenagihan.status,
+          jumlahSl: periodePenagihan.jumlahSl,
+        })
+        .from(periodePenagihan)
+        .orderBy(desc(periodePenagihan.periode)),
+      effectivePws === null
+        ? Promise.resolve([])
+        : effectivePws.length === 0
+        ? Promise.resolve([])
+        : db
+            .select({
+              periode: periodePenagihanWilayah.periode,
+              status: periodePenagihanWilayah.status,
+              jumlahSl: periodePenagihanWilayah.jumlahSl,
+            })
+            .from(periodePenagihanWilayah)
+            .where(
+              singlePw
+                ? eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw)
+                : inArray(periodePenagihanWilayah.wilayahPelayananKode, effectivePws)
+            )
+            .orderBy(desc(periodePenagihanWilayah.periode)),
+    ]);
+
+    let daftarPeriode: Array<{
+      periode: string;
+      status: 'BERJALAN' | 'TERKUNCI';
+      jumlahSl: number | null;
+    }>;
+
+    if (effectivePws === null) {
+      daftarPeriode = globalRows.map((r) => ({
+        periode: r.periode,
+        status: r.status as 'BERJALAN' | 'TERKUNCI',
+        jumlahSl: r.jumlahSl,
+      }));
+    } else if (effectivePws.length === 0) {
+      daftarPeriode = [];
+    } else {
+      const globalMap = new Map(globalRows.map((r) => [r.periode, r]));
+      const byPeriode = new Map<
+        string,
+        { statuses: string[]; jumlahSl: number }
+      >();
+      for (const r of pwRows) {
+        const cur = byPeriode.get(r.periode) ?? { statuses: [], jumlahSl: 0 };
+        cur.statuses.push(r.status);
+        cur.jumlahSl += r.jumlahSl ?? 0;
+        byPeriode.set(r.periode, cur);
+      }
+
+      if (byPeriode.size > 0) {
+        daftarPeriode = Array.from(byPeriode.entries())
+          .sort(([a], [b]) => b.localeCompare(a))
+          .map(([periode, agg]) => {
+            const g = globalMap.get(periode);
+            const isLocked =
+              g?.status === 'TERKUNCI' ||
+              agg.statuses.every((s) => s === 'TERKUNCI');
+            return {
+              periode,
+              status: isLocked ? 'TERKUNCI' : 'BERJALAN',
+              jumlahSl: agg.jumlahSl,
+            };
+          });
+      } else {
+        // Wilayah baru yang belum punya baris di periode_penagihan_wilayah (mis. PW1 0 data)
+        daftarPeriode = globalRows.map((r) => ({
+          periode: r.periode,
+          status: (r.status === 'TERKUNCI' ? 'TERKUNCI' : 'BERJALAN') as
+            | 'BERJALAN'
+            | 'TERKUNCI',
+          jumlahSl: 0,
+        }));
+      }
+    }
 
     const openPeriod = daftarPeriode.find((p) => p.status === 'BERJALAN');
     const latestPeriod = daftarPeriode[0]?.periode ?? '';
@@ -2344,54 +2859,83 @@ export class ClosingService {
    * Menetapkan ruteKode dan kelurahanKode default bagi pelanggan yang belum terpetakan,
    * serta menyelaraskan ruteKode pada tabel daftarCatat (DPM) periode berjalan.
    */
-  async sinkronZonasiRute(periodeStr: string) {
+  async sinkronZonasiRute(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ) {
     assertPeriodeValid(periodeStr);
+    const { effectivePws, pelCond, dpmCond, ruteCond } =
+      this.resolveClosingScope(options, 'closing.update-zonasi');
 
     const [defaultRute] = await db
-      .select({ kode: ruteCater.kode })
+      .select({
+        kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+      })
       .from(ruteCater)
+      .where(ruteCond)
       .orderBy(asc(ruteCater.kode))
       .limit(1);
 
     if (!defaultRute) {
       throw new ClosingError(
         'BUSINESS_RULE',
-        'Master rute pembacaan masih kosong. Tambahkan minimal satu rute sebelum menyelaraskan zonasi; tidak ada data yang diubah.',
+        'Master rute pembacaan untuk wilayah ini masih kosong. Tambahkan minimal satu rute sebelum menyelaraskan zonasi; tidak ada data yang diubah.',
       );
     }
 
-    const [defaultKelurahan] = await db
-      .select({ kode: kelurahan.kode })
-      .from(kelurahan)
-      .orderBy(asc(kelurahan.kode))
-      .limit(1);
+    const [defaultKelurahan] =
+      effectivePws === null
+        ? await db
+            .select({ kode: kelurahan.kode })
+            .from(kelurahan)
+            .orderBy(asc(kelurahan.kode))
+            .limit(1)
+        : effectivePws.length === 0
+        ? []
+        : await db
+            .select({ kode: kelurahan.kode })
+            .from(kelurahan)
+            .innerJoin(
+              wilayahPelayananKelurahan,
+              eq(wilayahPelayananKelurahan.kelurahanKode, kelurahan.kode)
+            )
+            .where(
+              inArray(
+                wilayahPelayananKelurahan.wilayahPelayananKode,
+                effectivePws
+              )
+            )
+            .orderBy(asc(kelurahan.kode))
+            .limit(1);
 
     const fallbackRuteKode = defaultRute.kode;
+    const samePwFilter = defaultRute.wilayahPelayananKode
+      ? eq(pelanggan.wilayahPelayananKode, defaultRute.wilayahPelayananKode)
+      : undefined;
 
-    // Hitung dari baris yang benar-benar diubah (RETURNING) di dalam satu transaksi,
-    // sehingga laporan akurat dan tidak ada celah antara hitung dan ubah.
     const { dipetakanRute, dipetakanKelurahan } = await db.transaction(async (tx) => {
       const ruteDiubah = await tx
         .update(pelanggan)
         .set({ ruteKode: fallbackRuteKode, updatedAt: new Date() })
-        .where(isNull(pelanggan.ruteKode))
+        .where(and(isNull(pelanggan.ruteKode), pelCond, samePwFilter))
         .returning({ nolg: pelanggan.nolg });
 
       const kelurahanDiubah = defaultKelurahan
         ? await tx
             .update(pelanggan)
             .set({ kelurahanKode: defaultKelurahan.kode, updatedAt: new Date() })
-            .where(isNull(pelanggan.kelurahanKode))
+            .where(and(isNull(pelanggan.kelurahanKode), pelCond, samePwFilter))
             .returning({ nolg: pelanggan.nolg })
         : [];
 
       // Sinkronkan juga DPM yang ruteKode-nya kosong (hanya jika periode belum terkunci)
-      const [periodeCheck] = await tx
-        .select({ status: periodePenagihan.status })
-        .from(periodePenagihan)
-        .where(eq(periodePenagihan.periode, periodeStr));
+      const effectivePeriode = await this.getEffectivePeriodeRow(
+        periodeStr,
+        effectivePws
+      );
 
-      if (periodeCheck?.status !== 'TERKUNCI') {
+      if (effectivePeriode?.status !== 'TERKUNCI') {
         await tx
           .update(daftarCatat)
           .set({ ruteKode: fallbackRuteKode, updatedAt: new Date() })
@@ -2399,6 +2943,13 @@ export class ClosingService {
             and(
               eq(daftarCatat.periode, periodeStr),
               isNull(daftarCatat.ruteKode),
+              dpmCond,
+              defaultRute.wilayahPelayananKode
+                ? eq(
+                    daftarCatat.wilayahPelayananKode,
+                    defaultRute.wilayahPelayananKode
+                  )
+                : undefined
             ),
           );
       }
@@ -2427,25 +2978,48 @@ export class ClosingService {
   async validasiUploadMasterPelanggan(
     periodeStr: string,
     csvText?: string,
-    konfirmasi = false
+    konfirmasi = false,
+    options?: ClosingScopeOptions
   ) {
     if (!csvText || !konfirmasi) {
-      return this.processUploadMasterPelanggan(periodeStr, csvText, konfirmasi);
+      return this.processUploadMasterPelanggan(
+        periodeStr,
+        csvText,
+        konfirmasi,
+        options
+      );
     }
 
     assertPeriodeValid(periodeStr);
     return withPeriodeLock(
       periodeStr,
       `Penerapan master PEL periode ${periodeStr} sedang berjalan. Tunggu proses tersebut selesai sebelum mencoba lagi.`,
-      () => this.processUploadMasterPelanggan(periodeStr, csvText, konfirmasi),
+      () =>
+        this.processUploadMasterPelanggan(
+          periodeStr,
+          csvText,
+          konfirmasi,
+          options
+        ),
     );
   }
 
   private async processUploadMasterPelanggan(
     periodeStr: string,
     csvText?: string,
-    konfirmasi = false
+    konfirmasi = false,
+    options?: ClosingScopeOptions
   ) {
+    const { effectivePws, singlePw, pelCond } = this.resolveClosingScope(
+      options,
+      'closing.upload-master-pelanggan'
+    );
+    if (effectivePws !== null && effectivePws.length === 0) {
+      throw new ClosingError(
+        'FORBIDDEN',
+        'Akun Anda belum memiliki penugasan Wilayah Pelayanan untuk memproses Master Pelanggan.'
+      );
+    }
     if (csvText) {
       const lines = csvText
         .replace(/^\uFEFF/, '')
@@ -2491,7 +3065,10 @@ export class ClosingService {
         rute: string | null;
         mutasiKode: string;
         mutasiNama: string;
+        wpKode: WilayahPelayananKode | null;
       }> = [];
+
+      const wpIndex = index('wpkode', 'wilayah_pelayanan_kode', 'pw');
 
       for (const line of lines.slice(1)) {
         const c = line.split(';');
@@ -2507,6 +3084,10 @@ export class ClosingService {
             ? sizeCode
             : '1/2'
         );
+        const csvWp =
+          wpIndex >= 0
+            ? normalizeWilayahPelayananKode((c[wpIndex] ?? '').trim())
+            : null;
 
         pelRows.push({
           thbl: (c[index('thbl')] ?? '').trim(),
@@ -2526,6 +3107,7 @@ export class ClosingService {
           rute: null,
           mutasiKode: (c[index('mutasikode')] ?? '').trim(),
           mutasiNama: (c[index('mutasinama')] ?? '').trim(),
+          wpKode: csvWp ?? singlePw,
         });
       }
 
@@ -2550,6 +3132,38 @@ export class ClosingService {
       }
 
       const pelSet = new Set(targetRows.map((row) => row.nolg));
+      const detectedCsvPws = Array.from(
+        new Set(
+          targetRows
+            .map((r) => r.wpKode)
+            .filter((pw): pw is WilayahPelayananKode => Boolean(pw))
+        )
+      );
+      for (const pwKode of detectedCsvPws) {
+        assertScopedRecordAccess(
+          options?.scope,
+          pwKode,
+          `Berkas PEL Wilayah ${pwKode}`,
+          'closing.upload-pel.csv-pw'
+        );
+        assertRecordWithinWilayahFilter(
+          effectivePws,
+          pwKode,
+          `Berkas PEL Wilayah ${pwKode}`
+        );
+      }
+
+      const pelEffectivePws =
+        detectedCsvPws.length > 0 ? detectedCsvPws : effectivePws;
+      const pelScopedCond = buildDrizzleWilayahCondition(
+        pelanggan.wilayahPelayananKode,
+        pelEffectivePws
+      );
+      const dpmScopedCond = buildDrizzleWilayahCondition(
+        daftarCatat.wilayahPelayananKode,
+        pelEffectivePws
+      );
+
       const masterRows = await db
         .select({
           nolg: pelanggan.nolg,
@@ -2558,8 +3172,10 @@ export class ClosingService {
           status: pelanggan.status,
           ruteKode: pelanggan.ruteKode,
           noUrutRute: pelanggan.noUrutRute,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         })
-        .from(pelanggan);
+        .from(pelanggan)
+        .where(pelScopedCond);
       const masterSet = new Set(masterRows.map((row) => row.nolg));
       const masterByNolg = new Map(masterRows.map((row) => [row.nolg, row]));
       const masterStatusMap = new Map(masterRows.map((row) => [row.nolg, row.status]));
@@ -2620,16 +3236,8 @@ export class ClosingService {
       }
 
       const [periodeSumber, periodeBerikutnya] = await Promise.all([
-        db
-          .select({ status: periodePenagihan.status })
-          .from(periodePenagihan)
-          .where(eq(periodePenagihan.periode, periodeStr))
-          .then((rows) => rows[0]),
-        db
-          .select({ status: periodePenagihan.status })
-          .from(periodePenagihan)
-          .where(eq(periodePenagihan.periode, periodeTarget))
-          .then((rows) => rows[0]),
+        this.getEffectivePeriodeRow(periodeStr, pelEffectivePws),
+        this.getEffectivePeriodeRow(periodeTarget, pelEffectivePws),
       ]);
       if (periodeSumber?.status !== 'TERKUNCI') {
         throw new Error(
@@ -2688,6 +3296,12 @@ export class ClosingService {
 
         for (let i = 0; i < targetRows.length; i += BATCH_SIZE) {
           const batch = targetRows.slice(i, i + BATCH_SIZE).map((row) => {
+            const existing = masterByNolg.get(row.nolg);
+            const resolvedPw =
+              row.wpKode ??
+              normalizeWilayahPelayananKode(existing?.wilayahPelayananKode) ??
+              singlePw ??
+              null;
             const status =
               row.mutasiNama.toUpperCase() === 'TUTUPAN PS'
                 ? 'TUTUPAN PS'
@@ -2700,6 +3314,7 @@ export class ClosingService {
               rw: row.rw,
               tarifKode: row.tarif,
               ruteKode: row.rute,
+              wilayahPelayananKode: resolvedPw,
               noMeter: row.nometer,
               noMeterAsli: row.nometer,
               ukuranMeter: row.ukuran,
@@ -2719,6 +3334,7 @@ export class ClosingService {
                 rt: sql`EXCLUDED.rt`,
                 rw: sql`EXCLUDED.rw`,
                 tarifKode: sql`EXCLUDED.tarif_kode`,
+                wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${pelanggan.wilayahPelayananKode})`,
                 noMeter: sql`EXCLUDED.no_meter`,
                 noMeterAsli: sql`EXCLUDED.no_meter_asli`,
                 ukuranMeter: sql`EXCLUDED.ukuran_meter`,
@@ -2736,30 +3352,79 @@ export class ClosingService {
             .where(inArray(pelanggan.nolg, masterNotInPelNolgs.slice(i, i + BATCH_SIZE)));
         }
 
-        await carryForwardPeriode(
-          {
-            periodeLalu: sumberPel,
-            periodeBaru: periodeTarget,
-            userId: null,
-            includeOnlyNolgs: pelSet,
-          },
-          tx
-        );
+        if (pelEffectivePws && pelEffectivePws.length === 1) {
+          await carryForwardPeriode(
+            {
+              periodeLalu: sumberPel,
+              periodeBaru: periodeTarget,
+              userId: null,
+              includeOnlyNolgs: pelSet,
+              wilayahPelayananKode: pelEffectivePws[0],
+            },
+            tx
+          );
+        } else if (pelEffectivePws && pelEffectivePws.length > 1) {
+          for (const pwKode of pelEffectivePws) {
+            await carryForwardPeriode(
+              {
+                periodeLalu: sumberPel,
+                periodeBaru: periodeTarget,
+                userId: null,
+                includeOnlyNolgs: pelSet,
+                wilayahPelayananKode: pwKode,
+              },
+              tx
+            );
+          }
+        } else {
+          await carryForwardPeriode(
+            {
+              periodeLalu: sumberPel,
+              periodeBaru: periodeTarget,
+              userId: null,
+              includeOnlyNolgs: pelSet,
+            },
+            tx
+          );
+        }
 
-        await tx
-          .update(periodePenagihan)
-          .set({
-            masterPelUploadedAt: new Date(),
-            masterPelConfirmedAt: new Date(),
-            masterPelTarget: periodeTarget,
-            updatedAt: new Date(),
-          })
-          .where(eq(periodePenagihan.periode, periodeStr));
+        const nowPel = new Date();
+        if (pelEffectivePws && pelEffectivePws.length > 0) {
+          await tx
+            .update(periodePenagihanWilayah)
+            .set({
+              masterPelUploadedAt: nowPel,
+              masterPelConfirmedAt: nowPel,
+              masterPelTarget: periodeTarget,
+              updatedAt: nowPel,
+            })
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, periodeStr),
+                inArray(
+                  periodePenagihanWilayah.wilayahPelayananKode,
+                  pelEffectivePws
+                )
+              )
+            );
+        }
+
+        if (pelEffectivePws === null || pelEffectivePws.length === 1) {
+          await tx
+            .update(periodePenagihan)
+            .set({
+              masterPelUploadedAt: nowPel,
+              masterPelConfirmedAt: nowPel,
+              masterPelTarget: periodeTarget,
+              updatedAt: nowPel,
+            })
+            .where(eq(periodePenagihan.periode, periodeStr));
+        }
 
         const dpmTargetRows = await tx
           .select({ nolg: daftarCatat.nolg })
           .from(daftarCatat)
-          .where(eq(daftarCatat.periode, periodeTarget));
+          .where(and(eq(daftarCatat.periode, periodeTarget), dpmScopedCond));
         const extraNolgs = dpmTargetRows
           .map((row) => row.nolg)
           .filter((nolg) => !pelSet.has(nolg));
@@ -2768,8 +3433,32 @@ export class ClosingService {
             .delete(daftarCatat)
             .where(and(
               eq(daftarCatat.periode, periodeTarget),
-              inArray(daftarCatat.nolg, extraNolgs)
+              inArray(daftarCatat.nolg, extraNolgs),
+              dpmScopedCond
             ));
+        }
+
+        if (pelEffectivePws && pelEffectivePws.length > 0) {
+          for (const pwKode of pelEffectivePws) {
+            const [pwDpmCount] = await tx
+              .select({ total: sql<number>`count(*)::int` })
+              .from(daftarCatat)
+              .where(
+                and(
+                  eq(daftarCatat.periode, periodeTarget),
+                  eq(daftarCatat.wilayahPelayananKode, pwKode)
+                )
+              );
+            await tx
+              .update(periodePenagihanWilayah)
+              .set({ jumlahSl: pwDpmCount?.total ?? 0, updatedAt: nowPel })
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, periodeTarget),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, pwKode)
+                )
+              );
+          }
         }
 
         const [dpmCount] = await tx
@@ -2778,7 +3467,7 @@ export class ClosingService {
           .where(eq(daftarCatat.periode, periodeTarget));
         await tx
           .update(periodePenagihan)
-          .set({ jumlahSl: dpmCount?.total ?? 0, updatedAt: new Date() })
+          .set({ jumlahSl: dpmCount?.total ?? 0, updatedAt: nowPel })
           .where(eq(periodePenagihan.periode, periodeTarget));
       });
 
@@ -2815,7 +3504,8 @@ export class ClosingService {
         tanpaTarif: sql<number>`count(case when ${pelanggan.tarifKode} is null then 1 end)::int`,
         tanpaMeter: sql<number>`count(case when ${pelanggan.noMeter} is null then 1 end)::int`,
       })
-      .from(pelanggan);
+      .from(pelanggan)
+      .where(pelCond);
 
     const jmlTanpaTarif = anomaliCounts?.tanpaTarif ?? 0;
 
@@ -2826,7 +3516,7 @@ export class ClosingService {
           tarifKode: fallbackTarif,
           updatedAt: new Date(),
         })
-        .where(isNull(pelanggan.tarifKode));
+        .where(and(isNull(pelanggan.tarifKode), pelCond));
     }
 
     return {
@@ -2843,29 +3533,57 @@ export class ClosingService {
    * Menemukan pelanggan yang belum masuk ke daftarCatat (DPM) pada periode target.
    * DICABUT hanya ditambahkan jika sudah memiliki bacaan pada periode tersebut.
    */
-  async syncPelangganBaruKeDpm(periodeStr: string) {
-    const [pelSource] = await db
-      .select({ periode: periodePenagihan.periode })
-      .from(periodePenagihan)
-      .where(and(
-        eq(periodePenagihan.masterPelTarget, periodeStr),
-        sql`${periodePenagihan.masterPelConfirmedAt} IS NOT NULL`,
-      ))
-      .limit(1);
+  async syncPelangganBaruKeDpm(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ) {
+    const { effectivePws, singlePw, pelCond, dpmCond, caterCond } =
+      this.resolveClosingScope(options, 'closing.sync-pelanggan-baru');
+
+    const [pelSourceGlobal, pelSourcePw] = await Promise.all([
+      effectivePws === null
+        ? db
+            .select({ periode: periodePenagihan.periode })
+            .from(periodePenagihan)
+            .where(
+              and(
+                eq(periodePenagihan.masterPelTarget, periodeStr),
+                sql`${periodePenagihan.masterPelConfirmedAt} IS NOT NULL`,
+              )
+            )
+            .limit(1)
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+      singlePw
+        ? db
+            .select({ periode: periodePenagihanWilayah.periode })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw),
+                eq(periodePenagihanWilayah.masterPelTarget, periodeStr),
+                sql`${periodePenagihanWilayah.masterPelConfirmedAt} IS NOT NULL`,
+              )
+            )
+            .limit(1)
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+    ]);
+    const pelSource = pelSourcePw ?? pelSourceGlobal;
     if (pelSource) {
       throw new Error(
         `Roster DPM ${periodeStr} sudah ditetapkan oleh PEL ${pelSource.periode}. Penambahan rekening harus melalui pratinjau dan konfirmasi ulang PEL, bukan sinkronisasi PBPK umum.`
       );
     }
 
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
+    const periodeRow = await this.getEffectivePeriodeRow(
+      periodeStr,
+      effectivePws
+    );
 
     if (periodeRow?.status === 'TERKUNCI') {
       throw new Error(
-        `Periode ${periodeStr} sudah terkunci. Sinkronisasi pelanggan baru hanya dapat dijalankan pada jadwal periode yang sedang BERJALAN (mis. ${nextPeriode(periodeStr)}).`
+        `Periode ${periodeStr}${singlePw ? ` (${singlePw})` : ''} sudah terkunci. Sinkronisasi pelanggan baru hanya dapat dijalankan pada jadwal periode yang sedang BERJALAN (mis. ${nextPeriode(periodeStr)}).`
       );
     }
 
@@ -2874,16 +3592,18 @@ export class ClosingService {
         nolg: pelanggan.nolg,
         status: pelanggan.status,
         ruteKode: pelanggan.ruteKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         noUrutRute: pelanggan.noUrutRute,
         pencatatDefault: ruteCater.pencatatDefault,
       })
       .from(pelanggan)
-      .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode));
+      .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
+      .where(pelCond);
 
     const existingDpm = await db
       .select({ nolg: daftarCatat.nolg })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, periodeStr));
+      .where(and(eq(daftarCatat.periode, periodeStr), dpmCond));
 
     const existingReadings = await db
       .select({
@@ -2895,7 +3615,7 @@ export class ClosingService {
         sumberCatat: caterBacaMeter.sumberCatat,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, periodeStr));
+      .where(and(eq(caterBacaMeter.thbl, periodeStr), caterCond));
 
     const mapReading = new Map(existingReadings.map((r) => [r.nolg, r]));
     const setDpm = new Set(existingDpm.map((d) => d.nolg));
@@ -2919,6 +3639,7 @@ export class ClosingService {
               periode: periodeStr,
               nolg: p.nolg,
               ruteKode: p.ruteKode,
+              wilayahPelayananKode: p.wilayahPelayananKode,
               petugasId: rd?.petugasId ?? p.pencatatDefault ?? null,
               urutan: p.noUrutRute && p.noUrutRute > 0 ? p.noUrutRute : idx + 1,
               standAwal: rd ? String(rd.stml ?? '0') : '0',
@@ -2963,13 +3684,30 @@ export class ClosingService {
    * Menormalisasi nomor urut rute (noUrutRute) pelanggan yang masih bernilai null atau <= 0
    * agar berurutan rapi di setiap rute baca meter.
    */
-  async sequencingUrutanPelanggan(periodeStr: string) {
+  async sequencingUrutanPelanggan(
+    periodeStr: string,
+    options?: ClosingScopeOptions
+  ) {
+    const { effectivePws, pelCond } = this.resolveClosingScope(
+      options,
+      'closing.sequencing-pelanggan'
+    );
+    const rawPelPwClause = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const rawDpmPwClause = buildRawSqlWilayahCondition(
+      sql`dc.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+
     const [countsBefore] = await db
       .select({
         total: sql<number>`count(*)::int`,
         tanpaUrutan: sql<number>`count(case when ${pelanggan.noUrutRute} is null or ${pelanggan.noUrutRute} <= 0 then 1 end)::int`,
       })
-      .from(pelanggan);
+      .from(pelanggan)
+      .where(pelCond);
 
     const perluUpdate = countsBefore?.tanpaUrutan ?? 0;
 
@@ -2979,6 +3717,7 @@ export class ClosingService {
         WITH ranked AS (
           SELECT nolg, ROW_NUMBER() OVER (PARTITION BY coalesce(rute_kode, 'DEFAULT') ORDER BY nolg ASC)::int AS seq_num
           FROM pelanggan
+          WHERE ${rawPelPwClause}
         )
         UPDATE pelanggan AS p
         SET no_urut_rute = ranked.seq_num,
@@ -2990,10 +3729,10 @@ export class ClosingService {
     }
 
     // Sinkronkan urutan pada daftarCatat periode ini jika urutan <= 0 dan periode belum terkunci
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
+    const periodeRow = await this.getEffectivePeriodeRow(
+      periodeStr,
+      effectivePws
+    );
 
     if (periodeRow?.status !== 'TERKUNCI') {
       await db.execute(sql`
@@ -3004,6 +3743,13 @@ export class ClosingService {
         WHERE dc.nolg = p.nolg
           AND dc.periode = ${periodeStr}
           AND dc.urutan <= 0
+          AND ${rawDpmPwClause}
+          AND NOT EXISTS (
+            SELECT 1 FROM periode_penagihan_wilayah ppw
+            WHERE ppw.periode = ${periodeStr}
+              AND ppw.wilayah_pelayanan_kode = dc.wilayah_pelayanan_kode
+              AND ppw.status = 'TERKUNCI'
+          )
       `);
     }
 

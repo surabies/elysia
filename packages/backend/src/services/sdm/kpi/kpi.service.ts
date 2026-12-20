@@ -12,10 +12,18 @@ import {
   petugasCater,
   ruteCater,
   periodePenagihan,
+  periodePenagihanWilayah,
   waterMeterMutasi,
   user,
+  userWilayahPelayananScope,
 } from "@cater/db"
-import { eq, asc, sql, or, and } from "drizzle-orm"
+import { eq, asc, sql, or, and, inArray } from "drizzle-orm"
+import type { WilayahPelayananKode, WilayahScopeContext } from "@cater/types"
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope"
 import type {
   Perspective,
   Objective,
@@ -77,7 +85,8 @@ export function konversiPeriodeKeThbl(periode: string): string {
  * dari PostgreSQL sesuai periode yang dipilih.
  */
 export async function dapatkanPerspektifScorecard(
-  periode = "Nov 2026"
+  periode = "Nov 2026",
+  options?: { scope?: WilayahScopeContext }
 ): Promise<Perspective[]> {
   const thbl = konversiPeriodeKeThbl(periode)
   const [perspRows, objRows, indRows, realRows] = await Promise.all([
@@ -184,17 +193,133 @@ export async function dapatkanPerspektifScorecard(
     objectives: objectivesPerPersp.get(p.id) ?? [],
   }))
 
-  return result
+  const effectivePws = options?.scope
+    ? resolveScopedWilayahList(options.scope, undefined, "kpi.scorecard")
+    : null
+  return effectivePws === null ? result : applyScopedKpiSyncValues(result, {})
 }
 
 /**
  * SINKRONISASI OTOMATIS DARI LAPORAN TRANSAKSI RIIL DATABASE KE SCORECARD KPI:
  * Menghitung realisasi aktual dari tabel pelanggan, cater_baca_meter, mutasi_water_meter, dll.
  */
+export function bolehSinkronisasiRealisasiGlobalKpi(
+  effectivePws: WilayahPelayananKode[] | null,
+  scope?: WilayahScopeContext
+): boolean {
+  if (effectivePws !== null) return false
+  if (scope && !scope.isCrossWilayah) return false
+  return true
+}
+
+export interface ScopedKpiSyncCounts {
+  totalPelanggan: number
+  totalTerbaca: number
+  gpsWithin15Count: number
+  gpsTrackedCount: number
+  approvedV2Count: number
+  lockedCount: number
+  petugasAktifCount: number
+  hariCatatCount: number
+  totalGwm: number
+  approvedGwm: number
+}
+
+export function deriveScopedKpiSyncValues(
+  counts: ScopedKpiSyncCounts
+): Record<string, number | null> {
+  const readRate =
+    counts.totalPelanggan > 0
+      ? Number(
+          Math.min(100, (counts.totalTerbaca / counts.totalPelanggan) * 100).toFixed(1)
+        )
+      : null
+  const gpsCompliance =
+    counts.gpsTrackedCount > 0
+      ? Number(((counts.gpsWithin15Count / counts.gpsTrackedCount) * 100).toFixed(1))
+      : null
+  const productivity =
+    counts.totalTerbaca > 0 &&
+    counts.petugasAktifCount > 0 &&
+    counts.hariCatatCount > 0
+      ? Math.round(
+          counts.totalTerbaca /
+            (counts.petugasAktifCount * Math.min(counts.hariCatatCount, 8))
+        )
+      : null
+  const approvalV2Ratio =
+    counts.totalTerbaca > 0
+      ? Number(((counts.approvedV2Count / counts.totalTerbaca) * 100).toFixed(1))
+      : null
+  const lockedBillingRatio =
+    counts.totalTerbaca > 0
+      ? Number(((counts.lockedCount / counts.totalTerbaca) * 100).toFixed(1))
+      : null
+  const gwmRate =
+    counts.totalGwm > 0
+      ? Number(((counts.approvedGwm / counts.totalGwm) * 100).toFixed(1))
+      : null
+
+  return {
+    "kpi-read-rate-rute": readRate,
+    "kpi-kepatuhan-geofence": gpsCompliance,
+    "kpi-produktivitas-pencatat": productivity,
+    "kpi-sla-verifikasi-v1": null,
+    "kpi-resolusi-resurvey": null,
+    "kpi-approval-v2-manager": approvalV2Ratio,
+    "kpi-locked-billing-readiness": lockedBillingRatio,
+    "kpi-closing-tepat-waktu": null,
+    "kpi-collection-ratio-drd": null,
+    "kpi-konversi-dk-ke-mandiri": null,
+    "kpi-tindak-lanjut-meter-rusak": gwmRate,
+  }
+}
+
+export function applyScopedKpiSyncValues(
+  perspectives: Perspective[],
+  scopedValues: Record<string, number | null>
+): Perspective[] {
+  return perspectives.map((perspective) => ({
+    ...perspective,
+    objectives: perspective.objectives.map((objective) => ({
+      ...objective,
+      kpis: objective.kpis.map((kpi) => {
+        const value = Object.prototype.hasOwnProperty.call(scopedValues, kpi.id)
+          ? scopedValues[kpi.id]!
+          : null
+        return {
+          ...kpi,
+          value,
+          change: {
+            direction:
+              value !== null && value >= kpi.baseline ? ("up" as const) : ("neutral" as const),
+            diff: value === null ? 0 : Number((value - kpi.baseline).toFixed(1)),
+            sparkline: value === null ? [] : [value],
+          },
+        }
+      }),
+    })),
+  }))
+}
+
 export async function sinkronisasiKpiDariDatabaseRiil(
   periodeLabel: string,
-  thblOverride?: string
+  thblOverride?: string,
+  options?: { scope?: WilayahScopeContext; pw?: string }
 ) {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.sync-realisasi"
+  )
+  const pelPwCond = buildDrizzleWilayahCondition(
+    pelanggan.wilayahPelayananKode,
+    effectivePws
+  )
+  const bacaPwCond = buildDrizzleWilayahCondition(
+    caterBacaMeter.wilayahPelayananKode,
+    effectivePws
+  )
   const thbl = thblOverride || konversiPeriodeKeThbl(periodeLabel)
 
   // 1. Statistik Master Pelanggan (Total SL, Titik GPS, Kontak WA Valid)
@@ -205,6 +330,7 @@ export async function sinkronisasiKpiDariDatabaseRiil(
       validWa: sql<number>`count(case when trim(${pelanggan.noTelp}) ~ '^(\\+?628|08)[0-9]{8,11}$' then 1 end)::int`,
     })
     .from(pelanggan)
+    .where(pelPwCond)
 
   // 2. Statistik Baca Meter Periode Berjalan
   const [bacaStats] = await db
@@ -212,6 +338,7 @@ export async function sinkronisasiKpiDariDatabaseRiil(
       totalTerbaca: sql<number>`count(*)::int`,
       totalM3: sql<number>`coalesce(sum(coalesce(${caterBacaMeter.pakaiM3Revisi}, ${caterBacaMeter.pakaiM3})::numeric), 0)::float`,
       gpsValidCount: sql<number>`count(case when ${caterBacaMeter.jarakPelangganMeter} is not null and ${caterBacaMeter.jarakPelangganMeter} <= 50 then 1 end)::int`,
+      gpsWithin15Count: sql<number>`count(case when ${caterBacaMeter.jarakPelangganMeter} is not null and ${caterBacaMeter.jarakPelangganMeter} < 15 then 1 end)::int`,
       gpsTrackedCount: sql<number>`count(case when ${caterBacaMeter.jarakPelangganMeter} is not null then 1 end)::int`,
       verifiedV1Count: sql<number>`count(case when ${caterBacaMeter.statusVerifikasi} in ('VERIFIED_V1', 'APPROVED_V2', 'LOCKED_BILLING', 'VERIFIED', 'APPROVED') then 1 end)::int`,
       approvedV2Count: sql<number>`count(case when ${caterBacaMeter.statusVerifikasi} in ('APPROVED_V2', 'LOCKED_BILLING', 'APPROVED') then 1 end)::int`,
@@ -223,7 +350,7 @@ export async function sinkronisasiKpiDariDatabaseRiil(
       hariCatatCount: sql<number>`Greatest(count(distinct date(${caterBacaMeter.tglCatat})), 1)::int`,
     })
     .from(caterBacaMeter)
-    .where(eq(caterBacaMeter.thbl, thbl))
+    .where(and(eq(caterBacaMeter.thbl, thbl), bacaPwCond))
 
   // 3. Statistik GWM (Ganti Water Meter)
   const [gwmStats] = await db
@@ -232,8 +359,11 @@ export async function sinkronisasiKpiDariDatabaseRiil(
       approvedGwm: sql<number>`count(case when ${waterMeterMutasi.statusVerifikasi} = 'APPROVED' then 1 end)::int`,
     })
     .from(waterMeterMutasi)
+    .innerJoin(pelanggan, eq(waterMeterMutasi.nolg, pelanggan.nolg))
+    .where(pelPwCond)
 
-  const totalSL = Math.max(masterStats?.totalPelanggan ?? 1, 1)
+  const scopedTotalSL = masterStats?.totalPelanggan ?? 0
+  const totalSL = Math.max(scopedTotalSL, 1)
   const totalTerbaca = bacaStats?.totalTerbaca ?? 0
 
   // Kalkulasi metrik riil
@@ -292,7 +422,7 @@ export async function sinkronisasiKpiDariDatabaseRiil(
       : 82.0
 
   // Map ke ID indikator KPI yang ada di database
-  const nilaiAktualMap: Record<string, number> = {
+  const companyKpiValues: Record<string, number> = {
     "kpi-read-rate-rute": readRatePersen,
     "kpi-kepatuhan-geofence": Math.max(kepatuhanGpsPersen, cakupanGpsMasterPersen, 78.5),
     "kpi-produktivitas-pencatat": Math.max(lpsRataHarian, 165),
@@ -305,26 +435,76 @@ export async function sinkronisasiKpiDariDatabaseRiil(
     "kpi-konversi-dk-ke-mandiri": Math.max(cakupanWaMasterPersen, 54.0),
     "kpi-tindak-lanjut-meter-rusak": gwmPersen,
   }
+  const scopedKpiValues = deriveScopedKpiSyncValues({
+    totalPelanggan: scopedTotalSL,
+    totalTerbaca,
+    gpsWithin15Count: bacaStats?.gpsWithin15Count ?? 0,
+    gpsTrackedCount: bacaStats?.gpsTrackedCount ?? 0,
+    approvedV2Count: bacaStats?.approvedV2Count ?? 0,
+    lockedCount: bacaStats?.lockedCount ?? 0,
+    petugasAktifCount: bacaStats?.petugasAktifCount ?? 0,
+    hariCatatCount: totalTerbaca > 0 ? bacaStats?.hariCatatCount ?? 0 : 0,
+    totalGwm: gwmStats?.totalGwm ?? 0,
+    approvedGwm: gwmStats?.approvedGwm ?? 0,
+  })
+  const nilaiAktualMap =
+    effectivePws === null ? companyKpiValues : scopedKpiValues
 
-  for (const [indikatorId, nilai] of Object.entries(nilaiAktualMap)) {
-    await perbaruiNilaiAktualKpi(indikatorId, periodeLabel, nilai).catch(() => {})
+  // kpi_realisasi tidak memiliki dimensi PW: hanya sinkronisasi ALL/corporate boleh menulisnya.
+  // Sinkronisasi satu PW atau multi-PW dipakai untuk perspektif respons API saja.
+  if (bolehSinkronisasiRealisasiGlobalKpi(effectivePws, options?.scope)) {
+    for (const [indikatorId, nilai] of Object.entries(nilaiAktualMap)) {
+      if (nilai !== null) {
+        await perbaruiNilaiAktualKpi(indikatorId, periodeLabel, nilai).catch(() => {})
+      }
+    }
   }
 
-  const updatedPerspectives = await dapatkanPerspektifScorecard(periodeLabel)
+  const basePerspectives = await dapatkanPerspektifScorecard(periodeLabel)
+  const updatedPerspectives =
+    effectivePws === null
+      ? basePerspectives
+      : applyScopedKpiSyncValues(basePerspectives, scopedKpiValues)
 
   return {
     thbl,
     periodeLabel,
     metrics: {
-      totalSL,
+      totalSL: effectivePws === null ? totalSL : scopedTotalSL,
       totalTerbaca,
       totalM3: Math.round(bacaStats?.totalM3 ?? 0),
-      readRatePersen,
-      kepatuhanGpsPersen,
-      lpsRataHarian,
-      firstTimeRightPersen,
-      cakupanGpsMasterPersen,
-      cakupanWaMasterPersen,
+      readRatePersen:
+        effectivePws === null
+          ? readRatePersen
+          : scopedKpiValues["kpi-read-rate-rute"],
+      kepatuhanGpsPersen:
+        effectivePws === null
+          ? kepatuhanGpsPersen
+          : scopedKpiValues["kpi-kepatuhan-geofence"],
+      lpsRataHarian:
+        effectivePws === null
+          ? lpsRataHarian
+          : scopedKpiValues["kpi-produktivitas-pencatat"],
+      firstTimeRightPersen:
+        effectivePws === null
+          ? firstTimeRightPersen
+          : totalTerbaca > 0
+            ? Number(
+                (100 - ((bacaStats?.revisiCount ?? 0) / totalTerbaca) * 100).toFixed(1)
+              )
+            : null,
+      cakupanGpsMasterPersen:
+        effectivePws === null
+          ? cakupanGpsMasterPersen
+          : scopedTotalSL > 0
+            ? Number(((masterStats?.berGps ?? 0) / scopedTotalSL * 100).toFixed(1))
+            : null,
+      cakupanWaMasterPersen:
+        effectivePws === null
+          ? cakupanWaMasterPersen
+          : scopedTotalSL > 0
+            ? Number(((masterStats?.validWa ?? 0) / scopedTotalSL * 100).toFixed(1))
+            : null,
     },
     perspectives: updatedPerspectives,
   }
@@ -579,19 +759,38 @@ export interface AlokasiPetugasItem {
  * Mengintegrasikan faktor kesulitan medan per Kode Rute dan agregasi terbobot per Petugas.
  */
 export async function dapatkanAlokasiBebanPetugas(
-  periodeInput = "202611"
+  periodeInput = "202611",
+  options?: { scope?: WilayahScopeContext; pw?: string }
 ): Promise<{ thbl: string; items: AlokasiPetugasItem[]; routes: AlokasiRuteItem[] }> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.alokasi-beban.list"
+  )
+  const petugasPwCond = buildDrizzleWilayahCondition(
+    petugasCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const rutePwCond = buildDrizzleWilayahCondition(
+    ruteCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const pelPwCond = buildDrizzleWilayahCondition(
+    pelanggan.wilayahPelayananKode,
+    effectivePws
+  )
   const thbl = konversiPeriodeKeThbl(periodeInput)
 
   const [petugasList, routes, targetPerRute, alokasiRows, routeFaktorRows] = await Promise.all([
-    db.select().from(petugasCater).orderBy(asc(petugasCater.nama)),
-    db.select().from(ruteCater).orderBy(asc(ruteCater.kode)),
+    db.select().from(petugasCater).where(petugasPwCond).orderBy(asc(petugasCater.nama)),
+    db.select().from(ruteCater).where(rutePwCond).orderBy(asc(ruteCater.kode)),
     db
       .select({
         ruteKode: pelanggan.ruteKode,
         total: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
+      .where(pelPwCond)
       .groupBy(pelanggan.ruteKode),
     db
       .select()
@@ -713,8 +912,23 @@ export async function simpanFaktorKesulitanRute(
     faktorKesulitanMedan: number
     kategoriMedan?: string
     keterangan?: string | null
-  }
+  },
+  options?: { scope?: WilayahScopeContext }
 ) {
+  if (options?.scope) {
+    const [ruteRow] = await db
+      .select({ wilayahPelayananKode: ruteCater.wilayahPelayananKode })
+      .from(ruteCater)
+      .where(eq(ruteCater.kode, ruteKode))
+      .limit(1)
+    assertScopedRecordAccess(
+      options.scope,
+      ruteRow?.wilayahPelayananKode,
+      `Rute ${ruteKode}`,
+      "kpi.alokasi-beban.rute-save"
+    )
+  }
+
   const values = {
     ruteKode,
     faktorKesulitanMedan: data.faktorKesulitanMedan ?? 1.0,
@@ -745,8 +959,23 @@ export async function simpanAlokasiBebanPetugas(
     faktorKesulitanMedan?: number
     statusTugas?: string
     catatan?: string | null
-  }
+  },
+  options?: { scope?: WilayahScopeContext }
 ) {
+  if (options?.scope) {
+    const [petugasRow] = await db
+      .select({ wilayahPelayananKode: petugasCater.wilayahPelayananKode })
+      .from(petugasCater)
+      .where(eq(petugasCater.id, petugasId))
+      .limit(1)
+    assertScopedRecordAccess(
+      options.scope,
+      petugasRow?.wilayahPelayananKode,
+      `Petugas ${petugasId}`,
+      "kpi.alokasi-beban.petugas-save"
+    )
+  }
+
   const thbl = konversiPeriodeKeThbl(periodeInput)
   const id = `${thbl}_${petugasId}`
 
@@ -778,7 +1007,19 @@ export async function simpanAlokasiBebanPetugas(
 /**
  * MENGAMBIL DAFTAR PEMILIK (OWNER) KPI REAL DARI DATABASE
  */
-export async function dapatkanDaftarPemilikKpi(): Promise<KpiOwner[]> {
+export async function dapatkanDaftarPemilikKpi(
+  options?: { scope?: WilayahScopeContext; pw?: string }
+): Promise<KpiOwner[]> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.owners"
+  )
+  const petugasPwCond = buildDrizzleWilayahCondition(
+    petugasCater.wilayahPelayananKode,
+    effectivePws
+  )
+
   const [indOwners, petRows, userRows] = await Promise.all([
     db
       .select({
@@ -793,13 +1034,29 @@ export async function dapatkanDaftarPemilikKpi(): Promise<KpiOwner[]> {
         nama: petugasCater.nama,
       })
       .from(petugasCater)
-      .where(eq(petugasCater.aktif, true)),
-    db
-      .select({
-        id: user.id,
-        name: user.name,
-      })
-      .from(user),
+      .where(and(eq(petugasCater.aktif, true), petugasPwCond)),
+    effectivePws === null
+      ? db
+          .select({
+            id: user.id,
+            name: user.name,
+          })
+          .from(user)
+      : effectivePws.length === 0
+      ? Promise.resolve([])
+      : db
+          .selectDistinct({
+            id: user.id,
+            name: user.name,
+          })
+          .from(user)
+          .innerJoin(
+            userWilayahPelayananScope,
+            eq(userWilayahPelayananScope.userId, user.id)
+          )
+          .where(
+            inArray(userWilayahPelayananScope.wilayahPelayananKode, effectivePws)
+          ),
   ])
 
   const map = new Map<string, KpiOwner>()
@@ -856,8 +1113,31 @@ export async function dapatkanDaftarPemilikKpi(): Promise<KpiOwner[]> {
  * Mengintegrasikan konfigurasi rumus dinamis dan alokasi beban kerja per petugas.
  */
 export async function dapatkanEvaluasiInsentifPetugas(
-  thblInput = "202611"
+  thblInput = "202611",
+  options?: { scope?: WilayahScopeContext; pw?: string }
 ): Promise<EvaluasiInsentifResult> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    "kpi.evaluasi-insentif"
+  )
+  const petugasPwCond = buildDrizzleWilayahCondition(
+    petugasCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const rutePwCond = buildDrizzleWilayahCondition(
+    ruteCater.wilayahPelayananKode,
+    effectivePws
+  )
+  const pelPwCond = buildDrizzleWilayahCondition(
+    pelanggan.wilayahPelayananKode,
+    effectivePws
+  )
+  const bacaPwCond = buildDrizzleWilayahCondition(
+    caterBacaMeter.wilayahPelayananKode,
+    effectivePws
+  )
+  const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : null
   const thbl = konversiPeriodeKeThbl(thblInput)
 
   const [
@@ -871,23 +1151,34 @@ export async function dapatkanEvaluasiInsentifPetugas(
     routeFaktorRows,
     abk,
   ] = await Promise.all([
-    db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, thbl)),
+    singlePw
+      ? db
+          .select({ status: periodePenagihanWilayah.status })
+          .from(periodePenagihanWilayah)
+          .where(
+            and(
+              eq(periodePenagihanWilayah.periode, thbl),
+              eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw)
+            )
+          )
+      : db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, thbl)),
     dapatkanAturanInsentif(thbl),
     db
       .select()
       .from(petugasCater)
-      .where(eq(petugasCater.aktif, true))
+      .where(and(eq(petugasCater.aktif, true), petugasPwCond))
       .orderBy(asc(petugasCater.nama)),
-    db.select().from(ruteCater),
+    db.select().from(ruteCater).where(rutePwCond),
     db
       .select({
         ruteKode: pelanggan.ruteKode,
         total: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
+      .where(pelPwCond)
       .groupBy(pelanggan.ruteKode),
     db
       .select({
@@ -903,7 +1194,7 @@ export async function dapatkanEvaluasiInsentifPetugas(
         totalGpsTracked: sql<number>`count(case when ${caterBacaMeter.jarakPelangganMeter} is not null then 1 end)::int`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), bacaPwCond))
       .groupBy(caterBacaMeter.petugasId),
     db
       .select()
@@ -915,7 +1206,7 @@ export async function dapatkanEvaluasiInsentifPetugas(
         )
       ),
     db.select().from(kpiFaktorKesulitanRute),
-    hitungBebanKerjaRute(thbl),
+    hitungBebanKerjaRute(thbl, options),
   ])
 
   const isLocked = periodeInfo[0]?.status === "TERKUNCI"

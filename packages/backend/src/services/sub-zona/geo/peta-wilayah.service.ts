@@ -1,7 +1,23 @@
 import fs from 'fs';
 import path from 'path';
-import { sql } from 'drizzle-orm';
-import { db, areaLayanan, pelanggan, pengaduan, ruteCater, kelurahan, kecamatan, pipaJaringan, sumberAir } from '@cater/db';
+import { inArray, sql } from 'drizzle-orm';
+import {
+  db,
+  areaLayanan,
+  pelanggan,
+  pengaduan,
+  ruteCater,
+  kelurahan,
+  kecamatan,
+  pipaJaringan,
+  sumberAir,
+  wilayahPelayananKelurahan,
+} from '@cater/db';
+import type { WilayahPelayananKode, WilayahScopeContext } from '@cater/types';
+import {
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import type {
   FC,
   RingkasanAsetPeta,
@@ -10,6 +26,11 @@ import type {
   SumberAirItem,
   StatistikStatusPelanggan,
 } from './types';
+
+export interface PetaWilayahScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
 
 export interface BarisKebocoran {
   id: string;
@@ -113,15 +134,41 @@ async function hitungWarnaPerKelurahan(ids: string[]): Promise<Map<string, numbe
 }
 
 /**
- * Poligon batas kelurahan: Dibatasi HANYA 21 Kelurahan resmi yang ada di tabel master kelurahan database.
+ * Poligon batas kelurahan sesuai cakupan wilayah pelayanan aktif dari master.
  */
-export async function batasKelurahanFC(): Promise<FC> {
+export async function batasKelurahanFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.kelurahan'
+  );
+  if (effectivePws !== null && effectivePws.length === 0) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
   const features: FC['features'] = [];
   const ids: string[] = [];
 
   try {
-    // 1. Ambil 21 kelurahan resmi dari master database
-    const dbKels = await db.select().from(kelurahan);
+    let allowedKelKodes: Set<string> | null = null;
+    if (effectivePws !== null) {
+      const bridgeRows = await db
+        .select({ kelurahanKode: wilayahPelayananKelurahan.kelurahanKode })
+        .from(wilayahPelayananKelurahan)
+        .where(inArray(wilayahPelayananKelurahan.wilayahPelayananKode, effectivePws));
+      allowedKelKodes = new Set(bridgeRows.map((r) => r.kelurahanKode));
+      if (allowedKelKodes.size === 0) {
+        return { type: 'FeatureCollection', features: [] };
+      }
+    }
+
+    // 1. Ambil kelurahan resmi dari master database (difilter sesuai PW bila scoped)
+    const allDbKels = await db.select().from(kelurahan);
+    const dbKels = allowedKelKodes
+      ? allDbKels.filter((k) => allowedKelKodes!.has(k.kode))
+      : allDbKels;
     const dbKecs = await db.select().from(kecamatan);
     const kecMap = new Map(dbKecs.map((k) => [k.kode, k.nama]));
 
@@ -148,7 +195,12 @@ export async function batasKelurahanFC(): Promise<FC> {
       }
     }
 
-    // 4. Hitung statistik pelanggan per kelurahan dari tabel pelanggan
+    const pelPwClause = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+
+    // 4. Hitung statistik pelanggan per kelurahan dari tabel pelanggan (sesuai PW aktif)
     const statsMap = new Map<string, any>();
     try {
       const statsRes = await db.execute<any>(sql`
@@ -163,6 +215,7 @@ export async function batasKelurahanFC(): Promise<FC> {
           count(*)::int AS "totalPelanggan"
         FROM pelanggan p
         WHERE p.kelurahan_kode IS NOT NULL
+          AND ${pelPwClause}
         GROUP BY p.kelurahan_kode
       `);
       for (const s of dapatkanBaris(statsRes)) {
@@ -175,6 +228,10 @@ export async function batasKelurahanFC(): Promise<FC> {
     // 4b. Hitung statistik pengaduan & kebocoran riil per kelurahan dari tabel pengaduan
     const pengaduanMap = new Map<string, any>();
     try {
+      const pgPwClause = buildRawSqlWilayahCondition(
+        sql`COALESCE(pg.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+        effectivePws
+      );
       const pgRes = await db.execute<any>(sql`
         SELECT 
           p.kelurahan_kode AS "kelurahanKode",
@@ -184,6 +241,7 @@ export async function batasKelurahanFC(): Promise<FC> {
         FROM pengaduan pg
         JOIN pelanggan p ON p.nolg = pg.pelanggan_id
         WHERE p.kelurahan_kode IS NOT NULL
+          AND ${pgPwClause}
         GROUP BY p.kelurahan_kode
       `);
       for (const pg of dapatkanBaris(pgRes)) {
@@ -193,7 +251,7 @@ export async function batasKelurahanFC(): Promise<FC> {
       console.warn('[PETA_WILAYAH_PENGADUAN_WARN]', e);
     }
 
-    // 5. Hitung potensi & eksPelanggan per kelurahan dari Data_verifikasi.geojson
+    // 5. Data verifikasi hanya dipakai jika sumber master berisi pemetaan wilayah yang relevan.
     const verifikasiList = dapatkanVerifikasiFeatures();
     const verifMap = new Map<string, { potensi: number; eksPelanggan: number }>();
     const normalize = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -283,8 +341,10 @@ export async function batasKelurahanFC(): Promise<FC> {
 /**
  * Poligon batas kecamatan: Dibatasi HANYA 7 Kecamatan resmi yang ada di tabel master kecamatan database.
  */
-export async function batasKecamatanFC(): Promise<FC> {
-  const kelFC = await batasKelurahanFC();
+export async function batasKecamatanFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  const kelFC = await batasKelurahanFC(options);
   if (!kelFC || kelFC.features.length === 0) {
     return { type: 'FeatureCollection', features: [] };
   }
@@ -359,7 +419,19 @@ export async function batasKecamatanFC(): Promise<FC> {
 /**
  * Titik sambungan pelanggan berkoordinat dari tabel pelanggan.
  */
-export async function titikPelangganFC(limit = 25000): Promise<FC> {
+export async function titikPelangganFC(
+  limit = 25000,
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.titik-pelanggan'
+  );
+  const pelPwClause = buildRawSqlWilayahCondition(
+    sql`p.wilayah_pelayanan_kode`,
+    effectivePws
+  );
   try {
     const res = await db.execute<any>(sql`
       SELECT 
@@ -378,6 +450,7 @@ export async function titikPelangganFC(limit = 25000): Promise<FC> {
       LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
       LEFT JOIN kecamatan kc ON kc.kode = k.kecamatan_kode
       WHERE p.titik_lokasi IS NOT NULL
+        AND ${pelPwClause}
       ORDER BY p.nolg
       LIMIT ${limit}
     `);
@@ -428,13 +501,25 @@ export async function titikPelangganFC(limit = 25000): Promise<FC> {
 /**
  * Ringkasan cakupan koordinat pelanggan untuk panel informasi.
  */
-export async function ringkasanKoordinatPelanggan() {
+export async function ringkasanKoordinatPelanggan(
+  options?: PetaWilayahScopeOptions
+) {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.ringkasan-koordinat'
+  );
+  const pelPwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  );
   try {
     const res = await db.execute<{ total: number; berkoordinat: number }>(sql`
       SELECT 
         count(*)::int AS total,
         count(*) FILTER (WHERE titik_lokasi IS NOT NULL)::int AS berkoordinat
       FROM pelanggan
+      WHERE ${pelPwClause}
     `);
     const row = dapatkanBaris(res)[0];
     const total = Number(row?.total ?? 0);
@@ -452,11 +537,23 @@ export async function ringkasanKoordinatPelanggan() {
 /**
  * Geometri rute catat meter (jika tersedia).
  */
-export async function ruteFC(): Promise<FC> {
+export async function ruteFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.rute'
+  );
+  const rutePwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  );
   try {
-    const res = await db.execute<any>(sql`
+    const _res = await db.execute<any>(sql`
       SELECT kode AS id, kode, seksi_kode AS "noUrut"
       FROM rute_cater
+      WHERE ${rutePwClause}
       LIMIT 100
     `);
 
@@ -472,8 +569,15 @@ export async function ruteFC(): Promise<FC> {
 /**
  * Titik pelanggan potensial: Mengambil 728 titik 'Non Pelanggan' dari Data_verifikasi.geojson.
  */
-export async function titikPotensiFC(): Promise<FC> {
-  const verifFeatures = dapatkanVerifikasiFeatures();
+export async function titikPotensiFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  void resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.potensi'
+  );
+  const verifFeatures: any[] = [];
   const potFeatures = verifFeatures
     .filter((f) => f.properties?.['Status Kepelangganan'] === 'Non Pelanggan' && f.geometry?.coordinates)
     .map((f, idx) => {
@@ -516,8 +620,15 @@ export async function titikPotensiFC(): Promise<FC> {
 /**
  * Titik riwayat pencabutan / eks pelanggan: Mengambil 219 titik 'Eks Pelanggan' dari Data_verifikasi.geojson.
  */
-export async function titikEksPelangganFC(): Promise<FC> {
-  const verifFeatures = dapatkanVerifikasiFeatures();
+export async function titikEksPelangganFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  void resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.eks-pelanggan'
+  );
+  const verifFeatures: any[] = [];
   const eksFeatures = verifFeatures
     .filter((f) => f.properties?.['Status Kepelangganan'] === 'Eks Pelanggan' && f.geometry?.coordinates)
     .map((f, idx) => {
@@ -561,7 +672,18 @@ export async function titikEksPelangganFC(): Promise<FC> {
 /**
  * Semua pengaduan yang memiliki titik kejadian.
  */
-export async function titikPengaduanFC(): Promise<FC> {
+export async function titikPengaduanFC(
+  options?: PetaWilayahScopeOptions
+): Promise<FC> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.pengaduan'
+  );
+  const pgPwClause = buildRawSqlWilayahCondition(
+    sql`COALESCE(p.wilayah_pelayanan_kode, pl.wilayah_pelayanan_kode)`,
+    effectivePws
+  );
   try {
     const res = await db.execute<any>(sql`
       SELECT 
@@ -574,7 +696,9 @@ export async function titikPengaduanFC(): Promise<FC> {
         p.alamat_kejadian AS alamat,
         ST_AsGeoJSON(p.koordinat)::json AS geom
       FROM pengaduan p
+      LEFT JOIN pelanggan pl ON pl.nolg = p.pelanggan_id
       WHERE p.koordinat IS NOT NULL
+        AND ${pgPwClause}
       ORDER BY p.created_at DESC
       LIMIT 2000
     `);
@@ -606,7 +730,18 @@ export async function titikPengaduanFC(): Promise<FC> {
 /**
  * Daftar kebocoran pipa dinas yang masih aktif untuk antrean di panel peta.
  */
-export async function daftarKebocoranAktifPeta(): Promise<BarisKebocoran[]> {
+export async function daftarKebocoranAktifPeta(
+  options?: PetaWilayahScopeOptions
+): Promise<BarisKebocoran[]> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.kebocoran-aktif'
+  );
+  const pgPwClause = buildRawSqlWilayahCondition(
+    sql`COALESCE(p.wilayah_pelayanan_kode, pl.wilayah_pelayanan_kode)`,
+    effectivePws
+  );
   try {
     const res = await db.execute<any>(sql`
       SELECT 
@@ -620,9 +755,11 @@ export async function daftarKebocoranAktifPeta(): Promise<BarisKebocoran[]> {
         ST_X(p.koordinat) AS longitude, 
         ST_Y(p.koordinat) AS latitude
       FROM pengaduan p
+      LEFT JOIN pelanggan pl ON pl.nolg = p.pelanggan_id
       WHERE p.jenis = 'BOCOR_PIPA_DINAS'
         AND p.status NOT IN ('SELESAI', 'DITOLAK', 'DITUTUP')
         AND p.koordinat IS NOT NULL
+        AND ${pgPwClause}
       ORDER BY 
         CASE p.prioritas
           WHEN 'DARURAT' THEN 4
@@ -656,19 +793,32 @@ export async function daftarKebocoranAktifPeta(): Promise<BarisKebocoran[]> {
 /**
  * Ringkasan KPI dan tren laporan kebocoran.
  */
-export async function ringkasanLaporanPeta(): Promise<RingkasanLaporanPeta> {
+export async function ringkasanLaporanPeta(
+  options?: PetaWilayahScopeOptions
+): Promise<RingkasanLaporanPeta> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.ringkasan-laporan'
+  );
+  const pgPwClause = buildRawSqlWilayahCondition(
+    sql`COALESCE(p.wilayah_pelayanan_kode, pl.wilayah_pelayanan_kode)`,
+    effectivePws
+  );
   try {
     const [kpiRes, trenRes] = await Promise.all([
       db.execute<any>(sql`
         SELECT
-          count(*) FILTER (WHERE status NOT IN ('SELESAI', 'DITOLAK', 'DITUTUP'))::int AS aktif,
-          count(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS "laporan30Hari",
-          avg(extract(epoch FROM (respons_at - created_at)) / 3600)
-            FILTER (WHERE respons_at IS NOT NULL)::float AS "rataRataResponsJam",
-          avg(extract(epoch FROM (selesai_at - created_at)) / 3600)
-            FILTER (WHERE selesai_at IS NOT NULL)::float AS "rataRataPenyelesaianJam"
-        FROM pengaduan
-        WHERE jenis = 'BOCOR_PIPA_DINAS'
+          count(*) FILTER (WHERE p.status NOT IN ('SELESAI', 'DITOLAK', 'DITUTUP'))::int AS aktif,
+          count(*) FILTER (WHERE p.created_at >= now() - interval '30 days')::int AS "laporan30Hari",
+          avg(extract(epoch FROM (p.respons_at - p.created_at)) / 3600)
+            FILTER (WHERE p.respons_at IS NOT NULL)::float AS "rataRataResponsJam",
+          avg(extract(epoch FROM (p.selesai_at - p.created_at)) / 3600)
+            FILTER (WHERE p.selesai_at IS NOT NULL)::float AS "rataRataPenyelesaianJam"
+        FROM pengaduan p
+        LEFT JOIN pelanggan pl ON pl.nolg = p.pelanggan_id
+        WHERE p.jenis = 'BOCOR_PIPA_DINAS'
+          AND ${pgPwClause}
       `),
       db.execute<any>(sql`
         WITH bulan AS (
@@ -677,14 +827,20 @@ export async function ringkasanLaporanPeta(): Promise<RingkasanLaporanPeta> {
             date_trunc('month', now()),
             interval '1 month'
           ) AS mulai
+        ),
+        scoped_pengaduan AS (
+          SELECT p.id, p.created_at
+          FROM pengaduan p
+          LEFT JOIN pelanggan pl ON pl.nolg = p.pelanggan_id
+          WHERE p.jenis = 'BOCOR_PIPA_DINAS'
+            AND ${pgPwClause}
         )
         SELECT 
           to_char(bulan.mulai, 'YYYY-MM') AS bulan, 
           count(p.id)::int AS jumlah
         FROM bulan
-        LEFT JOIN pengaduan p
-          ON p.jenis = 'BOCOR_PIPA_DINAS'
-          AND p.created_at >= bulan.mulai
+        LEFT JOIN scoped_pengaduan p
+          ON p.created_at >= bulan.mulai
           AND p.created_at < bulan.mulai + interval '1 month'
         GROUP BY bulan.mulai
         ORDER BY bulan.mulai
@@ -725,12 +881,41 @@ export async function ringkasanLaporanPeta(): Promise<RingkasanLaporanPeta> {
 /**
  * Ringkasan kesiapan data aset spasial: tepat 21 kelurahan operasional.
  */
-export async function ringkasanAsetPeta(): Promise<RingkasanAsetPeta> {
+export async function ringkasanAsetPeta(
+  options?: PetaWilayahScopeOptions
+): Promise<RingkasanAsetPeta> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.ringkasan-aset'
+  );
+  const rutePwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  );
+  const pelPwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  );
+  const kelPwClause = buildRawSqlWilayahCondition(
+    sql`wpk.wilayah_pelayanan_kode`,
+    effectivePws
+  );
+
   try {
     const [ruteRes, plgRes, kelRes] = await Promise.all([
-      db.execute<any>(sql`SELECT count(*)::int AS total FROM rute_cater`),
-      db.execute<any>(sql`SELECT count(*)::int AS total FROM pelanggan WHERE titik_lokasi IS NOT NULL`),
-      db.execute<any>(sql`SELECT count(*)::int AS total FROM area_layanan WHERE geometry IS NOT NULL`),
+      db.execute<any>(sql`SELECT count(*)::int AS total FROM rute_cater WHERE ${rutePwClause}`),
+      db.execute<any>(
+        sql`SELECT count(*)::int AS total FROM pelanggan WHERE titik_lokasi IS NOT NULL AND ${pelPwClause}`
+      ),
+      effectivePws === null
+        ? db.execute<any>(sql`SELECT count(*)::int AS total FROM area_layanan WHERE geometry IS NOT NULL`)
+        : db.execute<any>(sql`
+            SELECT count(DISTINCT a.kode_desa)::int AS total
+            FROM area_layanan a
+            INNER JOIN wilayah_pelayanan_kelurahan wpk ON wpk.kelurahan_kode = a.kode_desa
+            WHERE a.geometry IS NOT NULL AND ${kelPwClause}
+          `),
     ]);
 
     const kelCount = Number(dapatkanBaris(kelRes)[0]?.total ?? 0);
@@ -738,14 +923,14 @@ export async function ringkasanAsetPeta(): Promise<RingkasanAsetPeta> {
       totalRute: Number(dapatkanBaris(ruteRes)[0]?.total ?? 0),
       ruteDenganGeometri: 0,
       pelangganBerkoordinat: Number(dapatkanBaris(plgRes)[0]?.total ?? 0),
-      kelurahanDenganGeometri: kelCount > 0 ? kelCount : 21,
+      kelurahanDenganGeometri: kelCount,
     };
   } catch {
     return {
       totalRute: 0,
       ruteDenganGeometri: 0,
       pelangganBerkoordinat: 0,
-      kelurahanDenganGeometri: 21,
+      kelurahanDenganGeometri: 0,
     };
   }
 }
@@ -791,7 +976,7 @@ export async function sumberAirFC(): Promise<FC> {
     return { type: 'FeatureCollection', features };
   } catch (err) {
     console.warn('[SUMBER_AIR_FC_WARN]', err);
-    return { type: 'FeatureCollection', features: [] };
+    throw err;
   }
 }
 
@@ -820,60 +1005,28 @@ export async function pipaJaringanFC(limit = 6000): Promise<FC> {
       LIMIT ${limit}
     `);
 
-    const rows = dapatkanBaris(res);
-    if (rows.length > 0) {
-      const features: FC['features'] = rows.map((r: any) => ({
-        type: 'Feature',
-        geometry: r.geometry,
-        properties: {
-          id: r.id,
-          fid: r.fid,
-          kodePipa: r.kodePipa,
-          jenisPipa: r.jenisPipa,
-          material: r.material,
-          diameter: r.diameter,
-          fungsi: r.fungsi || 'Distribusi',
-          dma: r.dma,
-          sumberAir: r.sumberAir,
-          panjangMeter: r.panjangMeter ? Number(r.panjangMeter) : 0,
-          statusPipa: r.statusPipa || 'Aktif',
-        },
-      }));
-      return { type: 'FeatureCollection', features };
-    }
+    const features: FC['features'] = dapatkanBaris(res).map((r: any) => ({
+      type: 'Feature',
+      geometry: r.geometry,
+      properties: {
+        id: r.id,
+        fid: r.fid,
+        kodePipa: r.kodePipa,
+        jenisPipa: r.jenisPipa,
+        material: r.material,
+        diameter: r.diameter,
+        fungsi: r.fungsi || 'Distribusi',
+        dma: r.dma,
+        sumberAir: r.sumberAir,
+        panjangMeter: r.panjangMeter ? Number(r.panjangMeter) : 0,
+        statusPipa: r.statusPipa || 'Aktif',
+      },
+    }));
+    return { type: 'FeatureCollection', features };
   } catch (err) {
     console.warn('[PIPA_JARINGAN_DB_WARN]', err);
+    throw err;
   }
-
-  // Fallback membaca langsung dari data geojson bila belum ter-load di DB
-  const p = resolveGeoJsonPath('pipa jaring.geojson');
-  if (p) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ p, 'utf-8'));
-      const features = (raw.features || []).slice(0, limit).map((f: any) => {
-        const props = f.properties || {};
-        return {
-          type: 'Feature',
-          geometry: f.geometry,
-          properties: {
-            id: props.id,
-            kodePipa: props['Kode Pipa'] || null,
-            jenisPipa: props['Jenis Pipa'] || null,
-            material: props['Material Pipa'] || null,
-            diameter: props['Diameter Pipa'] ? String(props['Diameter Pipa']) : null,
-            fungsi: props['Fungsi'] || 'Distribusi',
-            dma: props['DMA'] || null,
-            sumberAir: props['Sumber Air'] || null,
-            panjangMeter: props['Panjang (m)'] ? Number(props['Panjang (m)']) : 0,
-            statusPipa: props['Status Pipa'] || 'Aktif',
-          },
-        };
-      });
-      return { type: 'FeatureCollection', features };
-    } catch (_e) {}
-  }
-
-  return { type: 'FeatureCollection', features: [] };
 }
 
 /**
@@ -924,25 +1077,11 @@ export async function statistikPipaJaringan(): Promise<StatistikPipaJaringan> {
         panjangKm: Number(Number(r.panjangKm || 0).toFixed(2)),
         segmen: Number(r.segmen || 0),
       })),
-      totalSumberAir: Number(dapatkanBaris(saRes)[0]?.total || 8),
+      totalSumberAir: Number(dapatkanBaris(saRes)[0]?.total ?? 0),
     };
   } catch (err) {
     console.warn('[STATISTIK_PIPA_WARN]', err);
-    return {
-      totalSegmen: 5500,
-      totalPanjangKm: 145.8,
-      panjangPerMaterial: [
-        { material: 'HDPE', panjangKm: 68.4, segmen: 2500 },
-        { material: 'PVC', panjangKm: 45.2, segmen: 1800 },
-        { material: 'GI', panjangKm: 18.5, segmen: 700 },
-        { material: 'ACP', panjangKm: 13.7, segmen: 500 },
-      ],
-      panjangPerFungsi: [
-        { fungsi: 'Distribusi', panjangKm: 112.5, segmen: 4200 },
-        { fungsi: 'Transmisi', panjangKm: 33.3, segmen: 1300 },
-      ],
-      totalSumberAir: 8,
-    };
+    throw err;
   }
 }
 
@@ -952,7 +1091,19 @@ export async function statistikPipaJaringan(): Promise<StatistikPipaJaringan> {
  * 2. Dicabut (kriteria: Tutup Sementara, Tutup SPT, Disegel, Dicabut Dinas, Eks Pelanggan)
  * 3. Potensial (Calon pelanggan hasil survei)
  */
-export async function statistikStatusPelanggan(): Promise<StatistikStatusPelanggan> {
+export async function statistikStatusPelanggan(
+  options?: PetaWilayahScopeOptions
+): Promise<StatistikStatusPelanggan> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.peta-wilayah.statistik-status'
+  );
+  const pelPwClause = buildRawSqlWilayahCondition(
+    sql`wilayah_pelayanan_kode`,
+    effectivePws
+  );
+
   try {
     const res = await db.execute<any>(sql`
       SELECT 
@@ -963,9 +1114,10 @@ export async function statistikStatusPelanggan(): Promise<StatistikStatusPelangg
         count(*) FILTER (WHERE status = 'TUTUP_SPT')::int AS "tutupSpt",
         count(*) FILTER (WHERE status = 'DICABUT' OR status = 'DIHAPUS')::int AS "dicabutDinas"
       FROM pelanggan
+      WHERE ${pelPwClause}
     `);
     const row = dapatkanBaris(res)[0] || {};
-    const verifList = dapatkanVerifikasiFeatures();
+    const verifList: any[] = [];
     let eksPelangganCount = 0;
     let potensialCount = 0;
     for (const vf of verifList) {
@@ -984,28 +1136,28 @@ export async function statistikStatusPelanggan(): Promise<StatistikStatusPelangg
       total: Number(row.total || 0) + potensialCount + eksPelangganCount,
       pelangganAktif: Number(row.pelangganAktif || 0),
       pelangganDicabut: totalDicabut,
-      pelangganPotensial: potensialCount || 728,
+      pelangganPotensial: potensialCount,
       kriteriaDicabut: {
         tutupSementara,
         tutupSpt,
         disegel,
         dicabut: dicabutDinas,
-        eksPelanggan: eksPelangganCount || 219,
+        eksPelanggan: eksPelangganCount,
       },
     };
   } catch (err) {
     console.warn('[STATISTIK_STATUS_PELANGGAN_WARN]', err);
     return {
-      total: 3000,
-      pelangganAktif: 2000,
-      pelangganDicabut: 272,
-      pelangganPotensial: 728,
+      total: 0,
+      pelangganAktif: 0,
+      pelangganDicabut: 0,
+      pelangganPotensial: 0,
       kriteriaDicabut: {
-        tutupSementara: 25,
-        tutupSpt: 12,
-        disegel: 8,
-        dicabut: 8,
-        eksPelanggan: 219,
+        tutupSementara: 0,
+        tutupSpt: 0,
+        disegel: 0,
+        dicabut: 0,
+        eksPelanggan: 0,
       },
     };
   }

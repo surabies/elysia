@@ -11,6 +11,8 @@ import {
 import { parseTanggalJatuhTempo } from "@/server/services/closing/closing-validation";
 import {
   pratinjauParamsSchema,
+  closingWilayahQuerySchema,
+  readingDpmReconciliationBodySchema,
   eksekusiClosingBodySchema,
   bukaBulanBaruBodySchema,
   periodeBodySchema,
@@ -26,6 +28,7 @@ import {
 const CLOSING_VIEW_ROLES: AppRole[] = [
   'SUPERADMIN',
   'EXECUTIVE',
+  'DIREKSI',
   'VERIFIKATOR_3',
   'VERIFIKATOR_2',
   'VERIFIKATOR_1',
@@ -132,70 +135,118 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   // --- Baca -------------------------------------------------------------
 
-  .get('/periode-kerja', async () => ({
-    success: true,
-    data: await closingService.getPeriodeKerja(),
-  }))
+  .get(
+    '/periode-kerja',
+    async ({ query, wilayahScope }) => ({
+      success: true,
+      data: await closingService.getPeriodeKerja({
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
+    }),
+    { query: closingWilayahQuerySchema },
+  )
 
   .get(
     '/workflow-status/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await closingService.getWorkflowStages(periode),
+      data: await closingService.getWorkflowStages(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
+    {
+      params: pratinjauParamsSchema,
+      query: closingWilayahQuerySchema,
+      ...closingViewOnlyGuard,
+    },
   )
 
   .get(
     '/pratinjau/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await closingService.pratinjauClosing(periode),
+      data: await closingService.pratinjauClosing(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { requireAuth: true, params: pratinjauParamsSchema, ...closingViewOnlyGuard },
+    {
+      requireAuth: true,
+      params: pratinjauParamsSchema,
+      query: closingWilayahQuerySchema,
+      ...closingViewOnlyGuard,
+    },
   )
 
   .get(
     '/cek-selisih/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await closingService.getCekSelisihPelanggan(periode),
+      data: await closingService.getCekSelisihPelanggan(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
+    {
+      params: pratinjauParamsSchema,
+      query: closingWilayahQuerySchema,
+      ...closingViewOnlyGuard,
+    },
   )
 
   .get(
     '/perbandingan/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await closingService.getPerbandinganPeriode(periode),
+      data: await closingService.getPerbandinganPeriode(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
+    {
+      params: pratinjauParamsSchema,
+      query: closingWilayahQuerySchema,
+      ...closingViewOnlyGuard,
+    },
   )
 
   .get(
     '/stand-angkat/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await closingService.getStandAngkatMutasi(periode),
+      data: await closingService.getStandAngkatMutasi(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { params: pratinjauParamsSchema, ...closingViewOnlyGuard },
+    {
+      params: pratinjauParamsSchema,
+      query: closingWilayahQuerySchema,
+      ...closingViewOnlyGuard,
+    },
   )
 
   .get(
     '/pbpk/:periode',
-    async ({ params: { periode } }) => ({
+    async ({ params: { periode }, query, wilayahScope }) => ({
       success: true,
-      data: await pbpkService.getRekapPbpk(periode),
+      data: await pbpkService.getRekapPbpk(periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      }),
     }),
-    { params: pratinjauParamsSchema },
+    { params: pratinjauParamsSchema, query: closingWilayahQuerySchema },
   )
 
   .get(
     '/pbpk/pelanggan/:nolg',
-    async ({ params: { nolg } }) => ({
+    async ({ params: { nolg }, wilayahScope }) => ({
       success: true,
-      data: await pbpkService.getDetailPelangganUntukPk(nolg),
+      data: await pbpkService.getDetailPelangganUntukPk(nolg, {
+        scope: wilayahScope,
+      }),
     }),
     { params: pbpkPelangganParamsSchema },
   )
@@ -203,12 +254,46 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
   // --- Tulis (khusus eksekutor) -----------------------------------------
 
   .post(
+    '/pratinjau/reconcile-readings',
+    async ({ body, wilayahScope }) => ({
+      success: true,
+      data: await closingService.reconcilePratinjauReadings(body.periode, {
+        scope: wilayahScope,
+        pw: body.pw,
+      }),
+    }),
+    {
+      requireAuth: true,
+      body: readingDpmReconciliationBodySchema,
+      ...writeGuard,
+    },
+  )
+
+  .post(
+    '/pbpk/reconcile-readings',
+    async ({ body, wilayahScope }) => ({
+      success: true,
+      data: await pbpkService.reconcileReadingBackedDpm(body.periode, {
+        scope: wilayahScope,
+        pw: body.pw,
+      }),
+    }),
+    {
+      requireAuth: true,
+      body: readingDpmReconciliationBodySchema,
+      ...writeGuard,
+    },
+  )
+
+  .post(
     '/eksekusi',
-    async ({ body, user }) => {
+    async ({ body, user, wilayahScope }) => {
       const result = await closingService.eksekusiClosing({
         periode: body.periode,
         tanggalJatuhTempo: parseTanggalJatuhTempo(body.tanggalJatuhTempo),
         userId: actorId(user),
+        scope: wilayahScope,
+        pw: body.pw,
       });
       return {
         success: true,
@@ -221,12 +306,14 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/bulan-baru',
-    async ({ body, user }) => ({
+    async ({ body, user, wilayahScope }) => ({
       success: true,
       ...(await bulanBaruService.bukaBulanBaru({
         periodeLalu: body.periodeLalu,
         periodeBaru: body.periodeBaru,
         userId: actorId(user),
+        scope: wilayahScope,
+        pw: body.pw,
       })),
     }),
     { requireAuth: true, body: bukaBulanBaruBodySchema, ...writeGuard },
@@ -234,11 +321,12 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/posting-datameter',
-    async ({ body, user }) => ({
+    async ({ body, user, wilayahScope }) => ({
       success: true,
       data: await closingService.postingDatameterMassal(
         body.periode,
         actorId(user),
+        { scope: wilayahScope, pw: body.pw },
       ),
     }),
     { requireAuth: true, body: periodeBodySchema, ...writeGuard },
@@ -246,13 +334,14 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/stand-angkat/verifikasi',
-    async ({ body, user }) => ({
+    async ({ body, user, wilayahScope }) => ({
       success: true,
       data: await closingService.verifikasiStandAngkat(
         body.id,
         actorId(user),
         body.status,
         body.catatan,
+        { scope: wilayahScope },
       ),
     }),
     { body: verifikasiStandAngkatBodySchema, ...writeGuard },
@@ -260,10 +349,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/pbpk/pasang-baru',
-    async ({ body, user }) => {
+    async ({ body, user, wilayahScope }) => {
       const result = await pbpkService.inputPasangBaru({
         ...body,
         userId: actorId(user),
+        scope: wilayahScope,
       });
       return { ...result, data: result };
     },
@@ -272,10 +362,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/pbpk/perubahan-kategori',
-    async ({ body, user }) => {
+    async ({ body, user, wilayahScope }) => {
       const result = await pbpkService.inputPerubahanKategori({
         ...body,
         userId: actorId(user),
+        scope: wilayahScope,
       });
       return { ...result, data: result };
     },
@@ -284,12 +375,14 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/pbpk/baca-meter',
-    async ({ body, user }) => {
+    async ({ body, user, wilayahScope }) => {
       const result = await pbpkService.simpanBacaanPbpk({
         periode: body.periode,
         items: body.items,
         userId: actorId(user),
         userName: user?.name,
+        scope: wilayahScope,
+        pw: body.pw,
       });
       return { ...result, data: result };
     },
@@ -298,8 +391,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/update-zonasi',
-    async ({ body }) => {
-      const result = await closingService.sinkronZonasiRute(body.periode);
+    async ({ body, wilayahScope }) => {
+      const result = await closingService.sinkronZonasiRute(body.periode, {
+        scope: wilayahScope,
+        pw: body.pw,
+      });
       return { success: true, ...result, data: result };
     },
     { body: periodeBodySchema, ...writeGuard },
@@ -307,11 +403,12 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/upload-master-pelanggan',
-    async ({ body }) => {
+    async ({ body, wilayahScope }) => {
       const result = await closingService.validasiUploadMasterPelanggan(
         body.periode,
         body.csvText,
         body.konfirmasi === true,
+        { scope: wilayahScope, pw: body.pw },
       );
       return { success: true, ...result, data: result };
     },
@@ -320,8 +417,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/sync-pelanggan-baru',
-    async ({ body }) => {
-      const result = await closingService.syncPelangganBaruKeDpm(body.periode);
+    async ({ body, wilayahScope }) => {
+      const result = await closingService.syncPelangganBaruKeDpm(body.periode, {
+        scope: wilayahScope,
+        pw: body.pw,
+      });
       return { success: true, ...result, data: result };
     },
     { body: periodeBodySchema, ...writeGuard },
@@ -329,8 +429,11 @@ export const closingRouter = new Elysia({ prefix: '/closing' })
 
   .post(
     '/update-data-pelanggan',
-    async ({ body }) => {
-      const result = await closingService.sequencingUrutanPelanggan(body.periode);
+    async ({ body, wilayahScope }) => {
+      const result = await closingService.sequencingUrutanPelanggan(
+        body.periode,
+        { scope: wilayahScope, pw: body.pw },
+      );
       return { success: true, ...result, data: result };
     },
     { body: periodeBodySchema, ...writeGuard },

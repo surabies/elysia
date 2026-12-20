@@ -10,7 +10,7 @@ import {
   index,
 } from 'drizzle-orm/pg-core';
 import { user } from './auth';
-import { wilayahAdministrasi, ruteCater } from './wilayah';
+import { wilayahPelayanan, wilayahAdministrasi, ruteCater } from './wilayah';
 import { caterBacaMeter } from './cater';
 
 // 1. Tingkatan Jabatan Kepegawaian (HR Level - 6 Tingkat)
@@ -67,7 +67,7 @@ export const pegawai = pgTable(
     jabatanNama: varchar('jabatan_nama', { length: 100 }), // e.g. "Supervisor Cater Wilayah Cibeunying"
     unitKerja: varchar('unit_kerja', { length: 100 }),    // e.g. "Seksi Pembacaan Meter Wilayah 4"
     bagian: varchar('bagian', { length: 50 }).notNull().default('UMUM'), // e.g. "PENCATAT_METER", "LANGGANAN", "PENAGIHAN", "RPM", "DISTRIBUSI", "UMUM"
-    wilayahKerja: varchar('wilayah_kerja', { length: 50 }).notNull().default('WILAYAH_5'), // e.g. "WILAYAH_1" - "WILAYAH_6", "KANTOR_PUSAT"
+    wilayahKerja: varchar('wilayah_kerja', { length: 50 }), // e.g. "WILAYAH_1" - "WILAYAH_6", "KANTOR_PUSAT" (tanpa silent default WILAYAH_5)
     atasanId: text('atasan_id').references((): any => pegawai.id, { onDelete: 'set null' }),
     noHp: varchar('no_hp', { length: 30 }),
     aktif: boolean('aktif').notNull().default(true),
@@ -97,7 +97,7 @@ export const userRoles = pgTable(
   ]
 );
 
-// 6. Tabel Scope Otoritas Wilayah Administrasi / Cabang
+// 6. Tabel Scope Otoritas Wilayah Administrasi / Cabang (Legacy SWK)
 export const userWilayahScope = pgTable(
   'user_wilayah_scope',
   {
@@ -112,6 +112,31 @@ export const userWilayahScope = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.wiladmKode] }),
     index('user_wilayah_scope_user_id_idx').on(table.userId),
+  ]
+);
+
+// 6b. Tabel scope otoritas wilayah pelayanan dinamis
+export const userWilayahPelayananScope = pgTable(
+  'user_wilayah_pelayanan_scope',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 })
+      .notNull()
+      .references(() => wilayahPelayanan.kode, { onDelete: 'cascade' }),
+    isPrimary: boolean('is_primary').notNull().default(false),
+    validFrom: timestamp('valid_from').notNull().defaultNow(),
+    validTo: timestamp('valid_to'),
+    assignedBy: text('assigned_by').references(() => user.id, { onDelete: 'set null' }),
+    catatan: text('catatan'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.wilayahPelayananKode] }),
+    index('user_wp_scope_user_id_idx').on(table.userId),
+    index('user_wp_scope_wp_kode_idx').on(table.wilayahPelayananKode),
   ]
 );
 
@@ -248,6 +273,8 @@ export type NewPegawai = typeof pegawai.$inferInsert;
 export type UserRole = typeof userRoles.$inferSelect;
 export type NewUserRole = typeof userRoles.$inferInsert;
 export type UserWilayahScope = typeof userWilayahScope.$inferSelect;
+export type UserWilayahPelayananScopeRow = typeof userWilayahPelayananScope.$inferSelect;
+export type NewUserWilayahPelayananScopeRow = typeof userWilayahPelayananScope.$inferInsert;
 export type UserRuteAssignment = typeof userRuteAssignment.$inferSelect;
 export type CaterVerifikasiLog = typeof caterVerifikasiLog.$inferSelect;
 export type NewCaterVerifikasiLog = typeof caterVerifikasiLog.$inferInsert;

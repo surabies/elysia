@@ -218,6 +218,20 @@
       "when": 1797237500000,
       "tag": "0030_locked_periode_immutability_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797745500000,
+      "tag": "0031_multi_wilayah_pw1_pw6",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797768000000,
+      "tag": "0032_dynamic_wilayah_pelayanan",
+      "breakpoints": true
     }
   ]
 }

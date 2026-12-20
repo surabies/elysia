@@ -1,3 +1,7 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { applyWilayahSelection } from "@cater/backend/lib/auth/wilayah-scope";
+import { auth } from "@/lib/auth/index";
 import { caterProgressService } from "@/server/services/cater/cater-progress.service";
 import { caterKueriService } from "@/server/services/cater/cater-kueri.service";
 import { closingService } from "@/server/services/closing/closing.service";
@@ -14,7 +18,17 @@ export default async function CaterPage({
 }: {
   searchParams: Promise<{ periode?: string }>;
 }) {
-  const { periode: requestedPeriode } = await searchParams;
+  const [session, cookieStore, { periode: requestedPeriode }] = await Promise.all([
+    auth(),
+    cookies(),
+    searchParams,
+  ]);
+  if (!session?.user) redirect("/login");
+
+  const scope = applyWilayahSelection(
+    session.user.wilayahScope,
+    cookieStore.get("cater_pw")?.value,
+  );
 
   const [periodeInfo, availablePeriods] = await Promise.all([
     closingService.getPeriodeKerja().catch(() => null),
@@ -29,11 +43,11 @@ export default async function CaterPage({
   const activeMonth = `${activeThbl.slice(0, 4)}-${activeThbl.slice(4)}`;
 
   const [stats, routes, initialRiwayatSesi, initialEkstrim, initialNol] = await Promise.all([
-    caterKueriService.getStats(activeThbl).catch(() => null),
-    caterKueriService.getRoutes(500, 0).catch(() => []),
-    caterProgressService.getRiwayatSesiPetugas(activeThbl).catch(() => []),
-    caterProgressService.getIkhtisarEkstrim(activeThbl, 200).catch(() => []),
-    caterProgressService.getIkhtisarPemakaianNol(activeThbl, 200).catch(() => []),
+    caterKueriService.getStats(activeThbl, { scope }).catch(() => null),
+    caterKueriService.getRoutes(500, 0, { scope }).catch(() => []),
+    caterProgressService.getRiwayatSesiPetugas(activeThbl, { scope }).catch(() => []),
+    caterProgressService.getIkhtisarEkstrim(activeThbl, 200, { scope }).catch(() => []),
+    caterProgressService.getIkhtisarPemakaianNol(activeThbl, 200, { scope }).catch(() => []),
   ]);
 
   return (

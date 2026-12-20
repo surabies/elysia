@@ -37,6 +37,7 @@ interface KpiCorporateScorecardViewProps {
   initialPerspectives?: Perspective[]
   initialOwners?: KpiOwner[]
   initialPeriod?: string
+  isScoped?: boolean
 }
 
 const DAFTAR_PERIODE = [
@@ -57,6 +58,7 @@ export function KpiCorporateScorecardView({
   initialPerspectives,
   initialOwners,
   initialPeriod = "Nov 2026",
+  isScoped = false,
 }: KpiCorporateScorecardViewProps = {}) {
   const [perspectives, setPerspectives] = React.useState<Perspective[]>(
     initialPerspectives && initialPerspectives.length > 0
@@ -323,6 +325,15 @@ export function KpiCorporateScorecardView({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+      {isScoped && (
+        <div
+          role="status"
+          className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200"
+        >
+          Nilai KPI scope PW bersifat sementara dan bukan skor resmi; sebagian
+          definisi formula masih menunggu validasi pemilik KPI.
+        </div>
+      )}
       {/* 1. Header Cockpit (Fixed di atas / shrink-0) */}
       <div className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-none">
         {/* Baris 1: Tombol Navigasi Kembali & Aksi Utama */}

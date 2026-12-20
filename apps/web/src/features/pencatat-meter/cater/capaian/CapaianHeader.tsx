@@ -5,7 +5,6 @@ import {
   Activity,
   Calendar,
   History,
-  MapPin,
   RefreshCw,
   SlidersHorizontal,
   Target,
@@ -27,7 +26,6 @@ import {
 
 export interface CapaianHeaderProps {
   wilayah: string;
-  onWilayahChange: (w: string) => void;
   tahun: number;
   onTahunChange: (t: number) => void;
   hariAcuanLps: number;
@@ -39,7 +37,6 @@ export interface CapaianHeaderProps {
 
 export function CapaianHeader({
   wilayah,
-  onWilayahChange,
   tahun,
   onTahunChange,
   hariAcuanLps,
@@ -112,7 +109,7 @@ export function CapaianHeader({
           <div className="flex items-center gap-2 text-xs text-muted-foreground font-mono">
             <span>{todayLabel}</span>
             <Badge variant="blue-subtle" size="sm" className="font-mono">
-              Wilayah {wilayah}
+              {wilayah || 'Pilih PW'}
             </Badge>
           </div>
         </div>
@@ -133,24 +130,6 @@ export function CapaianHeader({
 
           {/* Controls Toolbar */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Selector Wilayah */}
-            <Select value={wilayah} onValueChange={onWilayahChange}>
-              <SelectTrigger
-                size="sm"
-                className="h-8 min-w-[150px] rounded-md border-border bg-background px-2.5 text-xs font-medium text-foreground cursor-pointer"
-              >
-                <MapPin className="size-3.5 mr-1 text-muted-foreground" />
-                <SelectValue placeholder="Wilayah" />
-              </SelectTrigger>
-              <SelectContent align="end">
-                <SelectItem value="1">Wilayah 1 (Utara)</SelectItem>
-                <SelectItem value="2">Wilayah 2 (Barat)</SelectItem>
-                <SelectItem value="3">Wilayah 3 (Timur)</SelectItem>
-                <SelectItem value="4">Wilayah 4 (Selatan)</SelectItem>
-                <SelectItem value="5">Wilayah 5 (Pusat)</SelectItem>
-              </SelectContent>
-            </Select>
-
             {/* Selector Tahun */}
             <Select
               value={String(tahun)}

@@ -66,6 +66,24 @@ import { PageContainer } from '@/components/layout/page/PageContainer';
 import { IconStack } from '@/components/reui/icon-stack';
 import { cn } from '@/lib/utils';
 import type { UserManagementItem } from '@/server/services/master/master-extended.service';
+import {
+  isWilayahPelayananKode,
+  normalizeWilayahPelayananKode,
+  type WilayahPelayananKode,
+} from '@cater/types';
+
+function wilayahCodeFromKerjaValue(value: string): WilayahPelayananKode | null {
+  return normalizeWilayahPelayananKode(value);
+}
+
+function wilayahKerjaValueForCode(code: string): string {
+  const normalized = normalizeWilayahPelayananKode(code);
+  if (!normalized) return '';
+  if (/^PW[1-9][0-9]*$/.test(normalized)) {
+    return `WILAYAH_${normalized.slice(2)}`;
+  }
+  return `WILAYAH_${normalized}`;
+}
 
 export interface KelolaManajemenUserProps {
   userRole?: string;
@@ -195,6 +213,50 @@ type FilterCategory = 'ALL' | 'VERIFIKATOR' | 'MANAJEMEN' | 'OPERASIONAL' | 'BIL
 type StatusFilter = 'ALL' | 'AKTIF' | 'NONAKTIF';
 type BagianFilterUser = 'ALL' | 'PENCATAT_METER' | 'LANGGANAN' | 'DISTRIBUSI' | 'RPM' | 'PENAGIHAN' | 'UMUM';
 
+interface WilayahOption {
+  kode: WilayahPelayananKode;
+  nama: string;
+}
+
+function isWilayahOptionsResponse(
+  value: unknown,
+): value is { success: true; data: WilayahOption[] } {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('data' in value) ||
+    !('success' in value)
+  ) {
+    return false;
+  }
+  return (
+    value.success === true &&
+    Array.isArray(value.data) &&
+    value.data.every(
+      (option: unknown): option is WilayahOption =>
+        typeof option === 'object' &&
+        option !== null &&
+        'kode' in option &&
+        'nama' in option &&
+        isWilayahPelayananKode(option.kode) &&
+        typeof option.nama === 'string',
+    )
+  );
+}
+
+function formatJabatanNama(level: string, bagian: string, wilayahKerja: string) {
+  const wilayahCode = normalizeWilayahPelayananKode(wilayahKerja);
+  const wilayahLabel = wilayahCode
+    ? wilayahCode
+    : wilayahKerja === 'KANTOR_PUSAT'
+      ? 'Kantor Pusat'
+      : '';
+  return [level, bagian, wilayahLabel]
+    .filter(Boolean)
+    .map((value) => value.replace(/_/g, ' '))
+    .join(' ');
+}
+
 export function KelolaManajemenUser({
   userRole = 'USER',
   userRoles = [],
@@ -205,11 +267,15 @@ export function KelolaManajemenUser({
   const [categoryFilter, setCategoryFilter] = React.useState<FilterCategory>('ALL');
   const [bagianFilter, setBagianFilter] = React.useState<BagianFilterUser>('ALL');
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('ALL');
+  const [wilayahOptions, setWilayahOptions] = React.useState<WilayahOption[]>([]);
+  const [wilayahOptionsLoading, setWilayahOptionsLoading] = React.useState(true);
+  const [wilayahOptionsError, setWilayahOptionsError] = React.useState<string | null>(null);
 
   // Modal State
   const [editUser, setEditUser] = React.useState<UserManagementItem | null>(null);
   const [selectedRole, setSelectedRole] = React.useState<string>('USER');
   const [selectedStatus, setSelectedStatus] = React.useState<'AKTIF' | 'NONAKTIF'>('AKTIF');
+  const [selectedWilayahScopes, setSelectedWilayahScopes] = React.useState<WilayahPelayananKode[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [togglingUserId, setTogglingUserId] = React.useState<string | null>(null);
 
@@ -221,10 +287,11 @@ export function KelolaManajemenUser({
     email: '',
     password: '',
     nip: '',
-    wilayahKerja: 'WILAYAH_5',
+    wilayahKerja: '',
+    wilayahScopes: [] as WilayahPelayananKode[],
     bagian: 'PENCATAT_METER',
     level: 'SUPERVISOR',
-    jabatanNama: 'Supervisor Pencatat Meter Wilayah 5',
+    jabatanNama: 'Supervisor Pencatat Meter',
     role: 'SUPERVISOR',
     noHp: '',
     wajibGantiPassword: true,
@@ -241,13 +308,26 @@ export function KelolaManajemenUser({
 
   const handleTambahUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTambah.name.trim() || !formTambah.email.trim() || !formTambah.password.trim()) {
-      toast.error('Mohon lengkapi Nama, Email, dan Password.');
+    if (
+      !formTambah.name.trim() ||
+      !formTambah.email.trim() ||
+      !formTambah.password.trim() ||
+      !formTambah.wilayahKerja.trim() ||
+      formTambah.wilayahScopes.length === 0
+    ) {
+      toast.error('Mohon lengkapi profil, wilayah kerja, dan minimal satu scope PW.');
       return;
     }
 
+    const primaryPw = wilayahCodeFromKerjaValue(formTambah.wilayahKerja);
     const payload = {
       ...formTambah,
+      wilayahScopes: Array.from(
+        new Set([
+          ...(primaryPw ? [primaryPw] : []),
+          ...formTambah.wilayahScopes,
+        ]),
+      ),
       roles:
         formTambah.role === 'PELAKSANA' && formTambah.bagian === 'PENCATAT_METER'
           ? ['PELAKSANA', 'PENCATAT']
@@ -266,10 +346,11 @@ export function KelolaManajemenUser({
         email: '',
         password: '',
         nip: '',
-        wilayahKerja: 'WILAYAH_5',
+        wilayahKerja: '',
+        wilayahScopes: [],
         bagian: 'PENCATAT_METER',
         level: 'SUPERVISOR',
-        jabatanNama: 'Supervisor Pencatat Meter Wilayah 5',
+        jabatanNama: 'Supervisor Pencatat Meter',
         role: 'SUPERVISOR',
         noHp: '',
         wajibGantiPassword: true,
@@ -315,6 +396,41 @@ export function KelolaManajemenUser({
     fetchUsers();
   }, [fetchUsers]);
 
+  React.useEffect(() => {
+    let active = true;
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          '/api/master/wilayah-pelayanan?onlyAllowed=true',
+          { cache: 'no-store' },
+        );
+        if (!response.ok) {
+          throw new Error(`Gagal memuat daftar PW (HTTP ${response.status}).`);
+        }
+
+        const payload: unknown = await response.json();
+        if (!isWilayahOptionsResponse(payload)) {
+          throw new Error('Respons daftar PW tidak valid.');
+        }
+
+        if (active) setWilayahOptions(payload.data);
+      } catch (error) {
+        if (active) {
+          setWilayahOptionsError(
+            error instanceof Error ? error.message : 'Gagal memuat daftar PW.',
+          );
+        }
+      } finally {
+        if (active) setWilayahOptionsLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Open Edit Modal
   const bukaEditRole = (userItem: UserManagementItem) => {
     if (!isAuthorized) {
@@ -324,6 +440,7 @@ export function KelolaManajemenUser({
     setEditUser(userItem);
     setSelectedRole(userItem.role);
     setSelectedStatus(userItem.status);
+    setSelectedWilayahScopes(userItem.wilayahScopes ?? []);
   };
 
   // Simpan Perubahan Peran & Status via API
@@ -335,18 +452,47 @@ export function KelolaManajemenUser({
       return;
     }
 
+    const originalScopes = editUser.wilayahScopes ?? [];
+    const scopesChanged =
+      selectedWilayahScopes.length !== originalScopes.length ||
+      selectedWilayahScopes.some((pw) => !originalScopes.includes(pw));
+    const primaryPw = wilayahCodeFromKerjaValue(editUser.wilayahKerja ?? '');
+    const nextScopes = Array.from(
+      new Set([
+        ...(primaryPw ? [primaryPw] : []),
+        ...selectedWilayahScopes,
+      ]),
+    );
+    if (scopesChanged && nextScopes.length === 0) {
+      toast.error('Pengguna harus memiliki minimal satu scope PW.');
+      return;
+    }
+
     setSaving(true);
     try {
       await masterApi.users.updateRole(editUser.id, {
         role: selectedRole,
         status: selectedStatus,
+        ...(scopesChanged
+          ? {
+              wilayahKerja: editUser.wilayahKerja ?? undefined,
+              wilayahScopes: nextScopes,
+            }
+          : {}),
       });
 
       toast.success(`Peran ${editUser.name || editUser.email} berhasil diperbarui menjadi ${selectedRole}.`);
       setUsers((prev) =>
         prev.map((u) =>
           u.id === editUser.id
-            ? { ...u, role: selectedRole, status: selectedStatus }
+            ? {
+                ...u,
+                role: selectedRole,
+                status: selectedStatus,
+                ...(scopesChanged
+                  ? { wilayahScopes: nextScopes }
+                  : {}),
+              }
             : u
         )
       );
@@ -954,7 +1100,11 @@ export function KelolaManajemenUser({
                           {userItem.bagian ? userItem.bagian.replace(/_/g, ' ') : 'Umum'}
                         </span>
                         <span className="font-mono text-[11px] text-muted-foreground truncate">
-                          {userItem.wilayahKerja ? userItem.wilayahKerja.replace(/_/g, ' ') : userItem.unitKerja || 'Pelayanan Wilayah'}
+                          {userItem.wilayahScopes?.length
+                            ? `${userItem.wilayahKerja === 'KANTOR_PUSAT' ? 'Kantor Pusat · ' : ''}${userItem.wilayahScopes.join(', ')}`
+                            : userItem.wilayahKerja
+                              ? userItem.wilayahKerja.replace(/_/g, ' ')
+                              : userItem.unitKerja || 'Pelayanan Wilayah'}
                         </span>
                       </div>
                     </TableCell>
@@ -1143,6 +1293,56 @@ export function KelolaManajemenUser({
                   })}
                 </div>
               </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-label-13 font-medium text-foreground">
+                  Scope wilayah pelayanan
+                </legend>
+                {wilayahOptionsLoading ? (
+                  <p className="text-copy-12 text-muted-foreground" role="status">
+                    Memuat wilayah yang diizinkan...
+                  </p>
+                ) : wilayahOptionsError ? (
+                  <p className="text-copy-12 text-destructive" role="alert">
+                    {wilayahOptionsError}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-md border border-border p-3">
+                    {wilayahOptions.map((option) => {
+                      const primaryPw = wilayahCodeFromKerjaValue(
+                        editUser.wilayahKerja ?? '',
+                      );
+                      const isPrimary = primaryPw === option.kode;
+                      return (
+                        <label
+                          key={option.kode}
+                          className="flex items-center gap-2 text-copy-12 text-foreground"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={
+                              selectedWilayahScopes.includes(option.kode) ||
+                              isPrimary
+                            }
+                            disabled={isPrimary}
+                            onChange={(event) => {
+                              setSelectedWilayahScopes((previous) =>
+                                event.target.checked
+                                  ? [...previous, option.kode]
+                                  : previous.filter((pw) => pw !== option.kode),
+                              );
+                            }}
+                          />
+                          <span>{option.kode}{isPrimary ? ' · utama' : ''}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Perubahan dibatasi pada PW yang diizinkan API. Scope utama tidak dapat dilepas sebelum dipindahkan.
+                </p>
+              </fieldset>
 
               {/* Status Toggle */}
               <div className="flex items-center justify-between p-3.5 rounded-lg border border-border bg-muted/20">
@@ -1339,30 +1539,99 @@ export function KelolaManajemenUser({
                       <Select
                         value={formTambah.wilayahKerja}
                         onValueChange={(w) => {
-                          const lvlLabel = formTambah.level.replace(/_/g, ' ');
-                          const bLabel = formTambah.bagian.replace(/_/g, ' ');
-                          const wLabel = w.replace(/_/g, ' ');
-                          setFormTambah((prev) => ({
-                            ...prev,
-                            wilayahKerja: w,
-                            jabatanNama: `${lvlLabel} ${bLabel} ${wLabel}`,
-                          }));
+                          setFormTambah((prev) => {
+                            const primaryPw = wilayahCodeFromKerjaValue(w);
+                            const wilayahScopes = primaryPw
+                              ? [
+                                  primaryPw,
+                                  ...prev.wilayahScopes.filter(
+                                    (pw) => pw !== primaryPw,
+                                  ),
+                                ]
+                              : prev.wilayahScopes;
+                            return {
+                              ...prev,
+                              wilayahKerja: w,
+                              wilayahScopes,
+                              jabatanNama: formatJabatanNama(
+                                prev.level,
+                                prev.bagian,
+                                w,
+                              ),
+                            };
+                          });
                         }}
                       >
                         <SelectTrigger className="w-full h-9 bg-card border-border font-sans text-copy-13">
                           <SelectValue placeholder="Pilih wilayah..." />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="WILAYAH_1">Pelayanan Wilayah 1</SelectItem>
-                          <SelectItem value="WILAYAH_2">Pelayanan Wilayah 2</SelectItem>
-                          <SelectItem value="WILAYAH_3">Pelayanan Wilayah 3</SelectItem>
-                          <SelectItem value="WILAYAH_4">Pelayanan Wilayah 4</SelectItem>
-                          <SelectItem value="WILAYAH_5">Pelayanan Wilayah 5</SelectItem>
-                          <SelectItem value="WILAYAH_6">Pelayanan Wilayah 6</SelectItem>
+                          {wilayahOptions.map((option) => (
+                            <SelectItem
+                              key={option.kode}
+                              value={wilayahKerjaValueForCode(option.kode)}
+                            >
+                              {option.kode}
+                            </SelectItem>
+                          ))}
                           <SelectItem value="KANTOR_PUSAT">Kantor Pusat dan Direksi</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
+
+                    <fieldset className="space-y-2 sm:col-span-2">
+                      <legend className="text-label-12 font-medium text-foreground">
+                        Scope wilayah pelayanan <span className="text-red-500">*</span>
+                      </legend>
+                      {wilayahOptionsLoading ? (
+                        <p className="text-copy-12 text-muted-foreground" role="status">
+                          Memuat wilayah yang diizinkan...
+                        </p>
+                      ) : wilayahOptionsError ? (
+                        <p className="text-copy-12 text-destructive" role="alert">
+                          {wilayahOptionsError}
+                        </p>
+                      ) : wilayahOptions.length === 0 ? (
+                        <p className="text-copy-12 text-muted-foreground" role="status">
+                          Tidak ada PW yang diizinkan untuk akun ini.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-md border border-border p-3">
+                          {wilayahOptions.map((option) => {
+                            const primaryPw = wilayahCodeFromKerjaValue(
+                              formTambah.wilayahKerja,
+                            );
+                            const isPrimary = primaryPw === option.kode;
+                            return (
+                              <label
+                                key={option.kode}
+                                className="flex items-center gap-2 text-copy-12 text-foreground"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={formTambah.wilayahScopes.includes(option.kode)}
+                                  disabled={isPrimary}
+                                  onChange={(event) => {
+                                    setFormTambah((prev) => ({
+                                      ...prev,
+                                      wilayahScopes: event.target.checked
+                                        ? [...prev.wilayahScopes, option.kode]
+                                        : prev.wilayahScopes.filter(
+                                            (pw) => pw !== option.kode,
+                                          ),
+                                    }));
+                                  }}
+                                />
+                                <span>{option.kode}{isPrimary ? ' · utama' : ''}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <p className="text-[11px] text-muted-foreground">
+                        Hanya PW yang dikembalikan oleh API sesuai otorisasi akun ini yang dapat ditetapkan.
+                      </p>
+                    </fieldset>
 
                     <div className="space-y-2">
                       <Label className="text-label-12 font-medium text-foreground">
@@ -1371,13 +1640,14 @@ export function KelolaManajemenUser({
                       <Select
                         value={formTambah.bagian}
                         onValueChange={(b) => {
-                          const lvlLabel = formTambah.level.replace(/_/g, ' ');
-                          const bLabel = b.replace(/_/g, ' ');
-                          const wLabel = formTambah.wilayahKerja.replace(/_/g, ' ');
                           setFormTambah((prev) => ({
                             ...prev,
                             bagian: b,
-                            jabatanNama: `${lvlLabel} ${bLabel} ${wLabel}`,
+                            jabatanNama: formatJabatanNama(
+                              formTambah.level,
+                              b,
+                              formTambah.wilayahKerja,
+                            ),
                           }));
                         }}
                       >
@@ -1406,14 +1676,15 @@ export function KelolaManajemenUser({
                         onValueChange={(lvl) => {
                           let suggestedRole = lvl;
                           if (lvl === 'STAFF_PENYELIA') suggestedRole = 'STAFF';
-                          const lvlLabel = lvl.replace(/_/g, ' ');
-                          const bLabel = formTambah.bagian.replace(/_/g, ' ');
-                          const wLabel = formTambah.wilayahKerja.replace(/_/g, ' ');
                           setFormTambah((prev) => ({
                             ...prev,
                             level: lvl,
                             role: suggestedRole,
-                            jabatanNama: `${lvlLabel} ${bLabel} ${wLabel}`,
+                            jabatanNama: formatJabatanNama(
+                              lvl,
+                              formTambah.bagian,
+                              formTambah.wilayahKerja,
+                            ),
                           }));
                         }}
                       >
@@ -1496,7 +1767,12 @@ export function KelolaManajemenUser({
               <Button
                 type="submit"
                 size="sm"
-                disabled={tambahLoading}
+                disabled={
+                  tambahLoading ||
+                  wilayahOptionsLoading ||
+                  Boolean(wilayahOptionsError) ||
+                  wilayahOptions.length === 0
+                }
                 className="font-mono text-label-12 bg-foreground text-background hover:bg-foreground/90 gap-1.5 px-4"
               >
                 {tambahLoading && <Spinner className="size-3.5" />}

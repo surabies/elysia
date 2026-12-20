@@ -9,28 +9,82 @@ import {
   petugasCater,
   caterVerifikasiLog,
   periodePenagihan,
+  periodePenagihanWilayah,
   getActivePeriode,
 } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
+
+export interface CaterScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
 
 export class CaterKueriService {
   /**
-   * Menghitung ringkasan statistik pembacaan meter dan penagihan
+   * Menghitung ringkasan statistik pembacaan meter dan penagihan (terfilter scope wilayah & ?pw=)
    */
-  async getStats(thbl?: string) {
-    const targetThbl = thbl || (await getActivePeriode());
+  async getStats(thbl?: string, options?: CaterScopeOptions) {
+    const effectivePws = resolveScopedWilayahList(options?.scope, options?.pw, 'cater.stats');
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const targetThbl = thbl || (await getActivePeriode(db, singlePw));
 
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status, jumlahSl: periodePenagihan.jumlahSl })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, targetThbl));
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const dpmCond = buildDrizzleWilayahCondition(daftarCatat.wilayahPelayananKode, effectivePws);
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    const drdCond = buildDrizzleWilayahCondition(rekeningDrd.wilayahPelayananKode, effectivePws);
 
-    const isLocked = periodeRow?.status === 'TERKUNCI';
-    const snapshotSl = periodeRow?.jumlahSl != null ? Number(periodeRow.jumlahSl) : null;
+    let isLocked = false;
+    let snapshotSl: number | null = null;
+
+    if (effectivePws === null) {
+      const [periodeRow] = await db
+        .select({ status: periodePenagihan.status, jumlahSl: periodePenagihan.jumlahSl })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, targetThbl));
+      isLocked = periodeRow?.status === 'TERKUNCI';
+      snapshotSl = periodeRow?.jumlahSl != null ? Number(periodeRow.jumlahSl) : null;
+    } else if (effectivePws.length > 0) {
+      const pwPeriodeCond = buildDrizzleWilayahCondition(
+        periodePenagihanWilayah.wilayahPelayananKode,
+        effectivePws
+      );
+      const pwRows = await db
+        .select({
+          status: periodePenagihanWilayah.status,
+          jumlahSl: periodePenagihanWilayah.jumlahSl,
+        })
+        .from(periodePenagihanWilayah)
+        .where(and(eq(periodePenagihanWilayah.periode, targetThbl), pwPeriodeCond));
+
+      if (pwRows.length > 0) {
+        isLocked = pwRows.every((r) => r.status === 'TERKUNCI');
+        snapshotSl = pwRows.reduce((acc, r) => acc + Number(r.jumlahSl ?? 0), 0);
+      } else {
+        const [periodeRow] = await db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, targetThbl));
+        isLocked = periodeRow?.status === 'TERKUNCI';
+      }
+    }
 
     const [pelangganCount] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(pelanggan)
-      .where(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`);
+      .where(and(sql`${pelanggan.status} IN ('PELANGGAN AKTIF', 'AKTIF')`, pelCond));
 
     const [dpmCount] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -39,17 +93,19 @@ export class CaterKueriService {
         and(
           eq(daftarCatat.periode, targetThbl),
           sql`${daftarCatat.status} != 'DICABUT'`,
-        ),
+          dpmCond
+        )
       );
 
     const [ruteCount] = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(ruteCater)
-      .where(eq(ruteCater.aktif, true));
+      .where(and(eq(ruteCater.aktif, true), ruteCond));
 
     const [petugasCount] = await db
       .select({ count: sql<number>`count(*)::int` })
-      .from(petugasCater);
+      .from(petugasCater)
+      .where(petugasCond);
 
     const [caterStats] = await db
       .select({
@@ -57,7 +113,7 @@ export class CaterKueriService {
         totalPakaiM3: sql<number>`COALESCE(SUM(pakai_m3), 0)::float`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, targetThbl));
+      .where(and(eq(caterBacaMeter.thbl, targetThbl), caterCond));
 
     const [drdStats] = await db
       .select({
@@ -65,7 +121,7 @@ export class CaterKueriService {
         totalTunggakan: sql<number>`COALESCE(SUM(tag_nunggak), 0)::float`,
       })
       .from(rekeningDrd)
-      .where(eq(rekeningDrd.thbl, targetThbl));
+      .where(and(eq(rekeningDrd.thbl, targetThbl), drdCond));
 
     const kondisiBreakdown = await db
       .select({
@@ -73,17 +129,18 @@ export class CaterKueriService {
         count: sql<number>`count(*)::int`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, targetThbl))
+      .where(and(eq(caterBacaMeter.thbl, targetThbl), caterCond))
       .groupBy(caterBacaMeter.ketCatat);
 
     const totalTercatat = caterStats?.totalTercatat ?? 0;
     const rawTotalPelanggan = pelangganCount?.count ?? 0;
     const dpmTarget = dpmCount?.count ?? 0;
-    const targetDpm = dpmTarget > 0
-      ? dpmTarget
-      : isLocked
-        ? (snapshotSl ?? totalTercatat)
-        : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
+    const targetDpm =
+      dpmTarget > 0
+        ? dpmTarget
+        : isLocked
+          ? (snapshotSl ?? totalTercatat)
+          : Math.max(rawTotalPelanggan, snapshotSl ?? 0);
 
     return {
       totalPelanggan: rawTotalPelanggan,
@@ -100,12 +157,16 @@ export class CaterKueriService {
   }
 
   /**
-   * Mengambil daftar rute cater beserta jumlah pelanggan
+   * Mengambil daftar rute cater beserta jumlah pelanggan (terfilter scope wilayah & ?pw=)
    */
-  async getRoutes(limit: number = 50, offset: number = 0) {
+  async getRoutes(limit: number = 50, offset: number = 0, options?: CaterScopeOptions) {
+    const effectivePws = resolveScopedWilayahList(options?.scope, options?.pw, 'cater.routes');
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+
     return db
       .select({
         kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         seksiKode: ruteCater.seksiKode,
         seksiNama: ruteCater.seksiNama,
         petugasDefault: ruteCater.pencatatDefault,
@@ -113,21 +174,56 @@ export class CaterKueriService {
       })
       .from(ruteCater)
       .leftJoin(pelanggan, eq(ruteCater.kode, pelanggan.ruteKode))
-      .where(eq(ruteCater.aktif, true))
-      .groupBy(ruteCater.kode, ruteCater.seksiKode, ruteCater.seksiNama, ruteCater.pencatatDefault)
+      .where(and(eq(ruteCater.aktif, true), ruteCond))
+      .groupBy(
+        ruteCater.kode,
+        ruteCater.wilayahPelayananKode,
+        ruteCater.seksiKode,
+        ruteCater.seksiNama,
+        ruteCater.pencatatDefault
+      )
+      .orderBy(asc(ruteCater.wilayahPelayananKode), asc(ruteCater.kode))
       .limit(limit)
       .offset(offset);
   }
 
   /**
-   * Mengunduh daftar pelanggan per rute untuk pembacaan offline mobile
+   * Mengunduh daftar pelanggan per rute untuk pembacaan offline mobile (dengan validasi scope wilayah)
    */
   async getRoutePelanggan(
     ruteKode: string,
     limit: number = 500,
-    thbl?: string
+    thbl?: string,
+    options?: CaterScopeOptions
   ) {
-    const targetThbl = thbl || (await getActivePeriode());
+    const [ruteInfo] = await db
+      .select({
+        kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+      })
+      .from(ruteCater)
+      .where(eq(ruteCater.kode, ruteKode));
+
+    if (ruteInfo) {
+      assertScopedRecordAccess(
+        options?.scope,
+        ruteInfo.wilayahPelayananKode,
+        `Rute ${ruteKode}`,
+        'cater.routes.pelanggan'
+      );
+    }
+
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'cater.routes.pelanggan'
+    );
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const singlePw =
+      (ruteInfo?.wilayahPelayananKode as any) ||
+      (effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined);
+    const targetThbl = thbl || (await getActivePeriode(db, singlePw));
+
     const list = await db
       .select({
         nolg: pelanggan.nolg,
@@ -142,6 +238,7 @@ export class CaterKueriService {
         tarifKode: pelanggan.tarifKode,
         noMeter: pelanggan.noMeter,
         noUrutRute: pelanggan.noUrutRute,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         readingId: caterBacaMeter.id,
         stml: sql<string | null>`COALESCE(${caterBacaMeter.stml}, ${daftarCatat.standAwal})`,
         pakaiLalu: sql<string | null>`COALESCE(${caterBacaMeter.pakaiLalu}, ${daftarCatat.pakaiLalu})`,
@@ -174,33 +271,34 @@ export class CaterKueriService {
       .from(pelanggan)
       .leftJoin(
         daftarCatat,
-        and(
-          eq(pelanggan.nolg, daftarCatat.nolg),
-          eq(daftarCatat.periode, targetThbl)
-        )
+        and(eq(pelanggan.nolg, daftarCatat.nolg), eq(daftarCatat.periode, targetThbl))
       )
       .leftJoin(
         caterBacaMeter,
-        and(
-          eq(pelanggan.nolg, caterBacaMeter.nolg),
-          eq(caterBacaMeter.thbl, targetThbl)
-        )
+        and(eq(pelanggan.nolg, caterBacaMeter.nolg), eq(caterBacaMeter.thbl, targetThbl))
       )
-      .where(and(eq(pelanggan.ruteKode, ruteKode), sql`${pelanggan.status} != 'DICABUT'`))
+      .where(and(eq(pelanggan.ruteKode, ruteKode), sql`${pelanggan.status} != 'DICABUT'`, pelCond))
       .orderBy(asc(pelanggan.noUrutRute), asc(pelanggan.nolg))
       .limit(limit);
 
     return {
       ruteKode,
+      wilayahPelayananKode: ruteInfo?.wilayahPelayananKode ?? null,
       total: list.length,
       list,
     };
   }
 
   /**
-   * Mengambil daftar anomali pembacaan meter untuk diverifikasi supervisor
+   * Mengambil daftar anomali pembacaan meter untuk diverifikasi supervisor (terfilter scope wilayah & ?pw=)
    */
-  async getAnomalies(limit: number = 50) {
+  async getAnomalies(limit: number = 50, options?: CaterScopeOptions & { thbl?: string }) {
+    const effectivePws = resolveScopedWilayahList(options?.scope, options?.pw, 'cater.anomalies');
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     return db
       .select({
         id: caterBacaMeter.id,
@@ -208,6 +306,7 @@ export class CaterKueriService {
         nolg: caterBacaMeter.nolg,
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
+        wilayahPelayananKode: caterBacaMeter.wilayahPelayananKode,
         ruteKode: caterBacaMeter.ruteKode,
         petugasId: caterBacaMeter.petugasId,
         stml: caterBacaMeter.stml,
@@ -222,14 +321,41 @@ export class CaterKueriService {
       })
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-      .where(eq(caterBacaMeter.isAnomali, true))
+      .where(
+        and(
+          eq(caterBacaMeter.isAnomali, true),
+          options?.thbl ? eq(caterBacaMeter.thbl, options.thbl) : undefined,
+          caterCond
+        )
+      )
       .limit(limit);
   }
 
   /**
-   * Mengambil riwayat audit log verifikasi dari suatu pembacaan meter
+   * Mengambil riwayat audit log verifikasi dari suatu pembacaan meter (dengan validasi scope wilayah)
    */
-  async getAuditHistory(caterId: string) {
+  async getAuditHistory(caterId: string, options?: CaterScopeOptions) {
+    if (options?.scope) {
+      const [row] = await db
+        .select({
+          caterPw: caterBacaMeter.wilayahPelayananKode,
+          pelPw: pelanggan.wilayahPelayananKode,
+        })
+        .from(caterBacaMeter)
+        .leftJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+        .where(eq(caterBacaMeter.id, caterId))
+        .limit(1);
+
+      if (row) {
+        assertScopedRecordAccess(
+          options.scope,
+          row.caterPw ?? row.pelPw,
+          `Riwayat bacaan ${caterId}`,
+          'cater.history'
+        );
+      }
+    }
+
     return db
       .select()
       .from(caterVerifikasiLog)

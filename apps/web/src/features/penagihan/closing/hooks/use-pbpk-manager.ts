@@ -8,6 +8,7 @@ import {
 import {
   fetchPbpkData,
   fetchPeriodeKerjaInfo,
+  executePbpkReadingReconciliation,
   submitBacaanPbpk,
   submitPasangBaru,
   submitPerubahanKategori,
@@ -255,6 +256,25 @@ export function usePbpkManager() {
     [periode, fetchAndApply],
   );
 
+  const handleReconcileReadingDpm = React.useCallback(async (): Promise<void> => {
+    setActionLoading(true);
+    try {
+      const res = await executePbpkReadingReconciliation(periode);
+      setFeedback({ type: 'success', message: res.message });
+      await fetchAndApply(periode, { force: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Gagal merekonsiliasi bacaan PBPK ke DPM.',
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  }, [periode, fetchAndApply, setFeedback]);
+
   const filteredPb = React.useMemo(() => {
     const list = data?.daftarPasangBaru ?? [];
     const q = searchQuery.trim().toLowerCase();
@@ -286,5 +306,6 @@ export function usePbpkManager() {
     handleSimpanPasangBaru,
     handleSimpanPerubahanKategori,
     handleSimpanBacaanPbpk,
+    handleReconcileReadingDpm,
   };
 }

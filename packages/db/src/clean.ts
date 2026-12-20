@@ -1,89 +1,122 @@
 import { db } from './client';
+import { conn } from './client';
 import { sql } from 'drizzle-orm';
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { createInterface } from 'node:readline/promises';
+import {
+  assertCurrentDatabaseAllowed,
+  assertResetEnvironmentAllowed,
+  getDatabaseConfirmationArgument,
+} from './database-operations';
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env.local') });
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 /**
- * Helper to safely truncate tables only if they exist in the database.
+ * The table names passed here are source-controlled constants. Names returned
+ * by PostgreSQL are still quoted before being used as identifiers.
  */
-async function truncateIfExists(tables: string[]) {
-  const tableListStr = tables.map((t) => `'${t}'`).join(', ');
-  const existingRows = await db.execute(sql.raw(`
-    SELECT table_name 
+type QueryExecutor = Pick<typeof db, 'execute'>;
+
+async function truncateIfExists(executor: QueryExecutor, tables: string[]) {
+  const existingRows = await executor.execute(sql`
+    SELECT table_name
     FROM information_schema.tables 
     WHERE table_schema = 'public' 
-      AND table_name IN (${tableListStr})
-  `));
-  const existingTables = (existingRows as any[]).map((r: any) => `"${r.table_name}"`);
+      AND table_name IN (${sql.join(tables.map((table) => sql`${table}`), sql`, `)})
+  `);
+
+  const existingTables = Array.from(existingRows)
+    .map((row) => row.table_name)
+    .filter((tableName): tableName is string => typeof tableName === 'string')
+    .map((tableName) => `"${tableName.replace(/"/g, '""')}"`);
   if (existingTables.length > 0) {
-    await db.execute(sql.raw(`TRUNCATE TABLE ${existingTables.join(', ')} CASCADE;`));
+    await executor.execute(
+      sql.raw(`TRUNCATE TABLE ${existingTables.join(', ')} RESTART IDENTITY CASCADE`),
+    );
   }
 }
 
-/**
- * Script Pembersihan Database PDAM Cater
- * 
- * Penggunaan:
- * - Membersihkan data operasional & master (akun auth tetap utuh):
- *     bun run db:clean
- * - Pembersihan total termasuk seluruh akun auth/user:
- *     bun run db:clean --all
- */
-async function cleanDatabase() {
-  // Guard 1: Wajib cek ALLOW_RESET_DB cocok persis dengan nama database aktif di PostgreSQL
-  const [dbInfo] = await db.execute(sql`SELECT current_database() AS db_name`);
-  const currentDbName = String((dbInfo as any).db_name || '');
-  const allowedResetDb = (process.env.ALLOW_RESET_DB || '').trim();
+async function confirmDatabaseReset(databaseName: string): Promise<void> {
+  const argument = getDatabaseConfirmationArgument(process.argv.slice(2));
+  let confirmation = argument;
 
-  if (!allowedResetDb || allowedResetDb !== currentDbName) {
-    console.error(
-      `❌ [SECURITY GUARD] Reset database DITOLAK! Nama database target adalah '${currentDbName}', tetapi env ALLOW_RESET_DB='${allowedResetDb || '(kosong)'}'. Untuk mengizinkan reset, Anda WAJIB menyetel ALLOW_RESET_DB=${currentDbName} secara eksplisit.`
-    );
-    process.exit(1);
-  }
-
-  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_DB_RESET !== 'true') {
-    console.error(
-      '❌ [SECURITY GUARD] Pembersihan/reset database DILARANG saat NODE_ENV=production! Jika ini benar-benar disengaja, set ALLOW_PRODUCTION_DB_RESET=true.'
-    );
-    process.exit(1);
-  }
-
-  // Guard 2: Tolak jika periode yang sedang OPEN (BERJALAN) sudah memiliki pembacaan meter (kecuali FORCE_CLEAN_OPEN_READINGS=true)
-  try {
-    const openReadings = await db.execute(sql`
-      SELECT p.periode, count(c.id)::int AS cnt
-      FROM periode_penagihan p
-      JOIN cater_baca_meter c ON c.thbl = p.periode
-      WHERE p.status = 'BERJALAN'
-      GROUP BY p.periode
-    `);
-    if ((openReadings as any[]).length > 0 && process.env.FORCE_CLEAN_OPEN_READINGS !== 'true') {
-      const info = (openReadings as any[]).map((r) => `${r.periode} (${r.cnt} bacaan)`).join(', ');
-      console.error(
-        `❌ [SECURITY GUARD] Reset database DITOLAK karena periode open sudah memiliki pembacaan aktif: [${info}]. Set FORCE_CLEAN_OPEN_READINGS=true jika ingin memaksa penghapusan.`
+  if (confirmation === undefined && process.stdin.isTTY && process.stdout.isTTY) {
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      confirmation = await prompt.question(
+        `Ketik nama database '${databaseName}' untuk mengonfirmasi penghapusan data: `,
       );
-      process.exit(1);
+    } finally {
+      prompt.close();
     }
-  } catch {
-    // Abaikan jika tabel belum ada
   }
 
-  const isCleanAll = process.argv.includes('--all') || process.env.CLEAN_ALL === 'true';
+  if (confirmation !== databaseName) {
+    throw new Error(
+      `Reset dibatalkan. Jalankan ulang secara interaktif atau tambahkan --confirm=${databaseName}.`,
+    );
+  }
+}
 
-  console.log('====================================================');
-  console.log('       PDAM CATER - PEMBERSIHAN DATABASE            ');
-  console.log('====================================================');
-  console.log(`Mode: ${isCleanAll ? 'TOTAL CLEAN (Semua Data + Akun Pengguna)' : 'DATA CLEAN (Master & Transaksi, Akun Tetap Ada)'}`);
-  console.log('Menghubungkan ke database...');
+async function assertNoOpenReadings(tx: QueryExecutor) {
+  const [schema] = await tx.execute(sql`
+    SELECT
+      to_regclass('public.periode_penagihan') IS NOT NULL AS has_period_table,
+      to_regclass('public.cater_baca_meter') IS NOT NULL AS has_reading_table
+  `);
+  const schemaInfo = schema as {
+    has_period_table: boolean;
+    has_reading_table: boolean;
+  };
+  if (!schemaInfo.has_period_table || !schemaInfo.has_reading_table) {
+    throw new Error(
+      'Skema database belum siap untuk reset. Jalankan bun run db:migrate terlebih dahulu.',
+    );
+  }
 
-  try {
-    // 1. Bersihkan Tabel Transaksional Pembacaan Meter, Tagihan, Periode, & KPI
-    console.log('\n[1/3] Menghapus data transaksional...');
-    await truncateIfExists([
+  await tx.execute(sql`
+    LOCK TABLE public.periode_penagihan, public.cater_baca_meter IN ACCESS EXCLUSIVE MODE
+  `);
+  const openReadings = await tx.execute(sql`
+    SELECT p.periode, count(c.id)::int AS cnt
+    FROM periode_penagihan p
+    JOIN cater_baca_meter c ON c.thbl = p.periode
+    WHERE p.status = 'BERJALAN'
+    GROUP BY p.periode
+  `);
+  const activePeriods = Array.from(openReadings)
+    .filter((row) => typeof row.periode === 'string')
+    .map((row) => ({ periode: String(row.periode), count: Number(row.cnt) }));
+  if (activePeriods.length > 0) {
+    const info = activePeriods
+      .map((row) => `${row.periode} (${row.count} bacaan)`)
+      .join(', ');
+    throw new Error(
+      `Reset ditolak karena periode berjalan memiliki bacaan aktif: ${info}. Selesaikan atau amankan data periode tersebut terlebih dahulu.`,
+    );
+  }
+}
+
+export async function cleanDatabase(isCleanAll = process.argv.includes('--all')) {
+  assertResetEnvironmentAllowed(process.env.NODE_ENV);
+
+  const currentDbName = await assertCurrentDatabaseAllowed('ALLOW_RESET_DB');
+  await confirmDatabaseReset(currentDbName);
+
+  console.log(`Target database: ${currentDbName}`);
+  console.log(
+    isCleanAll
+      ? 'Mode: hapus data operasional, master, akun, dan sesi yang tercantum di skrip.'
+      : 'Mode: hapus data operasional dan master; akun serta sesi dipertahankan.',
+  );
+
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('cater-db-clean'))`);
+    await assertNoOpenReadings(tx);
+
+    await truncateIfExists(tx, [
       'cater_verifikasi_log',
       'cater_baca_meter',
       'cater_mandiri_pelanggan',
@@ -93,6 +126,8 @@ async function cleanDatabase() {
       'water_meter_mutasi',
       'riwayat_pengaduan',
       'pengaduan',
+      'riwayat_mutasi_wilayah',
+      'periode_penagihan_wilayah',
       'periode_penagihan',
       'kpi_realisasi',
       'kpi_indikator',
@@ -105,16 +140,14 @@ async function cleanDatabase() {
       'aturan_anomali_versi',
       'aturan_anomali',
     ]);
-    console.log('  ✓ Tabel pembacaan meter, penagihan DRD, periode, pengaduan, dan KPI berhasil dikosongkan.');
 
-    // 2. Bersihkan Tabel Master Data Pelanggan, Aset, Wilayah, Pipa, & Tempat
-    console.log('\n[2/3] Menghapus master data pelanggan & wilayah...');
-    await truncateIfExists([
+    await truncateIfExists(tx, [
       'pelanggan',
       'water_meter',
       'grand_water_meter',
       'rute_cater',
       'petugas_cater',
+      'wilayah_pelayanan_kelurahan',
       'kelurahan',
       'kecamatan',
       'wilayah_administrasi',
@@ -128,13 +161,11 @@ async function cleanDatabase() {
       'sumber_air',
       'pipa_jaringan',
     ]);
-    console.log('  ✓ Tabel pelanggan, water meter, rute, tarif, area layanan, dan pipa jaringan berhasil dikosongkan.');
 
-    // 3. Bersihkan Akun Auth jika mode --all aktif
     if (isCleanAll) {
-      console.log('\n[3/3] Mode --all aktif: Menghapus seluruh akun pengguna & RBAC...');
-      await truncateIfExists([
+      await truncateIfExists(tx, [
         'user_rute_assignment',
+        'user_wilayah_pelayanan_scope',
         'user_wilayah_scope',
         'user_roles',
         'session',
@@ -142,22 +173,19 @@ async function cleanDatabase() {
         'verification',
         'user',
       ]);
-      console.log('  ✓ Seluruh tabel akun pengguna, sesi, dan roles berhasil dikosongkan.');
-    } else {
-      console.log('\n[3/3] Akun pengguna & RBAC dipertahankan (gunakan --all jika ingin menghapus akun juga).');
     }
+  });
 
-    console.log('\n====================================================');
-    console.log('✓ PEMBERSIHAN SELESAI!');
-    console.log('Database kini bersih dan siap untuk proses seeding ulang.');
-    console.log('Jalankan perintah berikut untuk mengimpor data kembali:');
-    console.log('  bun run db:seed');
-    console.log('====================================================\n');
-    process.exit(0);
-  } catch (error) {
-    console.error('\n❌ Terjadi kesalahan saat membersihkan database:', error);
-    process.exit(1);
-  }
+  console.log('Pembersihan selesai. Semua perubahan reset dijalankan dalam satu transaksi.');
 }
 
-cleanDatabase();
+if (import.meta.main) {
+  cleanDatabase()
+    .catch((error: unknown) => {
+      console.error('Pembersihan database gagal:', error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await conn.end({ timeout: 5 });
+    });
+}

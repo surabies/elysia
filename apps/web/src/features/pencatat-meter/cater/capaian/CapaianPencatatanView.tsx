@@ -3,6 +3,11 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 import {
+  isWilayahPelayananKode,
+  type WilayahPelayananFilterValue,
+  type WilayahPelayananKode,
+} from '@cater/types';
+import {
   Skeleton,
   Button,
   Dialog,
@@ -34,8 +39,45 @@ import {
 
 export type CapaianViewMode = 'target' | 'progres' | 'grafik';
 
+type CapaianWilayahResponse = {
+  success: true;
+  data: Array<{ kode: WilayahPelayananKode; nama: string }>;
+  scope: {
+    primaryWilayah: WilayahPelayananKode | null;
+    selectedWilayah: WilayahPelayananFilterValue | null;
+  };
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isCapaianWilayahResponse(
+  value: unknown,
+): value is CapaianWilayahResponse {
+  return (
+    isRecord(value) &&
+    value.success === true &&
+    Array.isArray(value.data) &&
+    value.data.every(
+      (item) =>
+        isRecord(item) &&
+        isWilayahPelayananKode(item.kode) &&
+        typeof item.nama === 'string',
+    ) &&
+    isRecord(value.scope) &&
+    (value.scope.primaryWilayah === null ||
+      isWilayahPelayananKode(value.scope.primaryWilayah)) &&
+    (value.scope.selectedWilayah === null ||
+      value.scope.selectedWilayah === 'ALL' ||
+      isWilayahPelayananKode(value.scope.selectedWilayah))
+  );
+}
+
 export function CapaianPencatatanView() {
-  const [wilayah, setWilayah] = React.useState('5');
+  const [wilayah, setWilayah] = React.useState('');
+  const [wilayahReady, setWilayahReady] = React.useState(false);
+  const [wilayahError, setWilayahError] = React.useState<string | null>(null);
   const [tahun, setTahun] = React.useState(2026);
   const [data, setData] = React.useState<CapaianPayloadLengkap | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -53,20 +95,78 @@ export function CapaianPencatatanView() {
 
   const [baselineOpen, setBaselineOpen] = React.useState(false);
   const baselineItem = data?.tabelProgres.baris.find((b) => b.bulan === 0);
-  const [slBaseline, setSlBaseline] = React.useState('22428');
-  const [m3Baseline, setM3Baseline] = React.useState('345989');
+  const [slBaseline, setSlBaseline] = React.useState('0');
+  const [m3Baseline, setM3Baseline] = React.useState('0');
   const [baselineItemTerakhir, setBaselineItemTerakhir] =
     React.useState(baselineItem);
   if (baselineItem && baselineItem !== baselineItemTerakhir) {
     setBaselineItemTerakhir(baselineItem);
-    setSlBaseline(String(baselineItem.realisasiSl ?? 22428));
-    setM3Baseline(String(baselineItem.realisasiM3 ?? 345989));
+    setSlBaseline(String(baselineItem.realisasiSl ?? 0));
+    setM3Baseline(String(baselineItem.realisasiM3 ?? 0));
   }
+
+  React.useEffect(() => {
+    let active = true;
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          '/api/master/wilayah-pelayanan?onlyAllowed=true',
+          { cache: 'no-store' },
+        );
+        if (!response.ok) {
+          throw new Error(`Gagal memuat pilihan wilayah (HTTP ${response.status}).`);
+        }
+
+        const payload: unknown = await response.json();
+        if (!isCapaianWilayahResponse(payload)) {
+          throw new Error('Respons pilihan wilayah tidak valid.');
+        }
+
+        const selected = payload.scope.selectedWilayah;
+        const initialWilayah =
+          selected === 'ALL'
+            ? ''
+            : selected ?? payload.scope.primaryWilayah ?? '';
+
+        if (active) {
+          React.startTransition(() => {
+            const validWilayah = payload.data.some(
+              (option) => option.kode === initialWilayah,
+            );
+            if (initialWilayah && !validWilayah) {
+              document.cookie =
+                "cater_pw=; Path=/; Max-Age=0; SameSite=Lax";
+            }
+            setWilayah(validWilayah ? initialWilayah : '');
+            setWilayahReady(true);
+          });
+        }
+      } catch (error) {
+        if (active) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Gagal memuat pilihan wilayah.';
+          React.startTransition(() => {
+            setWilayahError(message);
+            setWilayahReady(true);
+          });
+          toast.error(message);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // 1. Fetch Data Capaian
   const fetchData = React.useCallback(async (w: string, t: number) => {
     try {
       setLoading(true);
+      setData(null);
       const payload = await capaianApi.getData(w, t);
       setData(payload);
     } catch (err: any) {
@@ -88,11 +188,14 @@ export function CapaianPencatatanView() {
   }, []);
 
   React.useEffect(() => {
+    if (!wilayahReady) return;
+    if (!wilayah) return;
+
     React.startTransition(() => {
       void fetchData(wilayah, tahun);
       void fetchRiwayat(wilayah, tahun);
     });
-  }, [wilayah, tahun, fetchData, fetchRiwayat]);
+  }, [wilayah, wilayahReady, tahun, fetchData, fetchRiwayat]);
 
   // 3. Update Target Individual
   const handleUpdateTarget = async (bulan: number, targetSl: number, targetM3: number) => {
@@ -237,7 +340,6 @@ export function CapaianPencatatanView() {
       {/* 1. Header Card Konsisten (Ambient Lighting + Telemetry Ribbon) */}
       <CapaianHeader
         wilayah={wilayah}
-        onWilayahChange={setWilayah}
         tahun={tahun}
         onTahunChange={setTahun}
         hariAcuanLps={data?.pengaturan.hariAcuanLps ?? 30}
@@ -250,7 +352,26 @@ export function CapaianPencatatanView() {
         }}
       />
 
-      {loading ? (
+      {!wilayahReady ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-32 rounded-xl border border-border bg-muted/20 animate-pulse" />
+            ))}
+          </div>
+          <Skeleton className="h-96 rounded-xl border border-border bg-muted/20 animate-pulse" />
+        </div>
+      ) : !wilayah ? (
+        <div
+          role="status"
+          className="rounded-xl border border-border bg-card py-12 text-center"
+        >
+          <AlertCircle className="mx-auto mb-2 size-8 text-muted-foreground" />
+          <p className="text-sm font-semibold text-foreground">
+            {wilayahError ?? 'Pilih satu wilayah pelayanan untuk melihat capaian.'}
+          </p>
+        </div>
+      ) : loading ? (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {[1, 2, 3, 4].map((i) => (

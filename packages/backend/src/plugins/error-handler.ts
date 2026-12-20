@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { WilayahValidationError } from '@cater/types';
 
 export const errorHandler = new Elysia({ name: 'error-handler' })
   .onError({ as: 'global' }, ({ code, error, set }) => {
@@ -7,8 +8,25 @@ export const errorHandler = new Elysia({ name: 'error-handler' })
     let message: string;
     let details: unknown = undefined;
 
-    const errObj = error as { message?: string; stack?: string };
+    const errObj = error as { message?: string; stack?: string; name?: string };
     const errMessage = errObj.message || String(error);
+
+    if (
+      error instanceof WilayahValidationError ||
+      errObj.name === 'WilayahValidationError'
+    ) {
+      const wErr = error as WilayahValidationError;
+      set.status = wErr.statusCode || 400;
+      return {
+        success: false,
+        code: wErr.code || 'INVALID_WILAYAH_KODE',
+        message: errMessage,
+        error: {
+          code: wErr.code || 'INVALID_WILAYAH_KODE',
+          message: errMessage,
+        },
+      };
+    }
 
     switch (code) {
       case 'VALIDATION':

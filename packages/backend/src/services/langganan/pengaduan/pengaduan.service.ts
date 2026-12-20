@@ -3,7 +3,7 @@
  * Lapisan: 2. Service Layer (Orkestrasi Drizzle ORM, Domain Engine, & Transaksi DB)
  */
 
-import { eq, desc, and, like, sql, inArray, ilike, or, count, ne, isNotNull, gte } from 'drizzle-orm';
+import { eq, desc, and, like, sql, inArray, ilike, or, count, ne, isNotNull, gte, gt, isNull, lte } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   db,
@@ -11,11 +11,12 @@ import {
   riwayatPengaduan,
   pengaduanNomorUrut,
   pelanggan,
+  ruteCater,
   user,
   userRoles,
+  userWilayahPelayananScope,
   pegawai,
   type PengaduanRow,
-  type RiwayatPengaduanRow,
 } from '@cater/db';
 import {
   generateNomorTiket,
@@ -48,17 +49,29 @@ import {
 } from "@cater/backend/domain/pengaduan/pengaduan.errors";
 import { isCloudinaryConfigured, uploadToCloudinary } from "@cater/backend/lib/cloudinary";
 import { kebijakanPengaduanService } from './kebijakan-pengaduan.service';
-import type {
-  JenisPengaduan,
-  KlasifikasiPengaduan,
-  PrioritasPengaduan,
-  StatusPengaduan,
-  AppRole,
+import {
+  WilayahValidationError,
+  normalizeWilayahPelayananKode,
+  wilayahPelayananToWpNomor,
+  type JenisPengaduan,
+  type KlasifikasiPengaduan,
+  type PrioritasPengaduan,
+  type StatusPengaduan,
+  type AppRole,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
 } from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+  resolveUserWilayahScope,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface CreatePengaduanInput {
   clientRequestId?: string;
   nomorLangganan?: string;
+  wilayahPelayananKode?: string;
   klasifikasi?: KlasifikasiPengaduan;
   jenis: JenisPengaduan;
   judul?: string;
@@ -80,6 +93,7 @@ export interface UbahStatusPengaduanInput {
   petugasId?: string | null;
   sumberAksi?: 'STAF' | 'PELAPOR' | 'OTOMATIS';
   aktor?: { id?: string | null; role?: AppRole };
+  scope?: WilayahScopeContext;
 }
 
 export interface TugaskanPengaduanInput {
@@ -88,6 +102,7 @@ export interface TugaskanPengaduanInput {
   catatan?: string;
   petugasId?: string | null;
   aktor?: { id?: string | null; role?: AppRole };
+  scope?: WilayahScopeContext;
 }
 
 export interface EskalasiPengaduanInput {
@@ -97,6 +112,7 @@ export interface EskalasiPengaduanInput {
   catatan?: string;
   petugasId?: string | null;
   aktor?: { id?: string | null; role?: AppRole };
+  scope?: WilayahScopeContext;
 }
 
 export interface TambahCatatanPengaduanInput {
@@ -105,6 +121,7 @@ export interface TambahCatatanPengaduanInput {
   isPublik?: boolean;
   petugasId?: string | null;
   aktor?: { id?: string | null; role?: AppRole };
+  scope?: WilayahScopeContext;
 }
 
 export interface KirimChatPetugasInput {
@@ -113,6 +130,24 @@ export interface KirimChatPetugasInput {
   isPublik?: boolean;
   petugasId?: string | null;
   aktor?: { id?: string | null; role?: AppRole };
+  scope?: WilayahScopeContext;
+}
+
+export function assertAssigneeWilayahMatchesTicket(
+  ticketWilayah: string | null | undefined,
+  assigneeScope: WilayahScopeContext,
+  assigneeId: string
+): void {
+  const ticketPw = normalizeWilayahPelayananKode(ticketWilayah);
+  if (
+    ticketPw &&
+    !assigneeScope.isCrossWilayah &&
+    !assigneeScope.allowedWilayah.includes(ticketPw)
+  ) {
+    throw new ValidationError(
+      `Petugas ${assigneeId} tidak memiliki penugasan di wilayah pelayanan tiket (${ticketPw}).`
+    );
+  }
 }
 
 export class PengaduanService {
@@ -141,7 +176,68 @@ export class PengaduanService {
    * - B14: Upload Cloudinary di luar transaksi database.
    * - B15: Jika upload gagal / Cloudinary tidak aktif, jangan simpan data URL base64 ke DB.
    */
-  async createPengaduan(input: CreatePengaduanInput) {
+  private async assertTicketScopeAccess(
+    row: {
+      id: string;
+      nomorTiket?: string;
+      wilayahPelayananKode?: string | null;
+      nomorLangganan?: string | null;
+    },
+    scope: WilayahScopeContext | undefined,
+    contextLabel: string
+  ) {
+    if (!scope) return;
+    const pw = await this.resolveTicketWilayah(row);
+    assertScopedRecordAccess(
+      scope,
+      pw,
+      `Pengaduan ${row.nomorTiket ?? row.id}`,
+      contextLabel
+    );
+  }
+
+  private async resolveTicketWilayah(row: {
+    wilayahPelayananKode?: string | null;
+    nomorLangganan?: string | null;
+  }): Promise<WilayahPelayananKode | null> {
+    let pw = normalizeWilayahPelayananKode(row.wilayahPelayananKode);
+    if (!pw && row.nomorLangganan) {
+      const [cust] = await db
+        .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, row.nomorLangganan))
+        .limit(1);
+      pw = normalizeWilayahPelayananKode(cust?.wilayahPelayananKode);
+    }
+    return pw;
+  }
+
+  private async assertAssigneeWilayahMatchesTicket(
+    row: { wilayahPelayananKode?: string | null; nomorLangganan?: string | null },
+    assigneeId: string
+  ): Promise<void> {
+    const ticketPw = await this.resolveTicketWilayah(row);
+    if (!ticketPw) return;
+
+    const roleRows = await db
+      .select({ role: userRoles.role })
+      .from(userRoles)
+      .where(eq(userRoles.userId, assigneeId));
+    if (roleRows.length === 0) {
+      throw new ValidationError(`Petugas ${assigneeId} tidak ditemukan atau tidak memiliki wilayah kerja.`);
+    }
+
+    const assigneeScope = await resolveUserWilayahScope(
+      assigneeId,
+      roleRows.map((row) => row.role)
+    );
+    assertAssigneeWilayahMatchesTicket(ticketPw, assigneeScope, assigneeId);
+  }
+
+  async createPengaduan(
+    input: CreatePengaduanInput,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     // Validasi aturan bisnis domain engine
     const validasi = evaluasiPembuatanTiket({
       jenis: input.jenis,
@@ -160,28 +256,62 @@ export class PengaduanService {
         .from(pengaduan)
         .where(eq(pengaduan.clientRequestId, input.clientRequestId));
       if (existing) {
+        await this.assertTicketScopeAccess(
+          existing,
+          options?.scope,
+          'pengaduan.create.idempotency'
+        );
         return existing;
       }
     }
 
-    // B5: Resolusi Pelanggan & Kode Wilayah Pelayanan (2 Digit) secara aman tanpa FK violation
-    let wilayah = '00';
+    // B5: Resolusi pelanggan dan kode wilayah dari master dinamis secara aman tanpa FK violation
     let resolvedPelangganId: string | null = null;
-    if (input.nomorLangganan) {
+    let resolvedPw: WilayahPelayananKode | null = null;
+    const cleanNomorLangganan = input.nomorLangganan?.trim().toUpperCase();
+
+    if (cleanNomorLangganan) {
       const [cust] = await db
-        .select({ nolg: pelanggan.nolg, ruteKode: pelanggan.ruteKode })
+        .select({
+          nolg: pelanggan.nolg,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+          rutePw: ruteCater.wilayahPelayananKode,
+        })
         .from(pelanggan)
-        .where(eq(pelanggan.nolg, input.nomorLangganan));
+        .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
+        .where(eq(pelanggan.nolg, cleanNomorLangganan));
       if (cust) {
         resolvedPelangganId = cust.nolg;
-        if (cust.ruteKode) {
-          const match = cust.ruteKode.match(/\d+/);
-          if (match) {
-            wilayah = match[0].slice(0, 2).padStart(2, '0');
-          }
-        }
+        resolvedPw =
+          normalizeWilayahPelayananKode(cust.wilayahPelayananKode) ??
+          normalizeWilayahPelayananKode(cust.rutePw);
       }
     }
+
+    if (!resolvedPw && input.wilayahPelayananKode) {
+      resolvedPw = normalizeWilayahPelayananKode(input.wilayahPelayananKode);
+    }
+    if (
+      !resolvedPw &&
+      options?.scope &&
+      !options.scope.isCrossWilayah &&
+      options.scope.allowedWilayah.length === 1
+    ) {
+      resolvedPw = options.scope.allowedWilayah[0]!;
+    }
+
+    if (options?.scope && resolvedPw) {
+      assertScopedRecordAccess(
+        options.scope,
+        resolvedPw,
+        'Pembuatan tiket pengaduan',
+        'pengaduan.create'
+      );
+    }
+
+    const wilayah = resolvedPw
+      ? String(wilayahPelayananToWpNomor(resolvedPw)).padStart(2, '0')
+      : '00';
 
     const kebijakanAktif = await kebijakanPengaduanService.getKebijakanAktif();
     const configKebijakan = kebijakanAktif.config;
@@ -347,8 +477,9 @@ export class PengaduanService {
               id: ticketId,
               nomorTiket,
               clientRequestId: input.clientRequestId,
-              nomorLangganan: input.nomorLangganan,
+              nomorLangganan: cleanNomorLangganan ?? input.nomorLangganan,
               pelangganId: resolvedPelangganId,
+              wilayahPelayananKode: resolvedPw,
               klasifikasi,
               jenis: input.jenis,
               judul: finalJudul,
@@ -418,6 +549,11 @@ export class PengaduanService {
               .from(pengaduan)
               .where(eq(pengaduan.clientRequestId, input.clientRequestId));
             if (existing) {
+              await this.assertTicketScopeAccess(
+                existing,
+                options?.scope,
+                'pengaduan.create.idempotency'
+              );
               return existing;
             }
           }
@@ -483,6 +619,8 @@ export class PengaduanService {
       throw new NotFoundError(`Pengaduan dengan ID atau nomor tiket '${input.pengaduanId}' tidak ditemukan.`);
     }
 
+    await this.assertTicketScopeAccess(row, input.scope, 'pengaduan.tugaskan');
+
     // B6: Verifikasi wewenang aktor internal
     if (input.aktor?.role) {
       if (!bolehMelakukan(input.aktor.role, 'TUGASKAN')) {
@@ -517,6 +655,7 @@ export class PengaduanService {
         'Petugas penerima tugas tidak ditemukan atau tidak memiliki hak akses lapangan.'
       );
     }
+    await this.assertAssigneeWilayahMatchesTicket(row, input.ditugaskanKeId);
 
     const statusDari = row.status as StatusPengaduan;
     if (
@@ -584,6 +723,10 @@ export class PengaduanService {
 
     if (!row) {
       throw new NotFoundError(`Pengaduan dengan ID atau nomor tiket '${input.pengaduanId}' tidak ditemukan.`);
+    }
+
+    if ((input.sumberAksi ?? 'STAF') === 'STAF') {
+      await this.assertTicketScopeAccess(row, input.scope, 'pengaduan.ubah_status');
     }
 
     const statusDari = row.status as StatusPengaduan;
@@ -890,12 +1033,29 @@ export class PengaduanService {
    * Mengembalikan data lengkap (judul, deskripsi, alamat, pelapor, petugas, dan riwayat penuh)
    * tanpa pembulatan koordinat maupun filter jenis publik.
    */
-  async getPengaduanPetaOperator() {
+  async getPengaduanPetaOperator(options?: {
+    scope?: WilayahScopeContext;
+    pw?: string;
+  }) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'pengaduan.peta'
+    );
+    const pwCond =
+      effectivePws === null
+        ? undefined
+        : buildRawSqlWilayahCondition(
+            sql`COALESCE(${pengaduan.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
+            effectivePws
+          );
+
     try {
       const rows = await db
         .select({
           id: pengaduan.id,
           nomorTiket: pengaduan.nomorTiket,
+          wilayahPelayananKode: sql<string | null>`COALESCE(${pengaduan.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
           jenis: pengaduan.jenis,
           judul: pengaduan.judul,
           deskripsi: pengaduan.deskripsi,
@@ -914,6 +1074,7 @@ export class PengaduanService {
         .from(pengaduan)
         .leftJoin(user, eq(pengaduan.ditugaskanKeId, user.id))
         .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+        .where(pwCond)
         .orderBy(desc(pengaduan.createdAt))
         .limit(300);
 
@@ -971,6 +1132,7 @@ export class PengaduanService {
         return {
           id: r.id,
           nomorTiket: r.nomorTiket,
+          wilayahPelayananKode: r.wilayahPelayananKode,
           jenis: r.jenis,
           judul: r.judul || LABEL_JENIS_PENGADUAN[r.jenis] || r.jenis,
           deskripsi: r.deskripsi || r.judul || '',
@@ -989,6 +1151,7 @@ export class PengaduanService {
         };
       });
     } catch (err) {
+      if (err instanceof WilayahValidationError) throw err;
       console.warn('[GET_PENGADUAN_PETA_OPERATOR_ERR]', err);
       return [];
     }
@@ -996,9 +1159,24 @@ export class PengaduanService {
 
   /**
    * 7. Statistik Ringkasan Antrean Pengaduan (Dashboard Desk) (B11)
-   * Agregasi SQL murni di database (GROUP BY / COUNT FILTER) tanpa memuat baris ke memori
    */
-  async getStatistikPengaduan(periode?: string) {
+  async getStatistikPengaduan(
+    periode?: string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'pengaduan.statistik'
+    );
+    const pwCond =
+      effectivePws === null
+        ? undefined
+        : buildRawSqlWilayahCondition(
+            sql`COALESCE(${pengaduan.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
+            effectivePws
+          );
+
     try {
       const STATUS_TERBUKA = [
         'BARU',
@@ -1014,6 +1192,7 @@ export class PengaduanService {
         periode && /^\d{6}$/.test(periode)
           ? sql`TO_CHAR(${pengaduan.createdAt} AT TIME ZONE 'Asia/Jakarta', 'YYYYMM') = ${periode}`
           : undefined;
+      const baseFilter = and(filterPeriode, pwCond);
 
       const [statusRows, prioritasRows, agregatRows, trenHarianRows] = await Promise.all([
         db
@@ -1022,7 +1201,8 @@ export class PengaduanService {
             jumlah: count(),
           })
           .from(pengaduan)
-          .where(filterPeriode)
+          .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+          .where(baseFilter)
           .groupBy(pengaduan.status),
 
         db
@@ -1031,11 +1211,8 @@ export class PengaduanService {
             jumlah: count(),
           })
           .from(pengaduan)
-          .where(
-            filterPeriode
-              ? and(inArray(pengaduan.status, STATUS_TERBUKA as any), filterPeriode)
-              : inArray(pengaduan.status, STATUS_TERBUKA as any)
-          )
+          .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+          .where(and(inArray(pengaduan.status, STATUS_TERBUKA as any), baseFilter))
           .groupBy(pengaduan.prioritas),
 
         db
@@ -1057,7 +1234,8 @@ export class PengaduanService {
             ), 0)::int`,
           })
           .from(pengaduan)
-          .where(filterPeriode),
+          .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+          .where(baseFilter),
 
         db
           .select({
@@ -1069,7 +1247,8 @@ export class PengaduanService {
             ), 0)::int`,
           })
           .from(pengaduan)
-          .where(filterPeriode)
+          .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+          .where(baseFilter)
           .groupBy(
             sql`TO_CHAR(${pengaduan.createdAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')`,
             sql`TO_CHAR(${pengaduan.createdAt} AT TIME ZONE 'Asia/Jakarta', 'DD Mon')`
@@ -1118,6 +1297,7 @@ export class PengaduanService {
         trenHarian,
       };
     } catch (err) {
+      if (err instanceof WilayahValidationError) throw err;
       console.warn('[GET_STATISTIK_PENGADUAN_ERR]', err);
       return {
         perStatus: {},
@@ -1144,13 +1324,29 @@ export class PengaduanService {
     periode?: string;
     ditugaskanKeId?: string;
     melanggarSla?: boolean | string;
+    pw?: string;
+    scope?: WilayahScopeContext;
   } = {}) {
+    const effectivePws = resolveScopedWilayahList(
+      filter.scope,
+      filter.pw,
+      'pengaduan.list'
+    );
+    const pwCond =
+      effectivePws === null
+        ? undefined
+        : buildRawSqlWilayahCondition(
+            sql`COALESCE(${pengaduan.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
+            effectivePws
+          );
+
     const page = Math.max(1, Number(filter.page ?? 1));
     const pageSize = Math.min(500, Math.max(1, Number(filter.pageSize ?? 25)));
     const offset = (page - 1) * pageSize;
     const sekarang = new Date();
 
     const conditions: any[] = [];
+    if (pwCond) conditions.push(pwCond);
 
     if (filter.periode && /^\d{6}$/.test(filter.periode)) {
       conditions.push(
@@ -1203,6 +1399,7 @@ export class PengaduanService {
         .select({
           id: pengaduan.id,
           nomorTiket: pengaduan.nomorTiket,
+          wilayahPelayananKode: sql<string | null>`COALESCE(${pengaduan.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
           judul: pengaduan.judul,
           deskripsi: pengaduan.deskripsi,
           jenis: pengaduan.jenis,
@@ -1228,7 +1425,11 @@ export class PengaduanService {
         .orderBy(desc(pengaduan.createdAt))
         .limit(pageSize)
         .offset(offset),
-      db.select({ total: count() }).from(pengaduan).where(whereClause),
+      db
+        .select({ total: count() })
+        .from(pengaduan)
+        .leftJoin(pelanggan, eq(pengaduan.nomorLangganan, pelanggan.nolg))
+        .where(whereClause),
     ]);
 
     const total = Number(totalResult?.total ?? 0);
@@ -1236,6 +1437,7 @@ export class PengaduanService {
     const data = rows.map((r) => ({
       id: r.id,
       nomorTiket: r.nomorTiket,
+      wilayahPelayananKode: r.wilayahPelayananKode,
       judul: r.judul,
       deskripsi: r.deskripsi,
       jenis: r.jenis,
@@ -1275,7 +1477,8 @@ export class PengaduanService {
    */
   async getDetailPengaduanFull(
     idOrTiket: string,
-    aktor?: { id?: string | null; role?: AppRole }
+    aktor?: { id?: string | null; role?: AppRole },
+    options?: { scope?: WilayahScopeContext }
   ) {
     const sekarang = new Date();
 
@@ -1286,6 +1489,7 @@ export class PengaduanService {
         clientRequestId: pengaduan.clientRequestId,
         pelangganId: pengaduan.pelangganId,
         nomorLangganan: pengaduan.nomorLangganan,
+        wilayahPelayananKode: pengaduan.wilayahPelayananKode,
         klasifikasi: pengaduan.klasifikasi,
         jenis: pengaduan.jenis,
         judul: pengaduan.judul,
@@ -1328,6 +1532,8 @@ export class PengaduanService {
     if (!row) {
       throw new NotFoundError(`Pengaduan dengan identitas '${idOrTiket}' tidak ditemukan.`);
     }
+
+    await this.assertTicketScopeAccess(row, options?.scope, 'pengaduan.detail');
 
     // Ambil info pelanggan jika ada nomor langganan
     let dataPelanggan: { id: string; nomorLangganan: string; nama: string } | null = null;
@@ -1444,6 +1650,7 @@ export class PengaduanService {
     return {
       id: row.id,
       nomorTiket: row.nomorTiket,
+      wilayahPelayananKode: row.wilayahPelayananKode ?? null,
       judul: row.judul,
       jenis: row.jenis,
       status: row.status,
@@ -1492,7 +1699,15 @@ export class PengaduanService {
    * Mengambil data profil asli dari tabel `pegawai` (jabatanNama, bagian, level)
    * sekaligus membersihkan bridging VERIFIKATOR_1/VERIFIKATOR_2 yang tidak berada di bagian PENCATAT_METER.
    */
-  async listPetugasPengaduan() {
+  async listPetugasPengaduan(options?: {
+    scope?: WilayahScopeContext;
+    pw?: string;
+  }) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'pengaduan.petugas'
+    );
     const rolesLayak: AppRole[] = [
       'PELAKSANA',
       'PENCATAT',
@@ -1525,12 +1740,48 @@ export class PengaduanService {
           level: pegawai.level,
           bagian: pegawai.bagian,
           jabatanNama: pegawai.jabatanNama,
+          wilayahKerja: pegawai.wilayahKerja,
         })
         .from(user)
         .innerJoin(userRoles, eq(user.id, userRoles.userId))
         .leftJoin(pegawai, eq(user.id, pegawai.userId))
         .where(inArray(userRoles.role, rolesLayak))
         .limit(200);
+
+      let scopedUserIds: Set<string> | null = null;
+      if (effectivePws !== null) {
+        if (effectivePws.length === 0) {
+          return [];
+        }
+        const scopeRows = await db
+          .select({
+            userId: userWilayahPelayananScope.userId,
+            pw: userWilayahPelayananScope.wilayahPelayananKode,
+          })
+          .from(userWilayahPelayananScope)
+          .where(
+            and(
+              inArray(userWilayahPelayananScope.wilayahPelayananKode, effectivePws),
+              lte(userWilayahPelayananScope.validFrom, new Date()),
+              or(
+                isNull(userWilayahPelayananScope.validTo),
+                gt(userWilayahPelayananScope.validTo, new Date())
+              )
+            )
+          );
+        scopedUserIds = new Set(scopeRows.map((s) => s.userId));
+        for (const u of eligibleUsers) {
+          const wk = u.wilayahKerja?.trim().toUpperCase();
+          if (wk === 'KANTOR_PUSAT') {
+            scopedUserIds.add(u.id);
+          } else {
+            const normPw = normalizeWilayahPelayananKode(wk);
+            if (normPw && effectivePws.includes(normPw)) {
+              scopedUserIds.add(u.id);
+            }
+          }
+        }
+      }
 
       // Prioritas role struktural bila tidak ada jabatanNama di tabel pegawai
       const ROLE_PRIORITY: Record<string, number> = {
@@ -1566,6 +1817,7 @@ export class PengaduanService {
         : eligibleUsers;
 
       for (const u of sourceUsers) {
+        if (scopedUserIds && !scopedUserIds.has(u.id)) continue;
         const prio = ROLE_PRIORITY[u.role] ?? 99;
         const cleanJabatan = u.jabatanNama
           ? u.jabatanNama.replace(/\s+Wilayah\s+\d+$/i, '').trim()
@@ -1598,13 +1850,21 @@ export class PengaduanService {
    */
   async tambahCatatanPengaduan(input: TambahCatatanPengaduanInput) {
     const [row] = await db
-      .select({ id: pengaduan.id, status: pengaduan.status })
+      .select({
+        id: pengaduan.id,
+        nomorTiket: pengaduan.nomorTiket,
+        status: pengaduan.status,
+        wilayahPelayananKode: pengaduan.wilayahPelayananKode,
+        nomorLangganan: pengaduan.nomorLangganan,
+      })
       .from(pengaduan)
       .where(or(eq(pengaduan.id, input.pengaduanId), eq(pengaduan.nomorTiket, input.pengaduanId)));
 
     if (!row) {
       throw new NotFoundError(`Pengaduan dengan identitas '${input.pengaduanId}' tidak ditemukan.`);
     }
+
+    await this.assertTicketScopeAccess(row, input.scope, 'pengaduan.catatan');
 
     // B12: Catatan ditolak pada status DITUTUP
     if (row.status === 'DITUTUP') {
@@ -1641,13 +1901,21 @@ export class PengaduanService {
    */
   async kirimChatPetugas(input: KirimChatPetugasInput) {
     const [row] = await db
-      .select({ id: pengaduan.id, status: pengaduan.status })
+      .select({
+        id: pengaduan.id,
+        nomorTiket: pengaduan.nomorTiket,
+        status: pengaduan.status,
+        wilayahPelayananKode: pengaduan.wilayahPelayananKode,
+        nomorLangganan: pengaduan.nomorLangganan,
+      })
       .from(pengaduan)
       .where(or(eq(pengaduan.id, input.pengaduanId), eq(pengaduan.nomorTiket, input.pengaduanId)));
 
     if (!row) {
       throw new NotFoundError(`Pengaduan dengan identitas '${input.pengaduanId}' tidak ditemukan.`);
     }
+
+    await this.assertTicketScopeAccess(row, input.scope, 'pengaduan.chat');
 
     // B12: Chat ditolak pada status DITUTUP
     if (row.status === 'DITUTUP') {
@@ -1692,6 +1960,8 @@ export class PengaduanService {
       throw new NotFoundError(`Pengaduan dengan identitas '${input.pengaduanId}' tidak ditemukan.`);
     }
 
+    await this.assertTicketScopeAccess(row, input.scope, 'pengaduan.eskalasi');
+
     // B12: Eskalasi ditolak pada SELESAI, DITUTUP, DITOLAK
     if (row.status === 'SELESAI' || row.status === 'DITUTUP' || row.status === 'DITOLAK') {
       throw new ValidationError(`Tiket berstatus ${row.status} tidak dapat dieskalasi.`);
@@ -1727,6 +1997,10 @@ export class PengaduanService {
         );
       }
       prioritasAkhir = input.prioritasBaru;
+    }
+
+    if (input.eskalasiKeId) {
+      await this.assertAssigneeWilayahMatchesTicket(row, input.eskalasiKeId);
     }
 
     // B8: Pengunci optimistik di dalam transaksi DB

@@ -348,9 +348,18 @@ export function ImportFotoBackupView() {
       setSelectedNolgs(new Set());
       setSearchQuery("");
 
-      toast.success(
-        `Sukses! ${totalSukses} berkas ${labelKelompok} berhasil dipetakan ke ${selectedCustomers.length} pelanggan di database cater_baca_meter.`,
-      );
+      if (totalGagal > 0) {
+        const description = `${totalSukses} berkas berhasil, ${totalGagal} gagal.`;
+        if (totalSukses > 0) {
+          toast.warning("Pemulihan foto selesai dengan kegagalan", { description });
+        } else {
+          toast.error("Pemulihan foto gagal", { description });
+        }
+      } else {
+        toast.success(
+          `Sukses! ${totalSukses} berkas ${labelKelompok} berhasil dipetakan ke ${selectedCustomers.length} pelanggan di database cater_baca_meter.`,
+        );
+      }
     } catch (error) {
       toast.error(
         getErrorMessage(

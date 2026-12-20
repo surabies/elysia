@@ -19,6 +19,26 @@ export function getAffectedMasterDpmAccounts(
   ).sort();
 }
 
+export function summarizeDpmProgress(
+  rows: readonly { status: string; count: number }[],
+) {
+  return rows.reduce(
+    (progress, row) => ({
+      total: progress.total + row.count,
+      selesai:
+        progress.selesai + (row.status === 'DICATAT' ? row.count : 0),
+    }),
+    { total: 0, selesai: 0 },
+  );
+}
+
+export function hasReadingsWithoutDpm(
+  dpmTotal: number,
+  readingCount: number,
+): boolean {
+  return dpmTotal === 0 && readingCount > 0;
+}
+
 export function reconcileMasterDpm(
   masterNolgs: readonly string[],
   dpmNolgs: readonly string[],

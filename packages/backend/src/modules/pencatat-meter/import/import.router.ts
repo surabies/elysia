@@ -2,8 +2,13 @@ import { Elysia } from 'elysia';
 import fs from 'fs';
 import path from 'path';
 import { db, pelanggan, type AppRole } from '@cater/db';
-import { inArray } from 'drizzle-orm';
+import { and, inArray } from 'drizzle-orm';
+import { WilayahValidationError } from '@cater/types';
 import { authPlugin } from "@cater/backend/plugins/auth";
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import { importDataService, type FotoUploadFileItem } from "@/server/services/import/import-data.service";
 import {
   importFotoBackupBodySchema,
@@ -46,7 +51,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 1. Import Paket Foto Backup (Format: {THBL}_{JENIS}_{NOLG}.jpg)
       .post(
         '/foto-backup',
-        async ({ body, set }) => {
+        async ({ body, wilayahScope, set }) => {
           try {
             const files = (body.files ?? []) as FotoUploadFileItem[];
 
@@ -63,7 +68,6 @@ export const importRouter = new Elysia({ prefix: '/import' })
               };
             }
 
-            // Validasi ukuran berkas (perkiraan dari base64 string length)
             for (const file of files) {
               if (typeof file.fileData !== 'string') {
                 set.status = 400;
@@ -82,9 +86,13 @@ export const importRouter = new Elysia({ prefix: '/import' })
               }
             }
 
-            const result = await importDataService.importFotoBackupFiles(files);
+            const result = await importDataService.importFotoBackupFiles(files, {
+              scope: wilayahScope,
+              pw: body.pw,
+            });
             return { success: true, ...result, data: result };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             set.status = 500;
             return { success: false, error: err.message };
           }
@@ -98,7 +106,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 2. Import Data Pencatatan (Stand meter offline / recovery via CSV / JSON)
       .post(
         '/data',
-        async ({ body, set }) => {
+        async ({ body, wilayahScope, set }) => {
           try {
             let items = body.items as any;
             if (body.csvText) {
@@ -110,9 +118,13 @@ export const importRouter = new Elysia({ prefix: '/import' })
               return { success: false, error: 'Tidak ada baris data pencatatan yang valid untuk diproses.' };
             }
 
-            const result = await importDataService.importDataPencatatan(items);
+            const result = await importDataService.importDataPencatatan(items, {
+              scope: wilayahScope,
+              pw: body.pw,
+            });
             return { success: true, ...result, data: result };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             set.status = 500;
             return { success: false, error: err.message };
           }
@@ -126,16 +138,20 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 2a. Pre-flight check LapDataMeter: cek apakah data periode sudah ada di DB
       .get(
         '/lapdatameter/preflight',
-        async ({ query, set }) => {
+        async ({ query, wilayahScope, set }) => {
           try {
             const thbl = (query as any)?.thbl;
             if (!thbl) {
               set.status = 400;
               return { success: false, error: 'Parameter thbl wajib diisi.' };
             }
-            const info = await importDataService.getLapDataMeterPreflight(thbl);
+            const info = await importDataService.getLapDataMeterPreflight(thbl, {
+              scope: wilayahScope,
+              pw: (query as any)?.pw,
+            });
             return { success: true, ...info };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             set.status = 500;
             return { success: false, error: err.message };
           }
@@ -148,7 +164,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 2b. Import Laporan Data Meter PDAM (lapdatameter) ke cater_baca_meter
       .post(
         '/lapdatameter',
-        async ({ body, set, user }) => {
+        async ({ body, set, user, wilayahScope }) => {
           try {
             let items = body.items as any;
             if (body.csvText) {
@@ -163,7 +179,6 @@ export const importRouter = new Elysia({ prefix: '/import' })
               };
             }
 
-            // Validasi struktur minimum setiap item sebelum diproses
             for (const item of items) {
               if (!item.nolg || !item.thbl || item.stml === undefined || item.stma === undefined) {
                 set.status = 400;
@@ -175,12 +190,18 @@ export const importRouter = new Elysia({ prefix: '/import' })
             }
 
             const mode = body.mode ?? 'SKIP_EXISTING';
-            const result = await importDataService.importLapDataMeter(items, mode, {
-              userId: user?.id ?? 'user-superadmin',
-              userName: user?.name ?? 'Operator Import',
-            });
+            const result = await importDataService.importLapDataMeter(
+              items,
+              mode,
+              {
+                userId: user?.id ?? 'user-superadmin',
+                userName: user?.name ?? 'Operator Import',
+              },
+              { scope: wilayahScope, pw: body.pw }
+            );
             return { success: true, ...result, data: result };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             console.error('[IMPORT_LAPDATA_METER_ERROR]', err);
             set.status = 500;
             return { success: false, error: err.message };
@@ -195,16 +216,20 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 3. Import R Nomor (Pemutusan Langganan)
       .post(
         '/r-nomor',
-        async ({ body, set }) => {
+        async ({ body, wilayahScope, set }) => {
           try {
             if (!body.items || body.items.length === 0) {
               set.status = 400;
               return { success: false, error: 'Tidak ada data pemutusan R-Nomor yang dikirim.' };
             }
 
-            const result = await importDataService.importRNomor(body.items);
+            const result = await importDataService.importRNomor(body.items, {
+              scope: wilayahScope,
+              pw: body.pw,
+            });
             return { success: true, ...result, data: result };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             set.status = 500;
             return { success: false, error: err.message };
           }
@@ -218,7 +243,7 @@ export const importRouter = new Elysia({ prefix: '/import' })
       // 4. Import PBPK (Pasang Baru & Pemasangan Kembali CSV)
       .post(
         '/pbpk',
-        async ({ body, set }) => {
+        async ({ body, wilayahScope, set }) => {
           try {
             let rows = body.rows;
             if (body.csvText) {
@@ -230,9 +255,14 @@ export const importRouter = new Elysia({ prefix: '/import' })
               return { success: false, error: 'Tidak ada baris data PBPK yang valid untuk diproses.' };
             }
 
-            const result = await importDataService.importPbpk(rows as any, body.periode);
+            const result = await importDataService.importPbpk(
+              rows as any,
+              body.periode,
+              { scope: wilayahScope, pw: body.pw }
+            );
             return { success: true, ...result, data: result };
           } catch (err: any) {
+            if (err instanceof WilayahValidationError) throw err;
             set.status = 500;
             return { success: false, error: err.message };
           }
@@ -359,27 +389,32 @@ export const importRouter = new Elysia({ prefix: '/import' })
     };
   })
 
-  // 7. Lookup Pelanggan dari Database berdasarkan NOLG
-  .post('/lookup-pelanggan', async ({ body, set }) => {
+  // 7. Lookup Pelanggan dari Database berdasarkan NOLG (terfilter scope wilayah pengguna)
+  .post('/lookup-pelanggan', async ({ body, wilayahScope, set }) => {
     try {
-      const { nolgs } = (body as { nolgs?: string[] }) || {};
+      const { nolgs, pw } = (body as { nolgs?: string[]; pw?: string }) || {};
       if (!nolgs || !Array.isArray(nolgs) || nolgs.length === 0) {
         return { success: true, data: [] };
       }
+
+      const effectivePws = resolveScopedWilayahList(wilayahScope, pw, 'import.lookup_pelanggan');
+      const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
 
       const list = await db
         .select({
           nolg: pelanggan.nolg,
           nama: pelanggan.nama,
           alamat: pelanggan.alamat,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
           ruteKode: pelanggan.ruteKode,
           status: pelanggan.status,
         })
         .from(pelanggan)
-        .where(inArray(pelanggan.nolg, nolgs.slice(0, 500)));
+        .where(and(inArray(pelanggan.nolg, nolgs.slice(0, 500)), pelCond));
 
       return { success: true, data: list };
     } catch (err: any) {
+      if (err instanceof WilayahValidationError) throw err;
       set.status = 500;
       return { success: false, error: err.message };
     }

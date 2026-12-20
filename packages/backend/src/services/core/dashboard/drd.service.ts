@@ -13,6 +13,21 @@ import {
   tentukanBlok,
   type HargaBlok,
 } from "@cater/backend/domain/tagihan/tagihan.engine";
+import {
+  assertRecordWithinWilayahFilter,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from "@cater/types";
+import {
+  assertScopedRecordAccess,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
+
+export interface DrdScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string | null;
+}
 
 export const DRD_TABS = [
   "ringkasan",
@@ -544,12 +559,20 @@ export class DrdService {
    * Memakai domain engine resmi (`hitungRincianHargaAir` + `hitungTotalTagihan`) sehingga 100% identik
    * dengan angka Pratinjau Konsol Tutup Bulan.
    */
-  private async buildSimulatedLedger(thbl: string): Promise<SimulatedBillRecord[]> {
+  private async buildSimulatedLedger(
+    thbl: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
+  ): Promise<SimulatedBillRecord[]> {
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(c.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const [tariffCtx, rawReadings] = await Promise.all([
       this.loadTariffContext(thbl),
       db.execute(sql`
         SELECT
           c.nolg,
+          coalesce(c.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode) AS wilayah_pelayanan_kode,
           coalesce(p.nama, 'Pelanggan') AS nama,
           coalesce(p.alamat, '—') AS alamat,
           p.rt,
@@ -590,6 +613,7 @@ export class DrdService {
         LEFT JOIN petugas_cater pt ON pt.id = coalesce(c.petugas_id, rc.pencatat_default)
         LEFT JOIN master_kondisi_catat mk ON mk.kode_tmss = c.tmss
         WHERE c.thbl = ${thbl}
+          AND ${pwCond}
           AND (
             p.status NOT IN ('DICABUT', 'NON AKTIF', 'NON AKTIF (R)', 'MENUNGGU KONFIRMASI PEMUTUSAN')
             OR EXISTS (
@@ -708,25 +732,40 @@ export class DrdService {
       });
   }
 
-  async getPeriodListMeta(): Promise<DrdPeriodMeta[]> {
+  async getPeriodListMeta(options?: DrdScopeOptions): Promise<DrdPeriodMeta[]> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "drd.getPeriodListMeta",
+    );
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const [drdCounts, bacaCounts, periodeRows] = await Promise.all([
       db.execute(sql`
         SELECT thbl, count(*)::int AS sl
         FROM rekening_drd
-        WHERE thbl ~ '^[0-9]{6}$'
+        WHERE thbl ~ '^[0-9]{6}$' AND ${pwCond}
         GROUP BY thbl
       `),
       db.execute(sql`
         SELECT thbl, count(*)::int AS sl
         FROM cater_baca_meter
-        WHERE thbl ~ '^[0-9]{6}$'
+        WHERE thbl ~ '^[0-9]{6}$' AND ${pwCond}
         GROUP BY thbl
       `),
-      db.execute(sql`
-        SELECT periode, status, jumlah_sl
-        FROM periode_penagihan
-        WHERE periode ~ '^[0-9]{6}$'
-      `),
+      effectivePws !== null && effectivePws.length === 1
+        ? db.execute(sql`
+            SELECT periode, status, jumlah_sl
+            FROM periode_penagihan_wilayah
+            WHERE periode ~ '^[0-9]{6}$' AND wilayah_pelayanan_kode = ${effectivePws[0]}
+          `)
+        : db.execute(sql`
+            SELECT periode, status, jumlah_sl
+            FROM periode_penagihan
+            WHERE periode ~ '^[0-9]{6}$'
+          `),
     ]);
 
     const drdMap = new Map<string, number>();
@@ -775,27 +814,46 @@ export class DrdService {
       });
   }
 
-  async getPeriods(): Promise<string[]> {
-    const list = await this.getPeriodListMeta();
+  async getPeriods(options?: DrdScopeOptions): Promise<string[]> {
+    const list = await this.getPeriodListMeta(options);
     return list.map((item) => item.periode);
   }
 
-  async getClosingAuditMeta(thbl: string): Promise<DrdClosingAuditMeta> {
+  async getClosingAuditMeta(
+    thbl: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
+  ): Promise<DrdClosingAuditMeta> {
+    const pwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const [drdCountRaw, periodeRaw] = await Promise.all([
       db.execute(sql`
-        SELECT count(*)::int AS cnt FROM rekening_drd WHERE thbl = ${thbl}
+        SELECT count(*)::int AS cnt FROM rekening_drd WHERE thbl = ${thbl} AND ${pwCond}
       `),
-      db.execute(sql`
-        SELECT
-          pp.status,
-          pp.ditutup_at,
-          pp.tanggal_jatuh_tempo,
-          coalesce(u.name, pp.ditutup_by_id) AS ditutup_oleh
-        FROM periode_penagihan pp
-        LEFT JOIN "user" u ON u.id = pp.ditutup_by_id
-        WHERE pp.periode = ${thbl}
-        LIMIT 1
-      `),
+      effectivePws !== null && effectivePws.length === 1
+        ? db.execute(sql`
+            SELECT
+              pp.status,
+              pp.ditutup_at,
+              pp.tanggal_jatuh_tempo,
+              coalesce(u.name, pp.ditutup_by_id) AS ditutup_oleh
+            FROM periode_penagihan_wilayah pp
+            LEFT JOIN "user" u ON u.id = pp.ditutup_by_id
+            WHERE pp.periode = ${thbl} AND pp.wilayah_pelayanan_kode = ${effectivePws[0]}
+            LIMIT 1
+          `)
+        : db.execute(sql`
+            SELECT
+              pp.status,
+              pp.ditutup_at,
+              pp.tanggal_jatuh_tempo,
+              coalesce(u.name, pp.ditutup_by_id) AS ditutup_oleh
+            FROM periode_penagihan pp
+            LEFT JOIN "user" u ON u.id = pp.ditutup_by_id
+            WHERE pp.periode = ${thbl}
+            LIMIT 1
+          `),
     ]);
 
     const drdCount = toNumber((drdCountRaw[0] as Record<string, unknown> | undefined)?.cnt);
@@ -823,12 +881,19 @@ export class DrdService {
     };
   }
 
-  private async getPeriodTotalsQuick(thbl: string): Promise<{
+  private async getPeriodTotalsQuick(
+    thbl: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
+  ): Promise<{
     sl: number;
     m3: number;
     rp: number;
     byTarifRp: Map<string, number>;
   }> {
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const raw = await db.execute(sql`
       SELECT
         coalesce(p.tarif_kode, 'TANPA_TARIF') AS tarif_kode,
@@ -837,7 +902,7 @@ export class DrdService {
         coalesce(sum(d.total_tagihan), 0)::float AS rp
       FROM rekening_drd d
       LEFT JOIN pelanggan p ON p.nolg = d.nolg
-      WHERE d.thbl = ${thbl}
+      WHERE d.thbl = ${thbl} AND ${dPwCond}
       GROUP BY coalesce(p.tarif_kode, 'TANPA_TARIF')
     `);
 
@@ -907,7 +972,12 @@ export class DrdService {
 
   private async computeOfficialProgressiveBlocks(
     thbl: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
   ): Promise<DrdProgressiveBlockSummary[]> {
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const [tariffCtx, rowsRaw] = await Promise.all([
       this.loadTariffContext(thbl),
       db.execute(sql`
@@ -919,7 +989,7 @@ export class DrdService {
           coalesce(p.tarif_kode, 'TANPA_TARIF') AS tarif_kode
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
       `),
     ]);
 
@@ -1000,17 +1070,28 @@ export class DrdService {
     });
   }
 
-  async getSummary(thbl: string): Promise<DrdSummary> {
+  async getSummary(
+    thbl: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
+  ): Promise<DrdSummary> {
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
+    const directDrdPwCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const periodeLalu = computePrevPeriode(thbl);
     const [officialCheck, prevTotals] = await Promise.all([
-      db.execute(sql`SELECT count(*)::int AS cnt FROM rekening_drd WHERE thbl = ${thbl}`),
-      this.getPeriodTotalsQuick(periodeLalu),
+      db.execute(sql`SELECT count(*)::int AS cnt FROM rekening_drd WHERE thbl = ${thbl} AND ${directDrdPwCond}`),
+      this.getPeriodTotalsQuick(periodeLalu, effectivePws),
     ]);
     const hasOfficial =
       toNumber((officialCheck[0] as Record<string, unknown> | undefined)?.cnt) > 0;
 
     if (!hasOfficial) {
-      const sim = await this.buildSimulatedLedger(thbl);
+      const sim = await this.buildSimulatedLedger(thbl, effectivePws);
       const jumlahPelanggan = sim.length;
       const pemakaianM3 = round2(sim.reduce((s, r) => s + r.pakaiM3, 0));
       const totalTagihan = Math.round(sim.reduce((s, r) => s + r.totalTagihan, 0));
@@ -1197,7 +1278,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
       `),
       db.execute(sql`
         SELECT coalesce(k.nama, 'Tidak diketahui') AS kelurahan,
@@ -1207,7 +1288,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         GROUP BY coalesce(k.nama, 'Tidak diketahui')
         ORDER BY total_tagihan DESC
       `),
@@ -1220,7 +1301,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         GROUP BY coalesce(p.tarif_kode, 'TANPA_TARIF'), coalesce(t.nama, 'Tanpa tarif')
         ORDER BY total_tagihan DESC
       `),
@@ -1232,7 +1313,7 @@ export class DrdService {
         FROM rekening_drd d
         INNER JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode
-        WHERE d.thbl = ${thbl} AND regexp_replace(p.tarif_kode, '^GOL_', '') IN (${sql.join(DOMESTIC_TARIFFS.map((code) => sql`${code}`), sql`, `)})
+        WHERE d.thbl = ${thbl} AND ${dPwCond} AND regexp_replace(p.tarif_kode, '^GOL_', '') IN (${sql.join(DOMESTIC_TARIFFS.map((code) => sql`${code}`), sql`, `)})
         GROUP BY p.tarif_kode, t.nama
         ORDER BY p.tarif_kode
       `),
@@ -1244,7 +1325,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         GROUP BY coalesce(k.nama, 'Tidak diketahui')
         ORDER BY sl DESC
       `),
@@ -1254,7 +1335,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE d.thbl = ${thbl} AND EXISTS (
+        WHERE d.thbl = ${thbl} AND ${dPwCond} AND EXISTS (
           SELECT 1 FROM cater_baca_meter c
           WHERE c.thbl = d.thbl AND c.nolg = d.nolg AND ${TAA_CONDITION}
         )
@@ -1266,7 +1347,7 @@ export class DrdService {
           count(*)::int AS jumlah_taa
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
-        WHERE d.thbl = ${thbl} AND EXISTS (
+        WHERE d.thbl = ${thbl} AND ${dPwCond} AND EXISTS (
           SELECT 1 FROM cater_baca_meter c
           WHERE c.thbl = d.thbl AND c.nolg = d.nolg AND ${TAA_CONDITION}
         )
@@ -1281,18 +1362,20 @@ export class DrdService {
             WHERE c.thbl = d.thbl AND c.nolg = d.nolg AND ${TAA_CONDITION}
           ))::int AS taa
         FROM rekening_drd d
-        WHERE d.thbl = ${thbl}
+        LEFT JOIN pelanggan p ON p.nolg = d.nolg
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
       `),
       db.execute(sql`
         SELECT
-          coalesce(sum(jml_harga_air), 0)::float AS harga_air,
-          coalesce(sum(bea_beban), 0)::float AS bea_beban,
-          coalesce(sum(bea_admin), 0)::float AS bea_admin,
-          coalesce(sum(air_kotor), 0)::float AS air_kotor,
-          coalesce(sum(lain_lain), 0)::float AS lain_lain,
-          coalesce(sum(total_tagihan), 0)::float AS total_tagihan
-        FROM rekening_drd
-        WHERE thbl = ${thbl}
+          coalesce(sum(d.jml_harga_air), 0)::float AS harga_air,
+          coalesce(sum(d.bea_beban), 0)::float AS bea_beban,
+          coalesce(sum(d.bea_admin), 0)::float AS bea_admin,
+          coalesce(sum(d.air_kotor), 0)::float AS air_kotor,
+          coalesce(sum(d.lain_lain), 0)::float AS lain_lain,
+          coalesce(sum(d.total_tagihan), 0)::float AS total_tagihan
+        FROM rekening_drd d
+        LEFT JOIN pelanggan p ON p.nolg = d.nolg
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
       `),
       db.execute(sql`
         SELECT
@@ -1314,11 +1397,11 @@ export class DrdService {
         ) c ON true
         LEFT JOIN rute_cater rc ON rc.kode = coalesce(c.rute_kode, p.rute_kode)
         LEFT JOIN petugas_cater pt ON pt.id = coalesce(c.petugas_id, rc.pencatat_default)
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         GROUP BY coalesce(c.rute_kode, p.rute_kode, 'TANPA_RUTE')
         ORDER BY total_tagihan DESC
       `),
-      this.computeOfficialProgressiveBlocks(thbl),
+      this.computeOfficialProgressiveBlocks(thbl, effectivePws),
     ]);
 
     const total = (totalsRaw[0] ?? {}) as Record<string, unknown>;
@@ -1429,7 +1512,19 @@ export class DrdService {
     };
   }
 
-  private async getFilterOptions(thbl: string, hasOfficial: boolean): Promise<DrdFilterOptions> {
+  private async getFilterOptions(
+    thbl: string,
+    hasOfficial: boolean,
+    effectivePws: WilayahPelayananKode[] | null = null,
+  ): Promise<DrdFilterOptions> {
+    const cPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(c.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     if (!hasOfficial) {
       const [tarifRows, ruteRows, kelRows] = await Promise.all([
         db.execute(sql`
@@ -1437,14 +1532,14 @@ export class DrdService {
           FROM cater_baca_meter c
           INNER JOIN pelanggan p ON p.nolg = c.nolg
           LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode
-          WHERE c.thbl = ${thbl}
+          WHERE c.thbl = ${thbl} AND ${cPwCond}
           ORDER BY kode ASC
         `),
         db.execute(sql`
           SELECT DISTINCT coalesce(c.rute_kode, p.rute_kode, 'TANPA_RUTE') AS rute
           FROM cater_baca_meter c
           INNER JOIN pelanggan p ON p.nolg = c.nolg
-          WHERE c.thbl = ${thbl}
+          WHERE c.thbl = ${thbl} AND ${cPwCond}
           ORDER BY rute ASC
         `),
         db.execute(sql`
@@ -1452,7 +1547,7 @@ export class DrdService {
           FROM cater_baca_meter c
           INNER JOIN pelanggan p ON p.nolg = c.nolg
           LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-          WHERE c.thbl = ${thbl}
+          WHERE c.thbl = ${thbl} AND ${cPwCond}
           ORDER BY kelurahan ASC
         `),
       ]);
@@ -1476,14 +1571,14 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN golongan_tarif t ON t.kode = p.tarif_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         ORDER BY kode ASC
       `),
       db.execute(sql`
         SELECT DISTINCT coalesce(p.rute_kode, 'TANPA_RUTE') AS rute
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         ORDER BY rute ASC
       `),
       db.execute(sql`
@@ -1491,7 +1586,7 @@ export class DrdService {
         FROM rekening_drd d
         LEFT JOIN pelanggan p ON p.nolg = d.nolg
         LEFT JOIN kelurahan k ON k.kode = p.kelurahan_kode
-        WHERE d.thbl = ${thbl}
+        WHERE d.thbl = ${thbl} AND ${dPwCond}
         ORDER BY kelurahan ASC
       `),
     ]);
@@ -1511,6 +1606,8 @@ export class DrdService {
   }
 
   async getPageData(input: {
+    pw?: string;
+    scope?: WilayahScopeContext;
     thbl?: string;
     tab?: string;
     page?: string;
@@ -1521,7 +1618,15 @@ export class DrdService {
     kelurahan?: string;
     kondisi?: string;
   }): Promise<DrdPageData> {
-    const daftarPeriodeMeta = await this.getPeriodListMeta();
+    const effectivePws = resolveScopedWilayahList(
+      input.scope,
+      input.pw,
+      "drd.getPageData",
+    );
+    const daftarPeriodeMeta = await this.getPeriodListMeta({
+      scope: input.scope,
+      pw: input.pw,
+    });
     const periodes = daftarPeriodeMeta.map((item) => item.periode);
     const officialFirst = daftarPeriodeMeta.find(
       (item) => item.sumberData === "DRD_RESMI",
@@ -1543,12 +1648,13 @@ export class DrdService {
     const pencarian = (input.q ?? "").trim().slice(0, 120);
 
     const [auditClosing, summaryData] = await Promise.all([
-      this.getClosingAuditMeta(periodeAktif),
-      this.getSummary(periodeAktif),
+      this.getClosingAuditMeta(periodeAktif, effectivePws),
+      this.getSummary(periodeAktif, effectivePws),
     ]);
     const opsiFilter = await this.getFilterOptions(
       periodeAktif,
       auditClosing.sumberData === "DRD_RESMI",
+      effectivePws,
     );
 
     if (tab === "ringkasan") {
@@ -1591,6 +1697,7 @@ export class DrdService {
       filters,
       page: requestedPage,
       pageSize: ukuranHalaman,
+      effectivePws,
     });
     const totalHalaman = Math.ceil(rowsResult.total / ukuranHalaman);
     const halaman = Math.min(requestedPage, Math.max(1, totalHalaman));
@@ -1602,6 +1709,7 @@ export class DrdService {
         filters,
         page: halaman,
         pageSize: ukuranHalaman,
+        effectivePws,
       });
     }
 
@@ -1633,19 +1741,36 @@ export class DrdService {
     filters: DrdQueryFilters;
     page: number;
     pageSize: number;
+    effectivePws?: WilayahPelayananKode[] | null;
   }): Promise<{
     baris: DrdRow[];
     barisFooter?: DrdRow;
     total: number;
     kolom?: DrdColumn[];
   }> {
+    const effectivePws = input.effectivePws ?? null;
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
+    const pPwCond = buildRawSqlWilayahCondition(
+      sql`p.wilayah_pelayanan_kode`,
+      effectivePws,
+    );
     const offset = (input.page - 1) * input.pageSize;
     const q = input.filters.q ?? "";
     const search = `%${q}%`;
 
     // Mode Simulasi Pra-Closing untuk tabel
     if (input.sumberData === "SIMULASI_PRA_CLOSING" && input.tab !== "cakupan") {
-      return this.getSimulatedRows(input.thbl, input.tab, input.filters, offset, input.pageSize);
+      return this.getSimulatedRows(
+        input.thbl,
+        input.tab,
+        input.filters,
+        offset,
+        input.pageSize,
+        effectivePws,
+      );
     }
 
     if (
@@ -1655,7 +1780,12 @@ export class DrdService {
       input.tab === "tarif" ||
       input.tab === "taa-kelurahan"
     ) {
-      const data = await this.getGroupedRows(input.thbl, input.tab, q);
+      const data = await this.getGroupedRows(
+        input.thbl,
+        input.tab,
+        q,
+        effectivePws,
+      );
       const barisFooter: DrdRow = {};
       const labelKey = TABLE_COLUMNS[input.tab][0]?.key;
       if (labelKey) barisFooter[labelKey] = "TOTAL";
@@ -1683,6 +1813,15 @@ export class DrdService {
       const coverageSearch = q
         ? sql`AND coalesce(k.nama, 'Tidak diketahui') ILIKE ${search}`
         : sql``;
+      const kelScopeFilter =
+        effectivePws === null
+          ? sql`TRUE`
+          : sql`EXISTS (
+              SELECT 1
+              FROM wilayah_pelayanan_kelurahan wpk
+              WHERE wpk.kelurahan_kode = k.kode
+                AND ${buildRawSqlWilayahCondition(sql`wpk.wilayah_pelayanan_kode`, effectivePws)}
+            )`;
       const rows = await db.execute(sql`
         SELECT coalesce(k.kode, '') AS kelurahan_kode,
           coalesce(k.nama, 'Tidak diketahui') AS kelurahan,
@@ -1696,11 +1835,11 @@ export class DrdService {
           )::int AS jiwa_terlayani,
           max(cp.jumlah_penduduk)::int AS jumlah_penduduk
         FROM kelurahan k
-        LEFT JOIN pelanggan p ON p.kelurahan_kode = k.kode
+        LEFT JOIN pelanggan p ON p.kelurahan_kode = k.kode AND ${pPwCond}
         LEFT JOIN rekening_drd d
-          ON d.nolg = p.nolg AND d.thbl = ${input.thbl}
+          ON d.nolg = p.nolg AND d.thbl = ${input.thbl} AND ${dPwCond}
         LEFT JOIN drd_cakupan_penduduk cp ON cp.kelurahan_kode = k.kode
-        WHERE true ${coverageSearch}
+        WHERE ${kelScopeFilter} ${coverageSearch}
         GROUP BY
           coalesce(k.kode, ''),
           coalesce(k.nama, 'Tidak diketahui'),
@@ -1917,6 +2056,7 @@ export class DrdService {
       ${lateral}
       LEFT JOIN master_kondisi_catat t_kondisi ON t_kondisi.kode_tmss = c.tmss
       WHERE d.thbl = ${input.thbl}
+        AND ${dPwCond}
         ${whereTaa}
         ${whereSearch}
         ${whereTarif}
@@ -2007,9 +2147,13 @@ export class DrdService {
     filters: DrdQueryFilters,
     offset: number,
     pageSize: number,
+    effectivePws: WilayahPelayananKode[] | null = null,
   ): Promise<{ baris: DrdRow[]; barisFooter?: DrdRow; total: number }> {
-    const sim = await this.buildSimulatedLedger(thbl);
-    const prevTotals = await this.getPeriodTotalsQuick(computePrevPeriode(thbl));
+    const sim = await this.buildSimulatedLedger(thbl, effectivePws);
+    const prevTotals = await this.getPeriodTotalsQuick(
+      computePrevPeriode(thbl),
+      effectivePws,
+    );
     const q = (filters.q ?? "").trim().toLowerCase();
 
     if (
@@ -2178,7 +2322,12 @@ export class DrdService {
     thbl: string,
     tab: "kelurahan" | "rute" | "domestik" | "tarif" | "taa-kelurahan",
     q: string,
+    effectivePws: WilayahPelayananKode[] | null = null,
   ): Promise<DrdRow[]> {
+    const dPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const search = `%${q}%`;
 
     if (tab === "rute") {
@@ -2205,7 +2354,7 @@ export class DrdService {
         ) c ON true
         LEFT JOIN rute_cater rc ON rc.kode = coalesce(c.rute_kode, p.rute_kode)
         LEFT JOIN petugas_cater pt ON pt.id = coalesce(c.petugas_id, rc.pencatat_default)
-        WHERE d.thbl = ${thbl} ${filterRute}
+        WHERE d.thbl = ${thbl} AND ${dPwCond} ${filterRute}
         GROUP BY coalesce(c.rute_kode, p.rute_kode, 'TANPA_RUTE')
         ORDER BY total_tagihan DESC
       `);
@@ -2231,7 +2380,7 @@ export class DrdService {
 
     const prevTotals =
       tab === "tarif" || tab === "domestik"
-        ? await this.getPeriodTotalsQuick(computePrevPeriode(thbl))
+        ? await this.getPeriodTotalsQuick(computePrevPeriode(thbl), effectivePws)
         : null;
 
     const filterSearch = q
@@ -2269,7 +2418,7 @@ export class DrdService {
         ORDER BY c.updated_at DESC, c.created_at DESC
         LIMIT 1
       ) c ON true
-      WHERE d.thbl = ${thbl} ${domesticFilter} ${taaFilter} ${filterSearch}
+      WHERE d.thbl = ${thbl} AND ${dPwCond} ${domesticFilter} ${taaFilter} ${filterSearch}
       GROUP BY ${
         groupByTariff
           ? sql`coalesce(p.tarif_kode, 'TANPA_TARIF'), coalesce(t.nama, 'Tanpa tarif')`
@@ -2320,15 +2469,51 @@ export class DrdService {
    * Mengambil rincian struk resmi lembar rekening pelanggan (termasuk kalkulasi Blok 1–4,
    * foto meter, status pembayaran/tunggakan, dan histori singkat 6 bulan).
    */
-  async getRekeningDetail(thbl: string, nolgInput: string): Promise<DrdRekeningDetail> {
+  async getRekeningDetail(
+    thbl: string,
+    nolgInput: string,
+    options?: DrdScopeOptions,
+  ): Promise<DrdRekeningDetail> {
     const cleanNolg = nolgInput.trim();
-    const audit = await this.getClosingAuditMeta(thbl);
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "drd.getRekeningDetail",
+    );
 
+    const [custPwRow] = (await db.execute(sql`
+      SELECT
+        coalesce(
+          (SELECT d.wilayah_pelayanan_kode FROM rekening_drd d WHERE d.thbl = ${thbl} AND d.nolg = ${cleanNolg} LIMIT 1),
+          (SELECT c.wilayah_pelayanan_kode FROM cater_baca_meter c WHERE c.thbl = ${thbl} AND c.nolg = ${cleanNolg} LIMIT 1),
+          (SELECT p.wilayah_pelayanan_kode FROM pelanggan p WHERE p.nolg = ${cleanNolg} LIMIT 1)
+        ) AS pw
+    `)) as unknown as Array<{ pw: string | null }>;
+
+    assertScopedRecordAccess(
+      options?.scope,
+      custPwRow?.pw,
+      "Lembar rekening DRD",
+      "drd.getRekeningDetail",
+    );
+    assertRecordWithinWilayahFilter(
+      effectivePws,
+      custPwRow?.pw,
+      "Lembar rekening DRD",
+    );
+
+    const audit = await this.getClosingAuditMeta(thbl, effectivePws);
+
+    const historyPwCond = buildRawSqlWilayahCondition(
+      sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+      effectivePws,
+    );
     const historyRaw = await db.execute(sql`
-      SELECT thbl, coalesce(pakai_m3, 0)::float AS pakai_m3, coalesce(total_tagihan, 0)::float AS total_tagihan
-      FROM rekening_drd
-      WHERE nolg = ${cleanNolg} AND thbl <= ${thbl}
-      ORDER BY thbl DESC
+      SELECT d.thbl, coalesce(d.pakai_m3, 0)::float AS pakai_m3, coalesce(d.total_tagihan, 0)::float AS total_tagihan
+      FROM rekening_drd d
+      LEFT JOIN pelanggan p ON p.nolg = d.nolg
+      WHERE d.nolg = ${cleanNolg} AND d.thbl <= ${thbl} AND ${historyPwCond}
+      ORDER BY d.thbl DESC
       LIMIT 6
     `);
     const riwayatSingkat = (historyRaw as Array<Record<string, unknown>>)
@@ -2340,7 +2525,7 @@ export class DrdService {
       .reverse();
 
     if (audit.sumberData === "SIMULASI_PRA_CLOSING") {
-      const sim = await this.buildSimulatedLedger(thbl);
+      const sim = await this.buildSimulatedLedger(thbl, effectivePws);
       const found = sim.find((r) => r.nolg === cleanNolg);
       if (!found) {
         throw new Error(`Rekening ${cleanNolg} pada periode ${thbl} tidak ditemukan.`);
@@ -2446,7 +2631,12 @@ export class DrdService {
           LIMIT 1
         ) c ON true
         LEFT JOIN master_kondisi_catat mk ON mk.kode_tmss = c.tmss
-        WHERE d.thbl = ${thbl} AND d.nolg = ${cleanNolg}
+        WHERE d.thbl = ${thbl}
+          AND d.nolg = ${cleanNolg}
+          AND ${buildRawSqlWilayahCondition(
+            sql`coalesce(d.wilayah_pelayanan_kode, p.wilayah_pelayanan_kode)`,
+            effectivePws,
+          )}
         LIMIT 1
       `),
       this.loadTariffContext(thbl),
@@ -2530,6 +2720,8 @@ export class DrdService {
    * baik untuk satu tab terfilter maupun Buku Kerja Multi-Sheet Excel (.xlsx).
    */
   async getExportData(input: {
+    pw?: string;
+    scope?: WilayahScopeContext;
     thbl?: string;
     mode?: "tab" | "workbook";
     tab?: string;
@@ -2548,7 +2740,15 @@ export class DrdService {
       }
     | ({ mode: "workbook" } & DrdWorkbookExportData)
   > {
-    const daftarPeriodeMeta = await this.getPeriodListMeta();
+    const effectivePws = resolveScopedWilayahList(
+      input.scope,
+      input.pw,
+      "drd.getExportData",
+    );
+    const daftarPeriodeMeta = await this.getPeriodListMeta({
+      scope: input.scope,
+      pw: input.pw,
+    });
     const periodes = daftarPeriodeMeta.map((p) => p.periode);
     const officialFirst = daftarPeriodeMeta.find(
       (p) => p.sumberData === "DRD_RESMI",
@@ -2559,12 +2759,12 @@ export class DrdService {
         ? requested
         : (officialFirst ?? periodes[0] ?? "202611");
 
-    const auditClosing = await this.getClosingAuditMeta(periode);
+    const auditClosing = await this.getClosingAuditMeta(periode, effectivePws);
 
     if (input.mode === "workbook") {
       const [ringkasan, tarifRes, kelRes, ruteRes, taaRes, tagihanRes] =
         await Promise.all([
-          this.getSummary(periode),
+          this.getSummary(periode, effectivePws),
           this.getRows({
             thbl: periode,
             sumberData: auditClosing.sumberData,
@@ -2572,6 +2772,7 @@ export class DrdService {
             filters: {},
             page: 1,
             pageSize: 1000,
+            effectivePws,
           }),
           this.getRows({
             thbl: periode,
@@ -2580,6 +2781,7 @@ export class DrdService {
             filters: {},
             page: 1,
             pageSize: 1000,
+            effectivePws,
           }),
           this.getRows({
             thbl: periode,
@@ -2588,6 +2790,7 @@ export class DrdService {
             filters: {},
             page: 1,
             pageSize: 2000,
+            effectivePws,
           }),
           this.getRows({
             thbl: periode,
@@ -2596,6 +2799,7 @@ export class DrdService {
             filters: {},
             page: 1,
             pageSize: 50_000,
+            effectivePws,
           }),
           this.getRows({
             thbl: periode,
@@ -2604,6 +2808,7 @@ export class DrdService {
             filters: {},
             page: 1,
             pageSize: 100_000,
+            effectivePws,
           }),
         ]);
 
@@ -2637,6 +2842,7 @@ export class DrdService {
       },
       page: 1,
       pageSize: 100_000,
+      effectivePws,
     });
 
     return {

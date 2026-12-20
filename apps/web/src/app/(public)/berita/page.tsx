@@ -3,6 +3,7 @@ import Link from "next/link"
 import { AlertTriangle, Calendar, Newspaper, User } from "lucide-react"
 import { Bagian, HalamanInfo } from "@/components/shared/HalamanInfo"
 import { RUTE } from "@/config/site"
+import { filterPublishedNews } from "@/features/public/lib/publikasi"
 import {
   pengaturanService,
   DEFAULT_BERITA_PENGUMUMAN,
@@ -28,7 +29,7 @@ export default async function BeritaPage() {
     ),
   ])
 
-  const daftar = data.daftarBerita || []
+  const daftar = filterPublishedNews(data.daftarBerita || [])
   const beritaUtama = daftar[0]
   const beritaLainnya = daftar.slice(1)
 

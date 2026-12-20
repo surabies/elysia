@@ -140,7 +140,7 @@ export async function seedJaringanPipa(options: SeedOptions) {
             tahunGanti: props['Tahun Ganti'] ? String(props['Tahun Ganti']) : null,
             lokasi: props['Lokasi'] || null,
             pelaksana: props['Pelaksana'] || null,
-            pelayanan: props['Pelayanan'] || 'Pelayanan Wilayah 5',
+            pelayanan: props['Pelayanan'] || null,
             jenisJaringan: props['Jenis Jaringan'] || null,
             jenisMaterial: props['Jenis Material'] || null,
             sumberData: props['Sumber Data'] || 'GIS STI',

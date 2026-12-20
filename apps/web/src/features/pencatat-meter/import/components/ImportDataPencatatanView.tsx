@@ -329,9 +329,15 @@ export function ImportDataPencatatanView() {
           setTimeout(resolve, IMPORT_LIMITS.progressSettleMs),
         );
 
-        toast.success(
-          `Sukses! Berhasil menyerap ${totalSukses.toLocaleString("id-ID")} baris data bacaan meter ke database cater_baca_meter!`,
-        );
+        if (totalGagal > 0) {
+          const pesan = `${totalSukses.toLocaleString("id-ID")} berhasil, ${totalGagal.toLocaleString("id-ID")} gagal.`;
+          if (totalSukses > 0) toast.warning("Impor selesai dengan kegagalan", { description: pesan });
+          else toast.error("Impor gagal", { description: pesan });
+        } else {
+          toast.success(
+            `Sukses! Berhasil menyerap ${totalSukses.toLocaleString("id-ID")} baris data bacaan meter ke database cater_baca_meter!`,
+          );
+        }
       }
 
       const stats: ImportBatchStats = {

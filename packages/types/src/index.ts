@@ -119,11 +119,23 @@ export interface Pegawai {
   level: EmployeeLevel;
   jabatanNama?: string | null;
   unitKerja?: string | null;
+  bagian?: string;
+  wilayahKerja?: string;
   atasanId?: string | null;
   noHp?: string | null;
   aktif: boolean;
   createdAt: Date | string;
   updatedAt: Date | string;
+}
+
+export interface UserWilayahPelayananScope {
+  userId: string;
+  wilayahPelayananKode: import('./wilayah-pelayanan').WilayahPelayananKode;
+  isPrimary: boolean;
+  validFrom: Date | string;
+  validTo?: Date | string | null;
+  assignedBy?: string | null;
+  createdAt: Date | string;
 }
 
 export interface UserRoleRecord {
@@ -214,6 +226,7 @@ export interface Kelurahan {
 
 export interface RuteCater {
   kode: string; // e.g. 'CD104', 'KC207'
+  wilayahPelayananKode?: import('./wilayah-pelayanan').WilayahPelayananKode | null;
   seksiKode?: string; // e.g. 'C4'
   seksiNama?: string;
   pencatatDefault?: string;
@@ -221,6 +234,7 @@ export interface RuteCater {
 
 export interface PetugasCater {
   id: string;
+  wilayahPelayananKode?: import('./wilayah-pelayanan').WilayahPelayananKode | null;
   nama: string;
   noHp?: string;
   aktif: boolean;
@@ -248,6 +262,7 @@ export interface WaterMeterAsset {
 
 export interface Pelanggan {
   nolg: string; // Nomor Langganan (Primary Key)
+  wilayahPelayananKode?: import('./wilayah-pelayanan').WilayahPelayananKode | null;
   nprs?: string;
   nama: string;
   alamat: string;
@@ -616,6 +631,8 @@ export interface KebijakanPengaduan {
   createdAt: Date | string;
   updatedAt: Date | string;
 }
+
+export * from './wilayah-pelayanan';
 
 
 

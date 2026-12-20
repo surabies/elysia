@@ -10,24 +10,42 @@ export const pratinjauParamsSchema = t.Object({
   periode: periodeSchema,
 });
 
+export const closingWilayahQuerySchema = t.Object({
+  pw: t.Optional(t.String()),
+});
+
 export const eksekusiClosingBodySchema = t.Object({
   periode: periodeSchema,
-  tanggalJatuhTempo: t.String({ minLength: 8, maxLength: 40, description: 'Format ISO string e.g. 2026-02-20T00:00:00.000Z' }),
+  tanggalJatuhTempo: t.String({
+    minLength: 8,
+    maxLength: 40,
+    description: 'Format ISO string e.g. 2026-02-20T00:00:00.000Z',
+  }),
+  pw: t.Optional(t.String()),
 });
 
 export const bukaBulanBaruBodySchema = t.Object({
   periodeLalu: periodeSchema,
   periodeBaru: periodeSchema,
+  pw: t.Optional(t.String()),
 });
 
 export const postingDatameterBodySchema = t.Object({
   periode: periodeSchema,
+  pw: t.Optional(t.String()),
+});
+
+export const readingDpmReconciliationBodySchema = t.Object({
+  periode: periodeSchema,
+  konfirmasi: t.Literal(true),
+  pw: t.Optional(t.String()),
 });
 
 export const uploadMasterPelangganBodySchema = t.Object({
   periode: periodeSchema,
   csvText: t.String({ minLength: 1 }),
   konfirmasi: t.Optional(t.Boolean()),
+  pw: t.Optional(t.String()),
 });
 
 export const verifikasiStandAngkatBodySchema = t.Object({
@@ -47,6 +65,7 @@ export const inputPasangBaruBodySchema = t.Object({
   jmlPenghuni: t.Optional(t.Number()),
   standAwal: t.Optional(t.Number()),
   periode: t.Optional(periodeSchema),
+  pw: t.Optional(t.String()),
 });
 
 export const inputPerubahanKategoriBodySchema = t.Object({
@@ -60,6 +79,7 @@ export const inputPerubahanKategoriBodySchema = t.Object({
 
 export const simpanBacaanPbpkBodySchema = t.Object({
   periode: periodeSchema,
+  pw: t.Optional(t.String()),
   items: t.Array(
     t.Object({
       nolg: t.String({ minLength: 5 }),
@@ -68,7 +88,7 @@ export const simpanBacaanPbpkBodySchema = t.Object({
       ruteKode: t.Optional(t.String({ minLength: 1 })),
       noUrutRute: t.Optional(t.Integer({ minimum: 1 })),
     }),
-    { minItems: 1 }
+    { minItems: 1 },
   ),
 });
 

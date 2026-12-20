@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Import SPT" }
 
 export default function ImporSPTPage() {
-  return <MenuPage href="/tools/import-spt" />
+  redirect("/import/r-nomor")
 }

@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { bearer } from 'better-auth/plugins';
 import { nextCookies } from 'better-auth/next-js';
 import { db } from '@cater/db';
 import * as schema from '@cater/db';
@@ -209,7 +210,7 @@ export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   baseURL: serverBaseUrl,
   trustedOrigins,
-  plugins: [nextCookies()],
+  plugins: [bearer(), nextCookies()],
 });
 
 export type Session = typeof auth.$Infer.Session.session;

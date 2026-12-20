@@ -4,6 +4,7 @@ import * as React from 'react';
 import { notifyFeedbackToast } from '@/features/penagihan/closing/components/shared';
 import {
   executeClosingPeriode,
+  executeClosingPreviewReadingReconciliation,
   executeSyncPelangganBaru,
   executeUpdateDataPelanggan,
   executeUpdateZonasi,
@@ -542,6 +543,26 @@ export function useClosingWorkflow(
     [actionLoading, periode, fetchAndApplyBundle],
   );
 
+  const handleReconcilePreviewReadings = React.useCallback(async () => {
+    if (actionLoading) return;
+    setActionLoading(true);
+    try {
+      const res = await executeClosingPreviewReadingReconciliation(periode);
+      setFeedback({
+        type: 'success',
+        title: 'Rekonsiliasi Bacaan ke DPM Selesai',
+        message: res.message,
+      });
+      await fetchAndApplyBundle(periode, { force: true });
+    } catch (err) {
+      setFeedback(
+        buildOperatorErrorFeedback(err, 'Gagal Merekonsiliasi Bacaan ke DPM'),
+      );
+    } finally {
+      setActionLoading(false);
+    }
+  }, [actionLoading, periode, fetchAndApplyBundle, setFeedback]);
+
   const handleExecuteStageAction = React.useCallback(
     async (stageId: string) => {
       if (stageId === 'stand-angkat') {
@@ -661,6 +682,7 @@ export function useClosingWorkflow(
     handleEksekusiClosing,
     handleBukaBulanBaru,
     handleVerifikasiStandAngkat,
+    handleReconcilePreviewReadings,
     handleExecuteStageAction,
   };
 }

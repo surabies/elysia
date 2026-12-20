@@ -1,10 +1,12 @@
 export interface OpsiItem {
   value: string;
   label: string;
+  wilayahPelayananKode?: string | null;
 }
 
 export interface RuteKatalogItem {
   kode: string;
+  wilayahPelayananKode: string | null;
   seksiKode: string | null;
   seksiNama: string | null;
   pencatatDefault: string | null;
@@ -32,6 +34,7 @@ export interface DpmRuteDetail {
 
 export interface BuatRutePayload {
   kode: string;
+  wilayahPelayananKode: string;
   seksiKode?: string;
   seksiNama?: string;
   pencatatDefault?: string;
@@ -46,6 +49,7 @@ export interface PelangganItem {
   alamat: string;
   golTarif: string;
   wilayah: string;
+  wilayahPelayananKode?: string | null;
   rute: string;
   tglPasang: string;
 }
@@ -67,12 +71,3 @@ export interface RiwayatMutasiItem {
   lama: PosisiRute;
   inputBy: string;
 }
-
-export const wilayahPelayananOpsi: OpsiItem[] = [
-  { value: "WP 1", label: "WP 1 — Wilayah Pelayanan 1" },
-  { value: "WP 2", label: "WP 2 — Wilayah Pelayanan 2" },
-  { value: "WP 3", label: "WP 3 — Wilayah Pelayanan 3" },
-  { value: "WP 4", label: "WP 4 — Wilayah Pelayanan 4" },
-  { value: "WP 5", label: "WP 5 — Wilayah Pelayanan 5" },
-  { value: "WP 6", label: "WP 6 — Wilayah Pelayanan 6" },
-];

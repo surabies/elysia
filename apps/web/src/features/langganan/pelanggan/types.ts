@@ -58,6 +58,7 @@ export interface UpdateKontakResult {
 
 export interface PelangganDetail {
   nolg: string;
+  wilayahPelayananKode?: string | null;
   nprs?: string | null;
   nama: string;
   alamat: string;

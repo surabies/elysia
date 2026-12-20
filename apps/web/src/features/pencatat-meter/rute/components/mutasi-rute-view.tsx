@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ruteApi } from "../api";
 import type { OpsiItem, PelangganItem, RiwayatMutasiItem } from "../types";
-import { wilayahPelayananOpsi } from "../types";
+import { getWilayahPreference } from "@/lib/wilayah-preference";
 import { FieldSelect } from "./field-select";
 
 type Errors = Partial<Record<"wilayah" | "rute" | "urut", string>>;
@@ -38,9 +38,12 @@ export function MutasiRuteView() {
   const [cariError, setCariError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // 2. Form tujuan mutasi (Default WP 5)
-  const [wilayah, setWilayah] = useState("WP 5");
-  const [wilayahList, setWilayahList] = useState<OpsiItem[]>(wilayahPelayananOpsi);
+  // 2. Form tujuan mutasi; gunakan pilihan global hanya bila diizinkan.
+  const [wilayah, setWilayah] = useState("");
+  const [wilayahList, setWilayahList] = useState<OpsiItem[]>([]);
+  const [wilayahLoading, setWilayahLoading] = useState(true);
+  const [ruteList, setRuteList] = useState<OpsiItem[]>([]);
+  const [ruteLoading, setRuteLoading] = useState(false);
   const [rute, setRute] = useState("");
   const [urut, setUrut] = useState("");
   const [errors, setErrors] = useState<Errors>({});
@@ -52,13 +55,66 @@ export function MutasiRuteView() {
 
   // Muat opsi wilayah dari API client
   useEffect(() => {
-    ruteApi
+    let active = true;
+    void ruteApi
       .getWilayah()
-      .then((opts) => {
-        if (opts.length > 0) setWilayahList(opts);
+      .then((options) => {
+        if (!active) return;
+        const preference = getWilayahPreference();
+        const initialWilayah = options.some(
+          (option) => option.value === preference,
+        )
+          ? preference!
+          : options.length === 1
+            ? options[0]!.value
+            : "";
+        setWilayahList(options);
+        setWilayah(initialWilayah);
       })
-      .catch((err) => console.error("Gagal memuat wilayah:", err));
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat pilihan wilayah pelayanan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setWilayahLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!wilayah) return;
+
+    let active = true;
+    void ruteApi
+      .getRuteTujuan(undefined, wilayah)
+      .then((options) => {
+        if (active) setRuteList(options);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat rute untuk PW tujuan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setRuteLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [wilayah]);
 
   const muatRiwayat = useCallback(async () => {
     setMemuat(true);
@@ -119,6 +175,8 @@ export function MutasiRuteView() {
         setCariError("Pelanggan tidak ditemukan");
       } else {
         setPelanggan(hasil);
+        setRute("");
+        setUrut("");
       }
     } catch (err: any) {
       setCariError(err.message || "Gagal mencari data pelanggan");
@@ -130,7 +188,6 @@ export function MutasiRuteView() {
   const reset = () => {
     setNoPel("");
     setPelanggan(null);
-    setWilayah("WP 5");
     setRute("");
     setUrut("");
     setErrors({});
@@ -182,7 +239,7 @@ export function MutasiRuteView() {
               Mutasi Rute Pelanggan
             </h1>
             <Badge variant="outline" className="font-mono text-label-11">
-              WP 5 Aktif
+              {wilayah ? `${wilayah} Tujuan` : "Pilih PW"}
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground font-sans">
@@ -300,26 +357,38 @@ export function MutasiRuteView() {
               <FieldSelect
                 label="Wilayah Pelayanan Tujuan"
                 value={wilayah}
-                onChange={setWilayah}
+                onChange={(value) => {
+                  setWilayah(value);
+                  setRuteList([]);
+                  setRute("");
+                  setRuteLoading(Boolean(value));
+                }}
                 options={wilayahList}
                 placeholder="Pilih wilayah pelayanan"
-                disabled={!pelanggan}
+                disabled={!pelanggan || wilayahLoading || wilayahList.length === 0}
                 error={errors.wilayah}
               />
+              {!wilayahLoading && wilayahList.length === 0 && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Tidak ada wilayah pelayanan yang tersedia untuk akun ini.
+                </p>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label className="text-xs font-medium text-muted-foreground">Rute Baru</Label>
-                  <Input
-                    value={rute}
-                    onChange={(e) => setRute(e.target.value)}
-                    placeholder="Contoh: BD502"
-                    className="h-9 font-mono uppercase text-xs"
-                    disabled={!pelanggan}
-                    aria-invalid={!!errors.rute}
-                  />
-                  {errors.rute && <p className="text-xs text-destructive">{errors.rute}</p>}
-                </div>
+                <FieldSelect
+                  label="Rute Baru"
+                  value={rute}
+                  onChange={setRute}
+                  options={ruteList}
+                  placeholder={ruteLoading ? "Memuat rute..." : "Pilih rute PW tujuan"}
+                  disabled={!pelanggan || !wilayah || ruteLoading || ruteList.length === 0}
+                  error={errors.rute}
+                />
+                {wilayah && !ruteLoading && ruteList.length === 0 && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Tidak ada rute aktif pada PW tujuan yang dipilih.
+                  </p>
+                )}
                 <div className="grid gap-1.5">
                   <Label className="text-xs font-medium text-muted-foreground">Nomor Urut Baru</Label>
                   <Input

@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Penggabungan Rute" }
 
 export default function PenggabunganRutePage() {
-  return <MenuPage href="/master/gabung" />
+  redirect("/rute/penggabungan")
 }

@@ -8,6 +8,16 @@ import {
   caterBacaMeter,
 } from '@cater/db';
 import {
+  WilayahValidationError,
+  parseWilayahPelayananKodeOrThrow,
+  wilayahPelayananToWpNomor,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+} from '@cater/backend/lib/auth/wilayah-scope';
+import {
   prosesHitungCapaian,
 } from "@cater/backend/domain/capaian/capaian.engine";
 import {
@@ -17,21 +27,67 @@ import {
   CapaianPayloadLengkap,
 } from "@cater/backend/domain/capaian/capaian.types";
 
+function resolveAuthorizedCapaianWilayah(
+  rawWilayahId: string | undefined,
+  scope?: WilayahScopeContext
+): { canonicalPw: WilayahPelayananKode; storageKey: string } {
+  let canonicalPw: WilayahPelayananKode;
+
+  if (rawWilayahId && rawWilayahId.trim()) {
+    canonicalPw = parseWilayahPelayananKodeOrThrow(rawWilayahId, 'wilayah');
+  } else if (scope?.selectedWilayah === 'ALL') {
+    throw new WilayahValidationError(
+      'Pilih satu wilayah pelayanan untuk melihat atau mengubah capaian.',
+      'INVALID_WILAYAH_KODE',
+      400
+    );
+  } else if (scope?.selectedWilayah) {
+    canonicalPw = scope.selectedWilayah;
+  } else if (scope?.primaryWilayah) {
+    canonicalPw = scope.primaryWilayah;
+  } else if (scope && !scope.isCrossWilayah && scope.allowedWilayah.length > 0) {
+    canonicalPw = scope.allowedWilayah[0]!;
+  } else {
+    if (scope && !scope.isCrossWilayah) {
+      assertScopedRecordAccess(scope, null, 'Capaian wilayah pelayanan', 'capaian');
+    }
+    throw new WilayahValidationError(
+      'Pilih satu wilayah pelayanan untuk melihat atau mengubah capaian.',
+      'INVALID_WILAYAH_KODE',
+      400
+    );
+  }
+
+  assertScopedRecordAccess(scope, canonicalPw, 'Capaian wilayah pelayanan', 'capaian');
+
+  // Kompatibel dengan baris capaian_* eksisting yang memakai nomor '1'..'6'
+  const storageKey = wilayahPelayananToWpNomor(canonicalPw);
+  return { canonicalPw, storageKey };
+}
+
 export class CapaianService {
   /**
    * Mendapatkan seluruh data Capaian Pencatatan (Tabel 1, Tabel 2, Ringkasan, dan 5 Grafik)
+   * Terisolasi murni per wilayah pelayanan (`cater_baca_meter.wilayah_pelayanan_kode = canonicalPw`)
+   * dan tidak mengarang target PW5 (22.400 SL) untuk wilayah lain yang belum memiliki target.
    */
   static async getCapaian(
-    wilayahId: string = '5',
-    tahun: number = 2026
+    wilayahId?: string,
+    tahun: number = 2026,
+    scope?: WilayahScopeContext
   ): Promise<CapaianPayloadLengkap> {
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      wilayahId,
+      scope
+    );
+
     // 1. Ambil atau inisialisasi pengaturan
     let setting = await db
       .select()
       .from(capaianPengaturan)
       .where(
         and(
-          eq(capaianPengaturan.wilayahId, wilayahId),
+          eq(capaianPengaturan.wilayahId, storageKey),
           eq(capaianPengaturan.tahun, tahun)
         )
       )
@@ -39,15 +95,16 @@ export class CapaianService {
       .then((res) => res[0]);
 
     if (!setting) {
-      const id = `${wilayahId}-${tahun}`;
+      const id = `${storageKey}-${tahun}`;
       const [inserted] = await db
         .insert(capaianPengaturan)
         .values({
           id,
-          wilayahId,
+          wilayahId: storageKey,
           tahun,
           hariAcuanLps: 30,
         })
+        .onConflictDoNothing()
         .returning();
       setting = inserted;
     }
@@ -56,29 +113,28 @@ export class CapaianService {
       hariAcuanLps: setting?.hariAcuanLps || 30,
     };
 
-    // 2. Ambil target bulanan
+    // 2. Ambil target bulanan (default 0 untuk PW yang belum memiliki target resmi, BUKAN angka PW5!)
     let targets = await db
       .select()
       .from(capaianTargetBulanan)
       .where(
         and(
-          eq(capaianTargetBulanan.wilayahId, wilayahId),
+          eq(capaianTargetBulanan.wilayahId, storageKey),
           eq(capaianTargetBulanan.tahun, tahun)
         )
       )
       .orderBy(capaianTargetBulanan.bulan);
 
-    // Inisialisasi default 12 bulan jika belum ada
     if (targets.length === 0) {
       const defaultTargets = [];
       for (let b = 1; b <= 12; b++) {
         defaultTargets.push({
-          id: `${wilayahId}-${tahun}-${b}`,
-          wilayahId,
+          id: `${storageKey}-${tahun}-${b}`,
+          wilayahId: storageKey,
           tahun,
           bulan: b,
-          targetSl: 22400 + b * 20,
-          targetM3: '345000',
+          targetSl: 0,
+          targetM3: '0',
           versi: 1,
           diubahOleh: 'SYSTEM',
         });
@@ -86,7 +142,20 @@ export class CapaianService {
       targets = await db
         .insert(capaianTargetBulanan)
         .values(defaultTargets)
+        .onConflictDoNothing()
         .returning();
+      if (targets.length === 0) {
+        targets = await db
+          .select()
+          .from(capaianTargetBulanan)
+          .where(
+            and(
+              eq(capaianTargetBulanan.wilayahId, storageKey),
+              eq(capaianTargetBulanan.tahun, tahun)
+            )
+          )
+          .orderBy(capaianTargetBulanan.bulan);
+      }
     }
 
     // 3. Ambil realisasi bulanan (Bulan 0 s.d 12)
@@ -95,19 +164,18 @@ export class CapaianService {
       .from(capaianRealisasiBulanan)
       .where(
         and(
-          eq(capaianRealisasiBulanan.wilayahId, wilayahId),
+          eq(capaianRealisasiBulanan.wilayahId, storageKey),
           eq(capaianRealisasiBulanan.tahun, tahun)
         )
       )
       .orderBy(capaianRealisasiBulanan.bulan);
 
-    // Inisialisasi default jika belum ada sama sekali
     if (realisasis.length === 0) {
       const defaultRealisasi = [];
       for (let b = 0; b <= 12; b++) {
         defaultRealisasi.push({
-          id: `${wilayahId}-${tahun}-${b}`,
-          wilayahId,
+          id: `${storageKey}-${tahun}-${b}`,
+          wilayahId: storageKey,
           tahun,
           bulan: b,
           realisasiSl: 0,
@@ -120,10 +188,23 @@ export class CapaianService {
       realisasis = await db
         .insert(capaianRealisasiBulanan)
         .values(defaultRealisasi)
+        .onConflictDoNothing()
         .returning();
+      if (realisasis.length === 0) {
+        realisasis = await db
+          .select()
+          .from(capaianRealisasiBulanan)
+          .where(
+            and(
+              eq(capaianRealisasiBulanan.wilayahId, storageKey),
+              eq(capaianRealisasiBulanan.tahun, tahun)
+            )
+          )
+          .orderBy(capaianRealisasiBulanan.bulan);
+      }
     }
 
-    // 4. Sinkronisasi data aktual dari cater_baca_meter untuk bulan yang tidak dikunci
+    // 4. Sinkronisasi data aktual dari cater_baca_meter KHUSUS untuk wilayah pelayanan ini (`canonicalPw`)
     for (const r of realisasis) {
       if (r.bulan >= 1 && !r.dikunci) {
         const thbl = `${tahun}${String(r.bulan).padStart(2, '0')}`;
@@ -133,32 +214,37 @@ export class CapaianService {
             totalM3: sql<number>`coalesce(sum(coalesce(${caterBacaMeter.pakaiM3Revisi}, ${caterBacaMeter.pakaiM3})), 0)::float`,
           })
           .from(caterBacaMeter)
-          .where(eq(caterBacaMeter.thbl, thbl))
+          .where(
+            and(
+              eq(caterBacaMeter.thbl, thbl),
+              eq(caterBacaMeter.wilayahPelayananKode, canonicalPw)
+            )
+          )
           .then((res) => res[0]);
 
-        if (summary && summary.totalSl > 0) {
-          if (
-            r.realisasiSl !== summary.totalSl ||
-            Number(r.realisasiM3) !== Number(summary.totalM3)
-          ) {
-            await db
-              .update(capaianRealisasiBulanan)
-              .set({
-                realisasiSl: summary.totalSl,
-                realisasiM3: String(summary.totalM3),
-                sumber: 'OTOMATIS',
-                updatedAt: new Date(),
-              })
-              .where(eq(capaianRealisasiBulanan.id, r.id));
+        const actualSl = summary?.totalSl ?? 0;
+        const actualM3 = summary?.totalM3 ?? 0;
 
-            r.realisasiSl = summary.totalSl;
-            r.realisasiM3 = String(summary.totalM3);
-          }
+        if (
+          r.sumber === 'OTOMATIS' &&
+          (r.realisasiSl !== actualSl || Number(r.realisasiM3) !== Number(actualM3))
+        ) {
+          await db
+            .update(capaianRealisasiBulanan)
+            .set({
+              realisasiSl: actualSl,
+              realisasiM3: String(actualM3),
+              sumber: 'OTOMATIS',
+              updatedAt: new Date(),
+            })
+            .where(eq(capaianRealisasiBulanan.id, r.id));
+
+          r.realisasiSl = actualSl;
+          r.realisasiM3 = String(actualM3);
         }
       }
     }
 
-    // 5. Transformasi ke format Domain Engine
     const targetItems: TargetBulananItem[] = targets.map((t) => ({
       bulan: t.bulan,
       targetSl: t.targetSl,
@@ -175,9 +261,8 @@ export class CapaianService {
       dikunci: r.dikunci,
     }));
 
-    // 6. Jalankan Pure Domain Engine
     return prosesHitungCapaian(
-      wilayahId,
+      canonicalPw,
       tahun,
       targetItems,
       realisasiItems,
@@ -185,21 +270,20 @@ export class CapaianService {
     );
   }
 
-  /**
-   * Mengubah target bulanan individual (dengan optimistic locking)
-   */
-  static async updateTarget(data: {
-    wilayahId: string;
-    tahun: number;
-    bulan: number;
-    targetSl: number;
-    targetM3: number;
-    versi?: number;
-    catatan?: string;
-    diubahOleh?: string;
-  }): Promise<CapaianPayloadLengkap> {
+  static async updateTarget(
+    data: {
+      wilayahId: string;
+      tahun: number;
+      bulan: number;
+      targetSl: number;
+      targetM3: number;
+      versi?: number;
+      catatan?: string;
+      diubahOleh?: string;
+    },
+    scope?: WilayahScopeContext
+  ): Promise<CapaianPayloadLengkap> {
     const {
-      wilayahId,
       tahun,
       bulan,
       targetSl,
@@ -208,13 +292,23 @@ export class CapaianService {
       catatan,
       diubahOleh = 'OPERATOR',
     } = data;
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      data.wilayahId,
+      scope
+    );
 
-    const id = `${wilayahId}-${tahun}-${bulan}`;
+    const id = `${storageKey}-${tahun}-${bulan}`;
 
     const existing = await db
       .select()
       .from(capaianTargetBulanan)
-      .where(eq(capaianTargetBulanan.id, id))
+      .where(
+        and(
+          eq(capaianTargetBulanan.wilayahId, storageKey),
+          eq(capaianTargetBulanan.tahun, tahun),
+          eq(capaianTargetBulanan.bulan, bulan)
+        )
+      )
       .limit(1)
       .then((res) => res[0]);
 
@@ -232,7 +326,7 @@ export class CapaianService {
       .insert(capaianTargetBulanan)
       .values({
         id,
-        wilayahId,
+        wilayahId: storageKey,
         tahun,
         bulan,
         targetSl,
@@ -258,38 +352,41 @@ export class CapaianService {
         },
       });
 
-    // Catat ke audit log
     await db.insert(capaianRiwayat).values({
       id: crypto.randomUUID(),
-      wilayahId,
+      wilayahId: storageKey,
       tahun,
       aksi: 'UPDATE_TARGET',
       dataSebelum: existing ? existing : null,
-      dataSesudah: { bulan, targetSl, targetM3, versi: nextVersi },
+      dataSesudah: { wilayah: canonicalPw, bulan, targetSl, targetM3, versi: nextVersi },
       diubahOleh,
     });
 
-    return this.getCapaian(wilayahId, tahun);
+    return this.getCapaian(canonicalPw, tahun, scope);
   }
 
-  /**
-   * Bulk update target bulanan (misal saat paste dari Excel)
-   */
-  static async bulkUpdateTarget(data: {
-    wilayahId: string;
-    tahun: number;
-    items: Array<{ bulan: number; targetSl: number; targetM3: number }>;
-    diubahOleh?: string;
-  }): Promise<CapaianPayloadLengkap> {
-    const { wilayahId, tahun, items, diubahOleh = 'OPERATOR' } = data;
+  static async bulkUpdateTarget(
+    data: {
+      wilayahId: string;
+      tahun: number;
+      items: Array<{ bulan: number; targetSl: number; targetM3: number }>;
+      diubahOleh?: string;
+    },
+    scope?: WilayahScopeContext
+  ): Promise<CapaianPayloadLengkap> {
+    const { tahun, items, diubahOleh = 'OPERATOR' } = data;
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      data.wilayahId,
+      scope
+    );
 
     for (const item of items) {
-      const id = `${wilayahId}-${tahun}-${item.bulan}`;
+      const id = `${storageKey}-${tahun}-${item.bulan}`;
       await db
         .insert(capaianTargetBulanan)
         .values({
           id,
-          wilayahId,
+          wilayahId: storageKey,
           tahun,
           bulan: item.bulan,
           targetSl: item.targetSl,
@@ -316,32 +413,31 @@ export class CapaianService {
 
     await db.insert(capaianRiwayat).values({
       id: crypto.randomUUID(),
-      wilayahId,
+      wilayahId: storageKey,
       tahun,
       aksi: 'BULK_UPDATE_TARGET',
       dataSebelum: null,
-      dataSesudah: { jumlahBulan: items.length, items },
+      dataSesudah: { wilayah: canonicalPw, jumlahBulan: items.length, items },
       diubahOleh,
     });
 
-    return this.getCapaian(wilayahId, tahun);
+    return this.getCapaian(canonicalPw, tahun, scope);
   }
 
-  /**
-   * Mengubah realisasi manual (misal Des tahun lalu atau override)
-   */
-  static async updateRealisasi(data: {
-    wilayahId: string;
-    tahun: number;
-    bulan: number;
-    realisasiSl: number;
-    realisasiM3: number;
-    sumber?: 'MANUAL' | 'OTOMATIS';
-    dikunci?: boolean;
-    diubahOleh?: string;
-  }): Promise<CapaianPayloadLengkap> {
+  static async updateRealisasi(
+    data: {
+      wilayahId: string;
+      tahun: number;
+      bulan: number;
+      realisasiSl: number;
+      realisasiM3: number;
+      sumber?: 'MANUAL' | 'OTOMATIS';
+      dikunci?: boolean;
+      diubahOleh?: string;
+    },
+    scope?: WilayahScopeContext
+  ): Promise<CapaianPayloadLengkap> {
     const {
-      wilayahId,
       tahun,
       bulan,
       realisasiSl,
@@ -350,13 +446,23 @@ export class CapaianService {
       dikunci = true,
       diubahOleh = 'OPERATOR',
     } = data;
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      data.wilayahId,
+      scope
+    );
 
-    const id = `${wilayahId}-${tahun}-${bulan}`;
+    const id = `${storageKey}-${tahun}-${bulan}`;
 
     const existing = await db
       .select()
       .from(capaianRealisasiBulanan)
-      .where(eq(capaianRealisasiBulanan.id, id))
+      .where(
+        and(
+          eq(capaianRealisasiBulanan.wilayahId, storageKey),
+          eq(capaianRealisasiBulanan.tahun, tahun),
+          eq(capaianRealisasiBulanan.bulan, bulan)
+        )
+      )
       .limit(1)
       .then((res) => res[0]);
 
@@ -364,7 +470,7 @@ export class CapaianService {
       .insert(capaianRealisasiBulanan)
       .values({
         id,
-        wilayahId,
+        wilayahId: storageKey,
         tahun,
         bulan,
         realisasiSl,
@@ -392,31 +498,34 @@ export class CapaianService {
 
     await db.insert(capaianRiwayat).values({
       id: crypto.randomUUID(),
-      wilayahId,
+      wilayahId: storageKey,
       tahun,
       aksi: 'UPDATE_REALISASI',
       dataSebelum: existing || null,
-      dataSesudah: { bulan, realisasiSl, realisasiM3, sumber, dikunci },
+      dataSesudah: { wilayah: canonicalPw, bulan, realisasiSl, realisasiM3, sumber, dikunci },
       diubahOleh,
     });
 
-    return this.getCapaian(wilayahId, tahun);
+    return this.getCapaian(canonicalPw, tahun, scope);
   }
 
-  /**
-   * Sinkronisasi otomatis dari transaksi fisik `cater_baca_meter`
-   */
   static async syncOtomatis(
-    wilayahId: string = '5',
+    wilayahId?: string,
     tahun: number = 2026,
-    diubahOleh: string = 'OPERATOR'
+    diubahOleh: string = 'OPERATOR',
+    scope?: WilayahScopeContext
   ): Promise<CapaianPayloadLengkap> {
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      wilayahId,
+      scope
+    );
+
     const realisasis = await db
       .select()
       .from(capaianRealisasiBulanan)
       .where(
         and(
-          eq(capaianRealisasiBulanan.wilayahId, wilayahId),
+          eq(capaianRealisasiBulanan.wilayahId, storageKey),
           eq(capaianRealisasiBulanan.tahun, tahun)
         )
       );
@@ -424,7 +533,7 @@ export class CapaianService {
     let updatedCount = 0;
     for (let b = 1; b <= 12; b++) {
       const existing = realisasis.find((r) => r.bulan === b);
-      if (existing && existing.dikunci) continue; // Jangan timpa jika dikunci
+      if (existing && existing.dikunci) continue;
 
       const thbl = `${tahun}${String(b).padStart(2, '0')}`;
       const summary = await db
@@ -433,18 +542,23 @@ export class CapaianService {
           totalM3: sql<number>`coalesce(sum(coalesce(${caterBacaMeter.pakaiM3Revisi}, ${caterBacaMeter.pakaiM3})), 0)::float`,
         })
         .from(caterBacaMeter)
-        .where(eq(caterBacaMeter.thbl, thbl))
+        .where(
+          and(
+            eq(caterBacaMeter.thbl, thbl),
+            eq(caterBacaMeter.wilayahPelayananKode, canonicalPw)
+          )
+        )
         .then((res) => res[0]);
 
       const sl = summary ? summary.totalSl : 0;
       const m3 = summary ? summary.totalM3 : 0;
 
-      const id = `${wilayahId}-${tahun}-${b}`;
+      const id = `${storageKey}-${tahun}-${b}`;
       await db
         .insert(capaianRealisasiBulanan)
         .values({
           id,
-          wilayahId,
+          wilayahId: storageKey,
           tahun,
           bulan: b,
           realisasiSl: sl,
@@ -473,33 +587,37 @@ export class CapaianService {
 
     await db.insert(capaianRiwayat).values({
       id: crypto.randomUUID(),
-      wilayahId,
+      wilayahId: storageKey,
       tahun,
       aksi: 'SYNC_OTOMATIS',
       dataSebelum: null,
-      dataSesudah: { updatedCount },
+      dataSesudah: { wilayah: canonicalPw, updatedCount },
       diubahOleh,
     });
 
-    return this.getCapaian(wilayahId, tahun);
+    return this.getCapaian(canonicalPw, tahun, scope);
   }
 
-  /**
-   * Mengubah pengaturan (misal hariAcuanLps)
-   */
-  static async updatePengaturan(data: {
-    wilayahId: string;
-    tahun: number;
-    hariAcuanLps: number;
-  }): Promise<CapaianPayloadLengkap> {
-    const { wilayahId, tahun, hariAcuanLps } = data;
-    const id = `${wilayahId}-${tahun}`;
+  static async updatePengaturan(
+    data: {
+      wilayahId: string;
+      tahun: number;
+      hariAcuanLps: number;
+    },
+    scope?: WilayahScopeContext
+  ): Promise<CapaianPayloadLengkap> {
+    const { tahun, hariAcuanLps } = data;
+    const { canonicalPw, storageKey } = resolveAuthorizedCapaianWilayah(
+      data.wilayahId,
+      scope
+    );
+    const id = `${storageKey}-${tahun}`;
 
     await db
       .insert(capaianPengaturan)
       .values({
         id,
-        wilayahId,
+        wilayahId: storageKey,
         tahun,
         hariAcuanLps,
         updatedAt: new Date(),
@@ -512,19 +630,21 @@ export class CapaianService {
         },
       });
 
-    return this.getCapaian(wilayahId, tahun);
+    return this.getCapaian(canonicalPw, tahun, scope);
   }
 
-  /**
-   * Mengambil riwayat perubahan audit log
-   */
-  static async getRiwayat(wilayahId: string, tahun: number) {
+  static async getRiwayat(
+    wilayahId: string | undefined,
+    tahun: number,
+    scope?: WilayahScopeContext
+  ) {
+    const { storageKey } = resolveAuthorizedCapaianWilayah(wilayahId, scope);
     return db
       .select()
       .from(capaianRiwayat)
       .where(
         and(
-          eq(capaianRiwayat.wilayahId, wilayahId),
+          eq(capaianRiwayat.wilayahId, storageKey),
           eq(capaianRiwayat.tahun, tahun)
         )
       )

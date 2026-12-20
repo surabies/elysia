@@ -60,10 +60,19 @@ export interface ClosingErrorResponse {
  *   pesan operator dari service lama tetap tampil.
  * - `Error` biasa pada operasi baca  -> 500 generik.
  */
+import { WilayahValidationError } from '@cater/types';
+
 export function toClosingErrorResponse(
   error: unknown,
   method: string,
 ): ClosingErrorResponse {
+  if (error instanceof WilayahValidationError) {
+    return {
+      status: error.statusCode,
+      body: { success: false, error: error.message, code: error.code },
+    };
+  }
+
   if (error instanceof ClosingError) {
     return {
       status: error.status,

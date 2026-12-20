@@ -65,7 +65,7 @@ export function TarifAirView() {
     let aktif = true;
     async function muatData() {
       try {
-        const res = await fetch('/api/public/pengaturan');
+        const res = await fetch('/api/pengaturan');
         if (!res.ok) return;
         const json = await res.json();
         if (aktif && json.success && json.data?.strukturTarif) {

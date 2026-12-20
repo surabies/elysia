@@ -299,9 +299,18 @@ export function ImportRNomorView() {
         startedAtMs,
         completedAtMs: Date.now(),
       });
-      toast.success(
-        `Berhasil memproses pemutusan untuk ${stats.sukses} rekening R-Nomor!`,
-      );
+      if (stats.gagal > 0) {
+        const description = `${stats.sukses} berhasil, ${stats.gagal} gagal.`;
+        if (stats.sukses > 0) {
+          toast.warning("Impor R-Nomor selesai dengan kegagalan", { description });
+        } else {
+          toast.error("Impor R-Nomor gagal", { description });
+        }
+      } else {
+        toast.success(
+          `Berhasil memproses pemutusan untuk ${stats.sukses} rekening R-Nomor!`,
+        );
+      }
     } catch (error) {
       const msg = getErrorMessage(
         error,

@@ -81,20 +81,14 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
   const [isLoading, setIsLoading] = React.useState(Boolean(idEdit))
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
-  // Mode Penayangan (Iklan Promo vs Dokumentasi Wilayah 5 vs Gangguan Teknis)
+  // Mode Penayangan (Iklan Promo vs Dokumentasi Wilayah vs Gangguan Teknis)
   const [mode, setMode] = React.useState<ContentMode>(
     dokumentasiAwal ? 'DOKUMENTASI_WILAYAH' : 'IKLAN_PROMO'
   )
 
   // Form State Utama
-  const [judul, setJudul] = React.useState(
-    dokumentasiAwal ? 'Pemeliharaan Jaringan Pipa & Flushing Zona Wilayah 5' : ''
-  )
-  const [ringkasan, setRingkasan] = React.useState(
-    dokumentasiAwal
-      ? 'Aksi nyata tim teknisi Pelayanan Wilayah 5 Perumda Tirtawening Kota Bandung dalam pemeliharaan berkala kualitas air bersih.'
-      : ''
-  )
+  const [judul, setJudul] = React.useState('')
+  const [ringkasan, setRingkasan] = React.useState('')
   const [kategori, setKategori] = React.useState<KategoriBroadcast>(
     dokumentasiAwal ? 'KEGIATAN' : 'EVENT'
   )
@@ -103,42 +97,22 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
   const [prioritas, setPrioritas] = React.useState<'TINGGI' | 'SEDANG' | 'NORMAL'>('NORMAL')
   const [waktuMulai, setWaktuMulai] = React.useState('Hari ini')
   const [estimasiSelesai, setEstimasiSelesai] = React.useState('30 November 2026')
-  const [penyebab, setPenyebab] = React.useState(
-    dokumentasiAwal
-      ? 'Pemeliharaan preventif kualitas air bersih zona timur & selatan Kota Bandung.'
-      : ''
-  )
-  const [dampak, setDampak] = React.useState(
-    dokumentasiAwal
-      ? 'Tekanan air stabil dan kejernihan air bersih di persil warga meningkat.'
-      : ''
-  )
-  const [tindakanPenanganan, setTindakanPenanganan] = React.useState(
-    dokumentasiAwal
-      ? 'Tim teknisi Wilayah 5 melakukan flushing wash-out pada 4 titik persilangan pipa distribusi.'
-      : ''
-  )
-  const [kecamatanInput, setKecamatanInput] = React.useState(
-    dokumentasiAwal ? 'Kiaracondong, Rancasari' : 'Kiaracondong, Batununggal, Rancasari, Buahbatu'
-  )
-  const [kontakNomor, setKontakNomor] = React.useState(
-    dokumentasiAwal ? '0811-222-7775' : '0811-222-7771'
-  )
+  const [penyebab, setPenyebab] = React.useState('')
+  const [dampak, setDampak] = React.useState('')
+  const [tindakanPenanganan, setTindakanPenanganan] = React.useState('')
+  const [kecamatanInput, setKecamatanInput] = React.useState('')
+  const [kontakNomor, setKontakNomor] = React.useState('')
 
   // Kanal & Visibilitas
   const [aktif, setAktif] = React.useState(true)
   const [tampilkanDiSpotlight, setTampilkanDiSpotlight] = React.useState(!dokumentasiAwal)
   const [tampilkanDiTicker, setTampilkanDiTicker] = React.useState(true)
-  const [lokasiWilayah, setLokasiWilayah] = React.useState(
-    dokumentasiAwal
-      ? 'Pelayanan Wilayah 5 (Kiaracondong, Batununggal, Rancasari, Buahbatu)'
-      : 'Pelayanan Wilayah 5'
-  )
+  const [lokasiWilayah, setLokasiWilayah] = React.useState('')
   const [urutan, setUrutan] = React.useState(0)
 
   // Media Utama & Galeri Multi-Foto (Mendukung Cloudinary & URL)
   const [gambarUtama, setGambarUtama] = React.useState(
-    dokumentasiAwal ? '/images/benefits/reaksi-cepat.webp.png' : '/images/promo-gebyar-pasang-baru.svg'
+    dokumentasiAwal ? '' : '/images/promo-gebyar-pasang-baru.svg'
   )
   const [gambarUtamaPublicId, setGambarUtamaPublicId] = React.useState<string | undefined>(undefined)
   const [tipeGambarUtama, setTipeGambarUtama] = React.useState<TipeMediaBroadcast>(
@@ -176,16 +150,16 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
       setKategori('KEGIATAN')
       setTipeGambarUtama('FOTO_KEGIATAN')
       setTampilkanDiSpotlight(false)
-      setLokasiWilayah('Pelayanan Wilayah 5 (Kiaracondong, Batununggal, Rancasari, Buahbatu)')
       if (!idEdit) {
-        setJudul('Pemeliharaan Jaringan Pipa & Flushing Zona Wilayah 5')
-        setRingkasan('Aksi nyata tim teknisi Pelayanan Wilayah 5 Perumda Tirtawening Kota Bandung dalam pemeliharaan berkala kualitas air bersih.')
-        setGambarUtama('/images/benefits/reaksi-cepat.webp.png')
-        setPenyebab('Pemeliharaan preventif kualitas air bersih zona timur & selatan Kota Bandung.')
-        setDampak('Tekanan air stabil dan kejernihan air bersih di persil warga meningkat.')
-        setTindakanPenanganan('Tim teknisi Wilayah 5 melakukan flushing wash-out pada 4 titik persilangan pipa distribusi.')
-        setKecamatanInput('Kiaracondong, Rancasari')
-        setKontakNomor('0811-222-7775')
+        setJudul('')
+        setRingkasan('')
+        setGambarUtama('')
+        setPenyebab('')
+        setDampak('')
+        setTindakanPenanganan('')
+        setKecamatanInput('')
+        setKontakNomor('')
+        setLokasiWilayah('')
       }
     } else if (targetMode === 'IKLAN_PROMO') {
       setKategori('EVENT')
@@ -400,7 +374,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
         ? {
             label:
               mode === 'DOKUMENTASI_WILAYAH'
-                ? 'Posko Layanan Wilayah 5'
+                ? 'Kontak Layanan'
                 : mode === 'IKLAN_PROMO'
                 ? 'Konsultasi Layanan Pelanggan'
                 : 'Layanan Tangki Air Darurat',
@@ -412,7 +386,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
       gambarUtamaPublicId: gambarUtamaPublicId || undefined,
       tipeGambarUtama,
       galeriMedia: semuaFoto,
-      lokasiWilayah: lokasiWilayah.trim() || 'Pelayanan Wilayah 5',
+      lokasiWilayah: lokasiWilayah.trim(),
       promoDetails:
         mode === 'IKLAN_PROMO'
           ? {
@@ -451,26 +425,10 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
         toast.success('Konten baru berhasil diterbitkan!')
       }
 
-      // Update local storage cache untuk instant feedback di client
-      try {
-        const cached = localStorage.getItem('elysia_broadcast_items')
-        let items: BroadcastGangguanItem[] = cached ? JSON.parse(cached) : []
-        if (idEdit) {
-          items = items.map((it) => (it.id === idEdit ? { ...it, ...payload } : it))
-        } else {
-          items.unshift({ ...payload, id: `bc-${Date.now().toString().slice(-6)}` } as BroadcastGangguanItem)
-        }
-        localStorage.setItem('elysia_broadcast_items', JSON.stringify(items))
-        window.dispatchEvent(new Event('elysia:broadcast-updated'))
-      } catch (error) {
-        console.warn('[BROADCAST_CACHE_WRITE]', error)
-      }
-
       router.push('/broadcast')
     } catch (err: any) {
-      console.warn('[SIMPAN_KONTEN_WARN]', err)
-      toast.warning('Konten disimpan ke browser cache lokal (server offline)')
-      router.push('/broadcast')
+      console.error('[SIMPAN_KONTEN_ERR]', err)
+      toast.error(err instanceof Error ? err.message : 'Konten gagal disimpan ke server.')
     } finally {
       setIsSubmitting(false)
     }
@@ -496,7 +454,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
             {idEdit
               ? `Edit Konten: ${judul || idEdit}`
               : mode === 'DOKUMENTASI_WILAYAH'
-              ? 'Tambah Dokumentasi Kegiatan Pelayanan Wilayah 5'
+              ? 'Tambah Dokumentasi Kegiatan Wilayah'
               : mode === 'IKLAN_PROMO'
               ? 'Buat Materi Banner Iklan & Promosi Warga'
               : 'Buat Siaran Gangguan & Info Pemeliharaan'}
@@ -562,7 +520,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
             </div>
           </div>
 
-          {/* Opsi 2: Dokumentasi Wilayah 5 */}
+          {/* Opsi 2: Dokumentasi Wilayah */}
           <div
             onClick={() => handleGantiMode('DOKUMENTASI_WILAYAH')}
             className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-start gap-3.5 select-none ${
@@ -576,11 +534,11 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
             </div>
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-copy-14 font-bold text-foreground">Dokumentasi Wilayah 5</span>
+                <span className="text-copy-14 font-bold text-foreground">Dokumentasi Wilayah</span>
                 {mode === 'DOKUMENTASI_WILAYAH' && <span className="size-2 rounded-full bg-emerald-600 animate-pulse" />}
               </div>
               <p className="text-[11px] text-muted-foreground leading-snug">
-                Galeri foto aksi teknisi, pemeliharaan pipa, tera meter, dan pelayanan Pelayanan Wilayah 5.
+                Galeri foto aksi teknisi, pemeliharaan pipa, tera meter, dan pelayanan wilayah.
               </p>
             </div>
           </div>
@@ -764,7 +722,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   <Input
                     value={lokasiWilayah}
                     onChange={(e) => setLokasiWilayah(e.target.value)}
-                    placeholder="Contoh: Pelayanan Wilayah 5 (Kiaracondong, Batununggal, Rancasari)"
+                    placeholder="Contoh: KA · lokasi kegiatan"
                     className="text-copy-13"
                   />
                   <p className="text-[11px] text-muted-foreground">
@@ -802,7 +760,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   id="judul"
                   placeholder={
                     mode === 'DOKUMENTASI_WILAYAH'
-                      ? 'Contoh: Pemeliharaan Pipa Transmisi & Normalisasi Aliran Zona Kiaracondong'
+                      ? 'Contoh: Pemeliharaan pipa dan pemulihan aliran di zona layanan'
                       : mode === 'IKLAN_PROMO'
                       ? 'Contoh: Promo Gebyar Sambungan Baru 2026'
                       : 'Contoh: Pekerjaan Darurat Sambungan Pipa Ø 400mm'
@@ -823,7 +781,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   rows={3}
                   placeholder={
                     mode === 'DOKUMENTASI_WILAYAH'
-                      ? 'Jelaskan ringkasan pekerjaan lapangan yang telah dikerjakan oleh tim teknisi Wilayah 5...'
+                      ? 'Jelaskan ringkasan pekerjaan lapangan yang telah dikerjakan...'
                       : 'Jelaskan penawaran atau informasi secara ringkas dan komunikatif kepada warga...'
                   }
                   value={ringkasan}
@@ -977,13 +935,13 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
             </Card>
           )}
 
-          {/* CARD 3 KHUSUS DOKUMENTASI WILAYAH 5 */}
+          {/* CARD 3 KHUSUS DOKUMENTASI WILAYAH */}
           {mode === 'DOKUMENTASI_WILAYAH' && (
             <Card className="border-border bg-card shadow-2xs">
               <CardHeader className="pb-3.5 border-b border-border/60">
                 <div className="flex items-center gap-2">
                   <Camera className="size-4 text-emerald-600" />
-                  <CardTitle className="text-heading-15">3. Rincian Pelaksanaan Lapangan Wilayah 5</CardTitle>
+                  <CardTitle className="text-heading-15">3. Rincian Pelaksanaan Lapangan</CardTitle>
                 </div>
                 <CardDescription>
                   Detail teknis latar belakang, manfaat bagi warga, dan aksi lapangan teknisi.
@@ -997,7 +955,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   <Textarea
                     id="penyebab"
                     rows={2}
-                    placeholder="Contoh: Program pemeliharaan preventif pengurasan pipa distribusi sekunder zona Kiaracondong..."
+                    placeholder="Contoh: Program pemeliharaan preventif pipa distribusi..."
                     value={penyebab}
                     onChange={(e) => setPenyebab(e.target.value)}
                     className="text-copy-13 resize-none"
@@ -1020,12 +978,12 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
 
                 <div className="space-y-1.5">
                   <Label htmlFor="tindakanPenanganan" className="text-copy-12 font-medium">
-                    Tindakan &amp; Pekerjaan Teknisi Wilayah 5:
+                    Tindakan &amp; Pekerjaan Teknisi:
                   </Label>
                   <Textarea
                     id="tindakanPenanganan"
                     rows={3}
-                    placeholder="Contoh: Tim teknisi Wilayah 5 melakukan pembukaan wash-out valve pipa 4 titik persilangan serta uji kekeruhan air di laboratorium..."
+                    placeholder="Contoh: Uraikan tindakan yang benar-benar dilakukan dan hasil pemeriksaannya..."
                     value={tindakanPenanganan}
                     onChange={(e) => setTindakanPenanganan(e.target.value)}
                     className="text-copy-13 resize-none"
@@ -1038,7 +996,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   </Label>
                   <Input
                     id="kecamatanInput"
-                    placeholder="Contoh: Kiaracondong, Rancasari, Batununggal"
+                    placeholder="Contoh: Kecamatan A, Kecamatan B"
                     value={kecamatanInput}
                     onChange={(e) => setKecamatanInput(e.target.value)}
                     className="text-copy-13"
@@ -1159,7 +1117,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
               <div className="flex items-center justify-between">
                 <CardTitle className="text-heading-15">
                   {mode === 'DOKUMENTASI_WILAYAH'
-                    ? 'Foto Sampul Kegiatan Wilayah 5'
+                    ? 'Foto Sampul Kegiatan Wilayah'
                     : mode === 'IKLAN_PROMO'
                     ? 'Brosur Utama / Flyer Promosi'
                     : 'Foto Lapangan / Peta Skematik'}
@@ -1334,7 +1292,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                   <span>
                     Pratinjau Tampilan Warga:{' '}
                     {mode === 'DOKUMENTASI_WILAYAH'
-                      ? 'Dokumentasi Wilayah 5'
+                      ? 'Dokumentasi Wilayah'
                       : mode === 'IKLAN_PROMO'
                       ? 'Spotlight Iklan'
                       : 'Siaran Gangguan'}
@@ -1395,7 +1353,7 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                     <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1.5 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-medium text-white border border-white/10 shadow-xs">
                       <MapPin className="size-2.5 text-emerald-400" />
                       <span className="truncate max-w-[190px]">
-                        {lokasiWilayah || 'Pelayanan Wilayah 5'}
+                        {lokasiWilayah || 'Lokasi belum diisi'}
                       </span>
                     </div>
 
@@ -1465,11 +1423,11 @@ export function BroadcastFormPage({ idEdit, kategoriAwal }: BroadcastFormPagePro
                     </div>
 
                     <h4 className="text-copy-15 font-bold text-neutral-900 line-clamp-2 leading-snug">
-                      {judul || 'Judul Kegiatan Lapangan Wilayah 5'}
+                      {judul || 'Judul Kegiatan Lapangan'}
                     </h4>
 
                     <p className="text-copy-12 text-neutral-600 line-clamp-2 leading-relaxed">
-                      {ringkasan || 'Ringkasan tindakan teknisi Pelayanan Wilayah 5 akan tampil di sini...'}
+                      {ringkasan || 'Ringkasan kegiatan akan tampil di sini...'}
                     </p>
                   </div>
 

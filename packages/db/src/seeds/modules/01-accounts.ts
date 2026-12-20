@@ -494,7 +494,16 @@ export const SEED_OFFICIAL_ROSTER: SeedAccountDef[] = [
 ];
 
 export async function seedAccounts(defaultPassword?: string) {
-  const effectiveDefaultPassword = defaultPassword || 'wiskaprayoga12';
+  const effectiveDefaultPassword = defaultPassword;
+  if (
+    !effectiveDefaultPassword ||
+    effectiveDefaultPassword.trim().length < 12 ||
+    /(change[-_ ]?me|example|password)/i.test(effectiveDefaultPassword)
+  ) {
+    throw new Error(
+      'SEED_DEFAULT_PASSWORD wajib berupa password khusus minimal 12 karakter, bukan placeholder.',
+    );
+  }
 
   const hashCache = new Map<string, string>();
   async function getHashedPassword(plain: string): Promise<string> {

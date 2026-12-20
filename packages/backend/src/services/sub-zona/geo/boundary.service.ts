@@ -2,9 +2,25 @@ import 'server-only';
 
 import fs from 'fs';
 import path from 'path';
-import { sql } from 'drizzle-orm';
-import { db, areaLayanan, pelanggan } from '@cater/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import {
+  db,
+  areaLayanan,
+  kelurahan,
+  pelanggan,
+  wilayahPelayananKelurahan,
+} from '@cater/db';
+import type { WilayahPelayananKode, WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import type { PetaCakupan } from "@cater/backend/lib/domain/peta-tipe";
+
+export interface BoundaryScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
 
 export interface GeoFeature {
   type: 'Feature';
@@ -30,41 +46,94 @@ function resolveGeoJsonPath(): string | null {
   return null;
 }
 
-export async function batasKelurahanFC(): Promise<FeatureCollection | null> {
+function normalizeKelName(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+async function resolveScopedKelurahanFilter(
+  effectivePws: WilayahPelayananKode[] | null
+): Promise<{ kodes: Set<string>; names: Set<string> } | null> {
+  if (effectivePws === null) return null;
+  if (effectivePws.length === 0) {
+    return { kodes: new Set(), names: new Set() };
+  }
+  const rows = await db
+    .select({
+      kode: kelurahan.kode,
+      nama: kelurahan.nama,
+    })
+    .from(wilayahPelayananKelurahan)
+    .innerJoin(kelurahan, eq(wilayahPelayananKelurahan.kelurahanKode, kelurahan.kode))
+    .where(inArray(wilayahPelayananKelurahan.wilayahPelayananKode, effectivePws));
+
+  return {
+    kodes: new Set(rows.map((r) => r.kode)),
+    names: new Set(rows.map((r) => normalizeKelName(r.nama))),
+  };
+}
+
+export async function batasKelurahanFC(
+  options?: BoundaryScopeOptions
+): Promise<FeatureCollection | null> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.boundary.kelurahan'
+  );
+  const kelFilter = await resolveScopedKelurahanFilter(effectivePws);
+  if (kelFilter && kelFilter.kodes.size === 0) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
   try {
     const rows = await db.select().from(areaLayanan);
     if (rows && rows.length > 0) {
+      const filteredRows = rows.filter((r) => {
+        if (!r.geometry) return false;
+        if (!kelFilter) return true;
+        return (
+          kelFilter.kodes.has(r.kodeDesa) ||
+          (r.kelurahan ? kelFilter.names.has(normalizeKelName(r.kelurahan)) : false)
+        );
+      });
       return {
         type: 'FeatureCollection',
-        features: rows
-          .filter((r) => r.geometry)
-          .map((r, idx) => ({
-            type: 'Feature',
-            geometry: r.geometry,
-            properties: {
-              id: r.kodeDesa,
-              kode: r.kodeDesa,
-              nama: r.kelurahan,
-              kecamatan: r.kecamatan,
-              warna: idx % 3,
-            },
-          })),
+        features: filteredRows.map((r, idx) => ({
+          type: 'Feature',
+          geometry: r.geometry,
+          properties: {
+            id: r.kodeDesa,
+            kode: r.kodeDesa,
+            nama: r.kelurahan,
+            kecamatan: r.kecamatan,
+            warna: idx % 3,
+          },
+        })),
       };
     }
   } catch (err) {
     console.warn('[BATAS_KELURAHAN_DB_WARN]', err);
   }
 
-  // Fallback to local Area_layanan.geojson
+  // Fallback to local Area_layanan.geojson (filtered strictly by scoped kelurahan if scoped)
   try {
     const geoJsonPath = resolveGeoJsonPath();
     if (geoJsonPath) {
       const raw = fs.readFileSync(/* turbopackIgnore: true */ geoJsonPath, 'utf-8');
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed.features)) {
+        const filteredFeatures = parsed.features.filter((f: any) => {
+          if (!kelFilter) return true;
+          const kode = String(f.properties?.KODE_DESA || '');
+          const nama = String(f.properties?.DESA_KELUR || f.properties?.DESA || '');
+          return (
+            (kode && kelFilter.kodes.has(kode)) ||
+            (nama && kelFilter.names.has(normalizeKelName(nama)))
+          );
+        });
         return {
           type: 'FeatureCollection',
-          features: parsed.features.map((f: any, idx: number) => ({
+          features: filteredFeatures.map((f: any, idx: number) => ({
             type: 'Feature',
             geometry: f.geometry,
             properties: {
@@ -85,8 +154,10 @@ export async function batasKelurahanFC(): Promise<FeatureCollection | null> {
   return null;
 }
 
-export async function batasKecamatanFC(): Promise<FeatureCollection | null> {
-  const kelurahanFC = await batasKelurahanFC();
+export async function batasKecamatanFC(
+  options?: BoundaryScopeOptions
+): Promise<FeatureCollection | null> {
+  const kelurahanFC = await batasKelurahanFC(options);
   if (!kelurahanFC || kelurahanFC.features.length === 0) return null;
 
   // Sederhanakan batas kecamatan dari fitur kelurahan yang memiliki kecamatan sama
@@ -121,7 +192,17 @@ export async function batasKecamatanFC(): Promise<FeatureCollection | null> {
   };
 }
 
-export async function titikPelangganFC(limit = 10000): Promise<FeatureCollection | null> {
+export async function titikPelangganFC(
+  limit = 10000,
+  options?: BoundaryScopeOptions
+): Promise<FeatureCollection | null> {
+  const effectivePws = resolveScopedWilayahList(
+    options?.scope,
+    options?.pw,
+    'geo.boundary.pelanggan'
+  );
+  const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+
   try {
     const rows = await db
       .select({
@@ -130,7 +211,7 @@ export async function titikPelangganFC(limit = 10000): Promise<FeatureCollection
         titikLokasi: pelanggan.titikLokasi,
       })
       .from(pelanggan)
-      .where(sql`${pelanggan.titikLokasi} is not null`)
+      .where(and(sql`${pelanggan.titikLokasi} is not null`, pelCond))
       .limit(limit);
 
     if (!rows || rows.length === 0) return null;
@@ -172,8 +253,10 @@ function cincinLuar(geom: any): Cincin[] {
   return [];
 }
 
-export async function getPetaCakupan(): Promise<PetaCakupan | null> {
-  const kelFC = await batasKelurahanFC();
+export async function getPetaCakupan(
+  options?: BoundaryScopeOptions
+): Promise<PetaCakupan | null> {
+  const kelFC = await batasKelurahanFC(options);
   if (!kelFC || kelFC.features.length === 0) return null;
 
   let minLng = Infinity;
@@ -227,7 +310,7 @@ export async function getPetaCakupan(): Promise<PetaCakupan | null> {
     warna: f.properties.warna ?? idx % 3,
   }));
 
-  const kecFC = await batasKecamatanFC();
+  const kecFC = await batasKecamatanFC(options);
   const kecamatan = (kecFC?.features || []).map((f, idx) => ({
     id: f.properties.id || String(idx),
     nama: f.properties.nama,

@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Import Data Anomali" }
 
 export default function ImporAnomaliPage() {
-  return <MenuPage href="/tools/import-anomali" />
+  redirect("/progres/audit")
 }

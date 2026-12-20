@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia';
 import { eq, and, desc } from 'drizzle-orm';
-import { db, caterMandiriPelanggan, golonganTarif, tarifBlok, periodePenagihan } from '@cater/db';
+import { db, golonganTarif, tarifBlok, periodePenagihan } from '@cater/db';
 import { periksaJendelaLaporMandiri } from "@cater/backend/domain/mandiri/mandiri.engine";
 import {
   hitungRincianHargaAir,
@@ -26,6 +26,7 @@ import {
   catatKegagalanPercobaan,
   resetPercobaan,
   verifikasiEmpatDigitKontak,
+  PublicLookupError,
 } from "@cater/backend/lib/public-rate-limiter";
 
 /**
@@ -37,13 +38,26 @@ const publikRoutes = new Elysia()
   // 1. Cek Tagihan Rekening Air Warga (Inquiry Sinkron: Billing + Catat Meter + Komplain)
   .get(
     '/tagihan/:nolg',
-    async ({ params: { nolg }, set }) => {
+    async ({ params: { nolg }, request, set }) => {
       try {
-        const data = await inquiryTagihanService.inquiryTagihan(nolg);
+        const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1')
+          .split(',')[0]
+          .trim();
+        const data = await inquiryTagihanService.inquiryTagihan(
+          nolg,
+          request.headers.get('x-verifikasi-kontak') ?? '',
+          ip
+        );
         return { success: true, data };
       } catch (err: any) {
-        set.status = err.message.includes('tidak ditemukan') ? 404 : 500;
-        return { success: false, error: err.message };
+        set.status = err instanceof PublicLookupError ? err.statusCode : 500;
+        return {
+          success: false,
+          error:
+            err instanceof PublicLookupError
+              ? err.message
+              : 'Gagal memuat data tagihan.',
+        };
       }
     },
     {
@@ -469,7 +483,7 @@ const publikRoutes = new Elysia()
   // 9. Cek Status Laporan Mandiri Warga
   .get(
     '/lapor-meter/status/:nolg',
-    async ({ params: { nolg }, query }) => {
+    async ({ params: { nolg }, query, request, set }) => {
       let thbl = query.thbl;
       if (!thbl) {
         const [periodeAktif] = await db
@@ -484,22 +498,27 @@ const publikRoutes = new Elysia()
           `${wib.getUTCFullYear()}${String(wib.getUTCMonth() + 1).padStart(2, '0')}`;
       }
 
-      const [laporan] = await db
-        .select()
-        .from(caterMandiriPelanggan)
-        .where(
-          and(
-            eq(caterMandiriPelanggan.nolg, nolg),
-            eq(caterMandiriPelanggan.thbl, thbl)
-          )
-        )
-        .orderBy(desc(caterMandiriPelanggan.createdAt))
-        .limit(1);
-
-      return {
-        success: true,
-        data: laporan ?? null,
-      };
+      try {
+        const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1')
+          .split(',')[0]
+          .trim();
+        const data = await mandiriService.cekStatusLaporanPublic(
+          nolg,
+          thbl,
+          request.headers.get('x-verifikasi-kontak') ?? '',
+          ip
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = err instanceof PublicLookupError ? err.statusCode : 500;
+        return {
+          success: false,
+          error:
+            err instanceof PublicLookupError
+              ? err.message
+              : 'Gagal memuat status laporan meter.',
+        };
+      }
     },
     {
       params: t.Object({ nolg: t.String() }),

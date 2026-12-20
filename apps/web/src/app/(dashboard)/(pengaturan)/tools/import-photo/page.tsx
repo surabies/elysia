@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Import Backup Photo" }
 
 export default function ImporFotoGWMPage() {
-  return <MenuPage href="/tools/import-photo" />
+  redirect("/import/foto-backup")
 }

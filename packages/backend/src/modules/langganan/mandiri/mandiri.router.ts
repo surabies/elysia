@@ -1,7 +1,9 @@
 import { Elysia, t } from 'elysia';
-import { eq, and, desc } from 'drizzle-orm';
-import { db, caterMandiriPelanggan, periodePenagihan } from '@cater/db';
+import { eq, desc } from 'drizzle-orm';
+import { db, periodePenagihan } from '@cater/db';
+import { WilayahValidationError } from '@cater/types';
 import { authPlugin } from "@cater/backend/plugins/auth";
+import { PublicLookupError } from "@cater/backend/lib/public-rate-limiter";
 import { mandiriService } from "@/server/services/mandiri/mandiri.service";
 import { submitMandiriPublicBodySchema, verifikasiMandiriBodySchema } from './mandiri.schema';
 
@@ -32,7 +34,7 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
    */
   .get(
     '/public/status/:nolg',
-    async ({ params: { nolg }, query }) => {
+    async ({ params: { nolg }, query, request, set }) => {
       let thbl = query.thbl;
       if (!thbl) {
         const [periodeAktif] = await db
@@ -47,22 +49,26 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
           `${wib.getUTCFullYear()}${String(wib.getUTCMonth() + 1).padStart(2, '0')}`;
       }
 
-      const [laporan] = await db
-        .select()
-        .from(caterMandiriPelanggan)
-        .where(
-          and(
-            eq(caterMandiriPelanggan.nolg, nolg),
-            eq(caterMandiriPelanggan.thbl, thbl)
-          )
-        )
-        .orderBy(desc(caterMandiriPelanggan.createdAt))
-        .limit(1);
-
-      return {
-        success: true,
-        data: laporan ?? null,
-      };
+      try {
+        const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1')
+          .split(',')[0]
+          .trim();
+        const data = await mandiriService.cekStatusLaporanPublic(
+          nolg,
+          thbl,
+          request.headers.get('x-verifikasi-kontak') ?? '',
+          ip
+        );
+        return { success: true, data };
+      } catch (err: any) {
+        set.status = err.statusCode ?? 500;
+        return {
+          success: false,
+          error: err.statusCode
+            ? err.message
+            : 'Gagal memuat status laporan meter.',
+        };
+      }
     },
     {
       params: t.Object({ nolg: t.String() }),
@@ -75,20 +81,34 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
     '/public',
     async ({ body, set, request }) => {
       try {
-        const ipAddress = request.headers.get('x-forwarded-for') ?? undefined;
+        const ipAddress = (request.headers.get('x-forwarded-for') ?? '127.0.0.1')
+          .split(',')[0]
+          .trim();
         const userAgent = request.headers.get('user-agent') ?? undefined;
 
         const result = await mandiriService.submitLaporanMandiri({
           ...body,
           ipAddress,
           userAgent,
+          empatDigitKontak: request.headers.get('x-verifikasi-kontak') ?? '',
         });
 
         set.status = 201;
         return { success: true, data: result };
       } catch (err: any) {
-        set.status = err.message.includes('ditutup') ? 403 : 400;
-        return { success: false, error: err.message };
+        set.status =
+          err instanceof PublicLookupError
+            ? err.statusCode
+            : err.message.includes('ditutup')
+              ? 403
+              : 400;
+        return {
+          success: false,
+          error:
+            err instanceof PublicLookupError
+              ? err.message
+              : err.message,
+        };
       }
     },
     {
@@ -99,15 +119,19 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
   // 2. Verifikasi Laporan Mandiri oleh Petugas (Override DK -> Stand Konsumen)
   .post(
     '/verify',
-    async ({ body, user, set }) => {
+    async ({ body, user, wilayahScope, set }) => {
       try {
-        const result = await mandiriService.verifikasiLaporanMandiri({
-          ...body,
-          userId: user!.id,
-        });
+        const result = await mandiriService.verifikasiLaporanMandiri(
+          {
+            ...body,
+            userId: user!.id,
+          },
+          { scope: wilayahScope }
+        );
 
         return { success: true, ...result };
       } catch (err: any) {
+        if (err instanceof WilayahValidationError) throw err;
         set.status = err.message.includes('tidak ditemukan') ? 404 : 400;
         return { success: false, error: err.message };
       }

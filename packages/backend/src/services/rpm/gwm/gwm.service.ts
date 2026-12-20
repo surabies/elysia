@@ -15,10 +15,16 @@ import {
   daftarCatat,
   pelanggan,
   periodePenagihan,
+  periodePenagihanWilayah,
   rekeningDrd,
   golonganTarif,
 } from "@cater/db";
-import type { AlasanGantiMeter } from "@cater/types";
+import type { AlasanGantiMeter, WilayahScopeContext } from "@cater/types";
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import {
   hitungKubikasiGantiMeter,
   hitungKoreksiMbSusulan,
@@ -72,7 +78,18 @@ export interface CatatDebitGwmInput {
 export class GwmService {
   async daftarMutasiGantiMeter(
     status?: "DATA_METER_BELUM_LENGKAP" | "PENDING" | "APPROVED" | "REJECTED",
+    options?: { scope?: WilayahScopeContext; pw?: string }
   ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "gwm.mutasi.list"
+    );
+    const pelPwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+
     const rows = await db
       .select({
         id: waterMeterMutasi.id,
@@ -80,6 +97,7 @@ export class GwmService {
         namaPelanggan: pelanggan.nama,
         alamatPelanggan: pelanggan.alamat,
         noMeterAktif: pelanggan.noMeter,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         periode: waterMeterMutasi.periode,
         alasan: waterMeterMutasi.alasan,
         keterangan: waterMeterMutasi.keterangan,
@@ -100,7 +118,12 @@ export class GwmService {
         caterBacaMeter,
         sql`${caterBacaMeter.id} = 'cater-' || ${waterMeterMutasi.periode}::text || '-' || ${waterMeterMutasi.nolg}`,
       )
-      .where(status ? eq(waterMeterMutasi.statusVerifikasi, status) : undefined)
+      .where(
+        and(
+          status ? eq(waterMeterMutasi.statusVerifikasi, status) : undefined,
+          pelPwCond
+        )
+      )
       .orderBy(desc(waterMeterMutasi.updatedAt))
       .limit(100);
 
@@ -110,7 +133,10 @@ export class GwmService {
   /**
    * Mencatat data berita acara penggantian meter air pelanggan (Ganti Water Meter)
    */
-  async catatMutasiGantiMeter(input: CatatMutasiGantiMeterInput) {
+  async catatMutasiGantiMeter(
+    input: CatatMutasiGantiMeterInput,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const {
       nolg,
       periode,
@@ -129,13 +155,23 @@ export class GwmService {
     } = input;
 
     const [cust] = await db
-      .select({ nolg: pelanggan.nolg })
+      .select({
+        nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, nolg));
 
     if (!cust) {
       throw new Error(`Pelanggan ${nolg} tidak ditemukan.`);
     }
+
+    assertScopedRecordAccess(
+      options?.scope,
+      cust.wilayahPelayananKode,
+      `Pelanggan ${nolg}`,
+      "gwm.mutasi.create"
+    );
 
     const id = `mutasi-${periode}-${nolg}`;
     const [mutasiTersimpan] = await db
@@ -261,7 +297,10 @@ export class GwmService {
    * APPROVE: Menghitung kubikasi gabungan (Stand Angkat - Stand Lalu) + (Stand Baru - Stand Pasang)
    * dan mencatatnya ke cater_baca_meter dengan kode MB (4)
    */
-  async verifikasiMutasiGantiMeter(input: VerifikasiMutasiInput) {
+  async verifikasiMutasiGantiMeter(
+    input: VerifikasiMutasiInput,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const { mutasiId, action, standBacaBaru, catatan, userId } = input;
 
     const [mutasi] = await db
@@ -272,6 +311,21 @@ export class GwmService {
     if (!mutasi) {
       throw new Error(`Data mutasi ganti meter ${mutasiId} tidak ditemukan.`);
     }
+
+    const [cust] = await db
+      .select({
+        nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
+      .from(pelanggan)
+      .where(eq(pelanggan.nolg, mutasi.nolg));
+
+    assertScopedRecordAccess(
+      options?.scope,
+      cust?.wilayahPelayananKode,
+      `Mutasi ganti meter ${mutasi.nolg}`,
+      "gwm.mutasi.verify"
+    );
 
     if (action === "REJECT") {
       await db
@@ -307,11 +361,32 @@ export class GwmService {
       );
     }
 
-    const [periodeRow] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
-    if (periodeRow?.status === "TERKUNCI") {
+    const [periodeRow, pwPeriodeRow] = await Promise.all([
+      db
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, periodeStr))
+        .then((rows) => rows[0]),
+      cust?.wilayahPelayananKode
+        ? db
+            .select({ status: periodePenagihanWilayah.status })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, periodeStr),
+                eq(
+                  periodePenagihanWilayah.wilayahPelayananKode,
+                  cust.wilayahPelayananKode
+                )
+              )
+            )
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+    ]);
+    if (
+      periodeRow?.status === "TERKUNCI" ||
+      pwPeriodeRow?.status === "TERKUNCI"
+    ) {
       throw new Error(
         `Periode ${periodeStr} sudah TERKUNCI. Pemakaian meter lama tidak boleh ditambahkan ke bulan berikutnya; koreksi atas bulan kejadian memerlukan mekanisme koreksi DRD (menunggu persetujuan). Gunakan pratinjauKoreksiMbSusulan untuk melihat selisih.`,
       );
@@ -462,6 +537,7 @@ export class GwmService {
           thbl: periodeStr,
           nolg: mutasi.nolg,
           ruteKode: ruteKodeVal,
+          wilayahPelayananKode: cust?.wilayahPelayananKode ?? null,
           petugasId: petugasIdVal,
           stml: standLaluStr,
           stma: String(bacaBaru),
@@ -481,6 +557,8 @@ export class GwmService {
         .onConflictDoUpdate({
           target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
           set: {
+            wilayahPelayananKode:
+              cust?.wilayahPelayananKode ?? existingCater?.wilayahPelayananKode ?? null,
             stml: standLaluStr,
             stma: String(bacaBaru),
             pakaiM3: String(kalkulasi.totalPemakaianM3),
@@ -544,7 +622,10 @@ export class GwmService {
    * READ-ONLY. Pratinjau koreksi MB yang datanya menyusul setelah periode closed.
    * Tidak menulis apa pun (mekanisme koreksi/tagihan susulan DRD belum ada; menunggu persetujuan).
    */
-  async pratinjauKoreksiMbSusulan(mutasiId: string) {
+  async pratinjauKoreksiMbSusulan(
+    mutasiId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const [m] = await db
       .select()
       .from(waterMeterMutasi)
@@ -559,6 +640,7 @@ export class GwmService {
         pakaiTagih: caterBacaMeter.pakaiTagih,
         pakaiDrd: rekeningDrd.pakaiM3,
         minimum: golonganTarif.pemakaianMinimumM3,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
       })
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(pelanggan.nolg, caterBacaMeter.nolg))
@@ -577,6 +659,12 @@ export class GwmService {
         ),
       );
     if (!row) throw new Error("Bacaan bulan kejadian tidak ditemukan.");
+    assertScopedRecordAccess(
+      options?.scope,
+      row.wilayahPelayananKode,
+      `Mutasi ${m.nolg}`,
+      "gwm.mutasi.pratinjau-koreksi"
+    );
     return hitungKoreksiMbSusulan({
       standLalu: Number(row.stml),
       standAngkat: m.standAngkat,
@@ -644,7 +732,17 @@ export class GwmService {
   async hitungNeracaAirZona(
     zonaKode: string,
     periode: number,
+    options?: { scope?: WilayahScopeContext; pw?: string }
   ): Promise<HasilNeracaAir> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "gwm.neraca-air"
+    );
+    const pelPwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
     const periodeStr = String(periode);
 
     // 1. Akumulasi debit masuk seluruh GWM induk di zona ini
@@ -663,13 +761,20 @@ export class GwmService {
 
     const totalDebitGwmM3 = debitGwmRows[0]?.totalDebit ?? 0;
 
-    // 2. Akumulasi pemakaian air pelanggan yang terjual di rute yang masuk zona ini
+    // 2. Akumulasi pemakaian air pelanggan yang terjual di zona & wilayah pelayanan ini
     const pemakaianPelangganRows = await db
       .select({
-        totalPakai: sql<number>`COALESCE(SUM(${caterBacaMeter.pakaiTagih}::float), SUM(${caterBacaMeter.pakaiM3}::float), 0)::float`,
+        totalPakai: sql<number>`COALESCE(SUM(COALESCE(${caterBacaMeter.pakaiTagih}, ${caterBacaMeter.pakaiM3})::float), 0)::float`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, periodeStr));
+      .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+      .where(
+        and(
+          eq(caterBacaMeter.thbl, periodeStr),
+          eq(pelanggan.zonaKode, zonaKode),
+          pelPwCond
+        )
+      );
 
     const totalPemakaianPelangganM3 = Math.round(
       pemakaianPelangganRows[0]?.totalPakai ?? 0,

@@ -932,6 +932,10 @@ export function MutasiPbpkLanggananView() {
                         <SelectContent position="popper">
                           {(data?.masterRute ?? []).map((r) => (
                             <SelectItem key={r.kode} value={r.kode}>
+                              <span className="font-mono text-muted-foreground">
+                                {r.wilayahPelayananKode ?? 'PW—'}
+                              </span>{' '}
+                              ·{' '}
                               <span className="font-mono font-medium">
                                 {r.kode}
                               </span>{' '}
@@ -1326,6 +1330,9 @@ export function MutasiPbpkLanggananView() {
                           </TableCell>
 
                           <TableCell className="px-2 py-1.5 text-center font-mono text-xs">
+                            <span className="block text-[9px] text-muted-foreground">
+                              {item.wilayahPelayananKode ?? 'PW—'}
+                            </span>
                             <span>{item.ruteKode ?? '—'}</span>
                             <span className="text-muted-foreground">
                               {' '}

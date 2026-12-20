@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { db, daftarCatat, periodePenagihan } from '@cater/db';
+import { db, daftarCatat, periodePenagihan, periodePenagihanWilayah } from '@cater/db';
+import type { WilayahPelayananKode } from '@cater/types';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -7,7 +8,8 @@ export async function sinkronkanRuteDpmSemuaPeriode(
   tx: Tx,
   nolg: string,
   ruteTujuan: string,
-  urutTujuan: number
+  urutTujuan: number,
+  wilayahTujuan?: WilayahPelayananKode | null
 ): Promise<void> {
   const rows = await tx
     .select()
@@ -19,20 +21,48 @@ export async function sinkronkanRuteDpmSemuaPeriode(
   if (rows.length === 0) return;
 
   const uniquePeriodes = [...new Set(rows.map((r) => r.periode))];
-  const lockedRows = await tx
-    .select({ periode: periodePenagihan.periode })
-    .from(periodePenagihan)
-    .where(
-      and(
-        inArray(periodePenagihan.periode, uniquePeriodes),
-        eq(periodePenagihan.status, 'TERKUNCI')
-      )
-    );
+  const [lockedRows, lockedPwRows] = await Promise.all([
+    tx
+      .select({ periode: periodePenagihan.periode })
+      .from(periodePenagihan)
+      .where(
+        and(
+          inArray(periodePenagihan.periode, uniquePeriodes),
+          eq(periodePenagihan.status, 'TERKUNCI')
+        )
+      ),
+    tx
+      .select({
+        periode: periodePenagihanWilayah.periode,
+        pw: periodePenagihanWilayah.wilayahPelayananKode,
+      })
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          inArray(periodePenagihanWilayah.periode, uniquePeriodes),
+          eq(periodePenagihanWilayah.status, 'TERKUNCI')
+        )
+      ),
+  ]);
   const lockedPeriodes = new Set(lockedRows.map((r) => r.periode));
+  const lockedPeriodePwSet = new Set(lockedPwRows.map((r) => `${r.periode}:${r.pw}`));
 
   for (const row of rows) {
-    // Jangan pernah mengubah snapshot DPM pada periode historis yang sudah TERKUNCI
-    if (row.status === 'DICABUT' || lockedPeriodes.has(row.periode)) continue;
+    const isSourcePwLocked =
+      Boolean(row.wilayahPelayananKode) &&
+      lockedPeriodePwSet.has(`${row.periode}:${row.wilayahPelayananKode}`);
+    const isTargetPwLocked =
+      Boolean(wilayahTujuan) && lockedPeriodePwSet.has(`${row.periode}:${wilayahTujuan}`);
+
+    // Jangan pernah mengubah snapshot DPM pada periode historis yang sudah TERKUNCI (global maupun per-PW)
+    if (
+      row.status === 'DICABUT' ||
+      lockedPeriodes.has(row.periode) ||
+      isSourcePwLocked ||
+      isTargetPwLocked
+    ) {
+      continue;
+    }
 
     const ruteAsal = row.ruteKode;
     const urutAsal = row.urutan;
@@ -103,7 +133,12 @@ export async function sinkronkanRuteDpmSemuaPeriode(
 
     await tx
       .update(daftarCatat)
-      .set({ ruteKode: ruteTujuan, urutan: newOrder, updatedAt: new Date() })
+      .set({
+        ruteKode: ruteTujuan,
+        urutan: newOrder,
+        ...(wilayahTujuan !== undefined ? { wilayahPelayananKode: wilayahTujuan } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(daftarCatat.id, row.id));
   }
 }

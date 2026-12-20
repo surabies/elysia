@@ -47,12 +47,18 @@ export const neracaAirParamsSchema = t.Object({
   periode: t.Numeric({ description: 'THBL e.g. 202601' }),
 });
 
+export const neracaAirQuerySchema = t.Object({
+  pw: t.Optional(t.String()),
+});
+
 export const daftarMutasiQuerySchema = t.Object({
   status: t.Optional(
     t.Union([
+      t.Literal('DATA_METER_BELUM_LENGKAP'),
       t.Literal('PENDING'),
       t.Literal('APPROVED'),
       t.Literal('REJECTED'),
     ]),
   ),
+  pw: t.Optional(t.String()),
 });

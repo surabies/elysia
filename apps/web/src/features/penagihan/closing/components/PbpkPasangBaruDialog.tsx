@@ -472,6 +472,10 @@ function PbpkPasangBaruDialogContent({
                     <SelectContent position="popper">
                       {masterRute.map((r) => (
                         <SelectItem key={r.kode} value={r.kode}>
+                          <span className="font-mono text-muted-foreground">
+                            {r.wilayahPelayananKode ?? 'PW—'}
+                          </span>
+                          <span className="text-muted-foreground">·</span>
                           <span className="font-mono font-medium">{r.kode}</span>
                           <span className="text-muted-foreground">·</span>
                           <span>{r.nama}</span>

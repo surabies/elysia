@@ -140,6 +140,7 @@ export function PbpkView() {
     filteredPb,
     loadData,
     handleSimpanBacaanPbpk,
+    handleReconcileReadingDpm,
   } = usePbpkManager();
 
   const nextPeriode = data?.periodeDepan || computeNextPeriode(periode);
@@ -531,42 +532,57 @@ export function PbpkView() {
               loading={loading || refreshing}
               label="Periode DPM"
               extraActions={
-                (isPeriodeTerkunci &&
-                  periodeBerjalanAktif &&
-                  periodeBerjalanAktif !== periode) ||
-                displayedRows.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {isPeriodeTerkunci &&
-                      periodeBerjalanAktif &&
-                      periodeBerjalanAktif !== periode && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setPeriode(periodeBerjalanAktif)}
-                          className="bg-card text-xs"
-                        >
-                          <span>
-                            Buka Periode Aktif{' '}
-                            {formatPeriodeLabelId(periodeBerjalanAktif)} (
-                            {periodeBerjalanAktif})
-                          </span>
-                        </Button>
-                      )}
-                    {displayedRows.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isPeriodeTerkunci && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={loading || refreshing || actionLoading}
+                      onClick={() => {
+                        const confirmed = window.confirm(
+                          `Rekonsiliasi bacaan periode ${periode} ke DPM? Pelanggan dengan status selain DICABUT yang memiliki bacaan dan belum tercatat pada DPM periode ini akan ditambahkan. Bacaan dengan PW berbeda dari master pelanggan akan menghentikan seluruh operasi tanpa perubahan. Pastikan periode dan scope PW sudah benar.`,
+                        );
+                        if (confirmed) void handleReconcileReadingDpm();
+                      }}
+                      className="bg-card"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span className="hidden sm:inline">
+                        Sinkronkan Bacaan ke DPM
+                      </span>
+                    </Button>
+                  )}
+                  {isPeriodeTerkunci &&
+                    periodeBerjalanAktif &&
+                    periodeBerjalanAktif !== periode && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => void handleExportCsv()}
-                        className="bg-card"
+                        onClick={() => setPeriode(periodeBerjalanAktif)}
+                        className="bg-card text-xs"
                       >
-                        <Download className="size-3.5" />
-                        <span className="hidden sm:inline">Unduh CSV</span>
+                        <span>
+                          Buka Periode Aktif{' '}
+                          {formatPeriodeLabelId(periodeBerjalanAktif)} (
+                          {periodeBerjalanAktif})
+                        </span>
                       </Button>
                     )}
-                  </div>
-                ) : undefined
+                  {displayedRows.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleExportCsv()}
+                      className="bg-card"
+                    >
+                      <Download className="size-3.5" />
+                      <span className="hidden sm:inline">Unduh CSV</span>
+                    </Button>
+                  )}
+                </div>
               }
             />
           }
@@ -1010,11 +1026,15 @@ export function PbpkView() {
                                 )}
                                 {(data?.masterRute ?? []).map((route) => (
                                   <SelectItem key={route.kode} value={route.kode}>
+                                    {route.wilayahPelayananKode ?? 'PW—'} ·{' '}
                                     {route.kode} · {route.nama}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
+                            <span className="mt-0.5 block text-center font-mono text-[9px] text-muted-foreground">
+                              {p.wilayahPelayananKode ?? 'PW—'}
+                            </span>
                           </TableCell>
 
                           <TableCell className="px-2 py-1">

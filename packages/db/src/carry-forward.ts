@@ -2,6 +2,7 @@ import { eq, and, sql, asc, desc } from 'drizzle-orm';
 import { db } from './client';
 import {
   periodePenagihan,
+  periodePenagihanWilayah,
   daftarCatat,
   pelanggan,
   caterBacaMeter,
@@ -11,6 +12,7 @@ import {
   riwayatRNomor,
   type ModeHitungKondisi,
 } from './schema';
+import type { WilayahPelayananKode } from '@cater/types';
 
 const UKURAN_BATCH = 1000;
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -182,7 +184,39 @@ export function prevPeriode(thbl: string): string {
  * Mengambil periode aktif (status = 'BERJALAN') dari database (tanpa hardcode bulan/tahun).
  * Jika semua periode berstatus 'TERKUNCI', mengembalikan periode terbaru di tabel periode_penagihan.
  */
-export async function getActivePeriode(database: typeof db = db): Promise<string> {
+export async function getActivePeriode(
+  database: typeof db = db,
+  wilayahPelayananKode?: WilayahPelayananKode | null
+): Promise<string> {
+  if (wilayahPelayananKode) {
+    const [pwBerjalan] = await database
+      .select({ periode: periodePenagihanWilayah.periode })
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.wilayahPelayananKode, wilayahPelayananKode),
+          eq(periodePenagihanWilayah.status, 'BERJALAN')
+        )
+      )
+      .orderBy(desc(periodePenagihanWilayah.periode))
+      .limit(1);
+
+    if (pwBerjalan?.periode) {
+      return pwBerjalan.periode;
+    }
+
+    const [pwTerbaru] = await database
+      .select({ periode: periodePenagihanWilayah.periode })
+      .from(periodePenagihanWilayah)
+      .where(eq(periodePenagihanWilayah.wilayahPelayananKode, wilayahPelayananKode))
+      .orderBy(desc(periodePenagihanWilayah.periode))
+      .limit(1);
+
+    if (pwTerbaru?.periode) {
+      return pwTerbaru.periode;
+    }
+  }
+
   const [berjalan] = await database
     .select({ periode: periodePenagihan.periode })
     .from(periodePenagihan)
@@ -227,7 +261,28 @@ export async function getActivePeriode(database: typeof db = db): Promise<string
 /**
  * Mengambil periode terkunci (closed) terakhir dari database
  */
-export async function getLastClosedPeriode(database: typeof db = db): Promise<string> {
+export async function getLastClosedPeriode(
+  database: typeof db = db,
+  wilayahPelayananKode?: WilayahPelayananKode | null
+): Promise<string> {
+  if (wilayahPelayananKode) {
+    const [pwTerkunci] = await database
+      .select({ periode: periodePenagihanWilayah.periode })
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.wilayahPelayananKode, wilayahPelayananKode),
+          eq(periodePenagihanWilayah.status, 'TERKUNCI')
+        )
+      )
+      .orderBy(desc(periodePenagihanWilayah.periode))
+      .limit(1);
+
+    if (pwTerkunci?.periode) {
+      return pwTerkunci.periode;
+    }
+  }
+
   const [terkunci] = await database
     .select({ periode: periodePenagihan.periode })
     .from(periodePenagihan)
@@ -248,6 +303,7 @@ export interface CarryForwardPeriodeInput {
   periodeBaru: string;
   userId?: string | null;
   includeOnlyNolgs?: ReadonlySet<string>;
+  wilayahPelayananKode?: WilayahPelayananKode | null;
 }
 
 export interface CarryForwardEligibilityInput {
@@ -361,30 +417,70 @@ export async function carryForwardPeriode(
   input: CarryForwardPeriodeInput,
   database: CarryForwardDatabase = db
 ): Promise<CarryForwardPeriodeResult> {
-  const { periodeLalu, periodeBaru, userId = null, includeOnlyNolgs } = input;
+  const {
+    periodeLalu,
+    periodeBaru,
+    userId = null,
+    includeOnlyNolgs,
+    wilayahPelayananKode = null,
+  } = input;
 
-  // 1. Validasi periodeLalu wajib sudah TERKUNCI
-  const [periodeLaluRow] = await database
-    .select()
-    .from(periodePenagihan)
-    .where(eq(periodePenagihan.periode, periodeLalu));
+  // 1. Validasi periodeLalu wajib sudah TERKUNCI (per-PW bila wilayahPelayananKode disertakan, atau global)
+  if (wilayahPelayananKode) {
+    const [pwLaluRow] = await database
+      .select()
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.periode, periodeLalu),
+          eq(periodePenagihanWilayah.wilayahPelayananKode, wilayahPelayananKode)
+        )
+      );
 
-  if (!periodeLaluRow || periodeLaluRow.status !== 'TERKUNCI') {
-    throw new Error(
-      `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci (status saat ini: ${periodeLaluRow?.status ?? 'BELUM_ADA'}).`
-    );
-  }
+    if (!pwLaluRow || pwLaluRow.status !== 'TERKUNCI') {
+      throw new Error(
+        `Jadwal bulan baru ${periodeBaru} (${wilayahPelayananKode}) belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci (status saat ini: ${pwLaluRow?.status ?? 'BELUM_ADA'}).`
+      );
+    }
 
-  // 2. Validasi periodeBaru belum pernah TERKUNCI
-  const [existingPeriodeBaru] = await database
-    .select()
-    .from(periodePenagihan)
-    .where(eq(periodePenagihan.periode, periodeBaru));
+    const [pwBaruRow] = await database
+      .select()
+      .from(periodePenagihanWilayah)
+      .where(
+        and(
+          eq(periodePenagihanWilayah.periode, periodeBaru),
+          eq(periodePenagihanWilayah.wilayahPelayananKode, wilayahPelayananKode)
+        )
+      );
 
-  if (existingPeriodeBaru && existingPeriodeBaru.status === 'TERKUNCI') {
-    throw new Error(
-      `Periode ${periodeBaru} sudah pernah ditutup dan berstatus TERKUNCI. Tidak ada data yang diubah.`
-    );
+    if (pwBaruRow && pwBaruRow.status === 'TERKUNCI') {
+      throw new Error(
+        `Periode ${periodeBaru} (${wilayahPelayananKode}) sudah pernah ditutup dan berstatus TERKUNCI. Tidak ada data yang diubah.`
+      );
+    }
+  } else {
+    const [periodeLaluRow] = await database
+      .select()
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeLalu));
+
+    if (!periodeLaluRow || periodeLaluRow.status !== 'TERKUNCI') {
+      throw new Error(
+        `Jadwal bulan baru ${periodeBaru} belum dapat dibuka karena periode sebelumnya (${periodeLalu}) belum dikunci (status saat ini: ${periodeLaluRow?.status ?? 'BELUM_ADA'}).`
+      );
+    }
+
+    // 2. Validasi periodeBaru belum pernah TERKUNCI
+    const [existingPeriodeBaru] = await database
+      .select()
+      .from(periodePenagihan)
+      .where(eq(periodePenagihan.periode, periodeBaru));
+
+    if (existingPeriodeBaru && existingPeriodeBaru.status === 'TERKUNCI') {
+      throw new Error(
+        `Periode ${periodeBaru} sudah pernah ditutup dan berstatus TERKUNCI. Tidak ada data yang diubah.`
+      );
+    }
   }
 
   // 3. Muat data master pelanggan, rute, kondisi catat, DPM periodeLalu, dan bacaan meter periodeLalu
@@ -392,6 +488,7 @@ export async function carryForwardPeriode(
     database
       .select({
         nolg: pelanggan.nolg,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         status: pelanggan.status,
         ruteKode: pelanggan.ruteKode,
         noUrutRute: pelanggan.noUrutRute,
@@ -399,6 +496,11 @@ export async function carryForwardPeriode(
       })
       .from(pelanggan)
       .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
+      .where(
+        wilayahPelayananKode
+          ? eq(pelanggan.wilayahPelayananKode, wilayahPelayananKode)
+          : undefined
+      )
       .orderBy(asc(pelanggan.ruteKode), asc(pelanggan.noUrutRute), asc(pelanggan.nolg)),
     database
       .select({
@@ -420,7 +522,14 @@ export async function carryForwardPeriode(
         status: daftarCatat.status,
       })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, periodeLalu)),
+      .where(
+        wilayahPelayananKode
+          ? and(
+              eq(daftarCatat.periode, periodeLalu),
+              eq(daftarCatat.wilayahPelayananKode, wilayahPelayananKode)
+            )
+          : eq(daftarCatat.periode, periodeLalu)
+      ),
     database
       .select({
         nolg: caterBacaMeter.nolg,
@@ -438,7 +547,14 @@ export async function carryForwardPeriode(
         ketCatatRevisi: caterBacaMeter.ketCatatRevisi,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, periodeLalu)),
+      .where(
+        wilayahPelayananKode
+          ? and(
+              eq(caterBacaMeter.thbl, periodeLalu),
+              eq(caterBacaMeter.wilayahPelayananKode, wilayahPelayananKode)
+            )
+          : eq(caterBacaMeter.thbl, periodeLalu)
+      ),
     database
       .select({
         nolg: daftarCatat.nolg,
@@ -452,7 +568,15 @@ export async function carryForwardPeriode(
         status: daftarCatat.status,
       })
       .from(daftarCatat)
-      .where(and(eq(daftarCatat.periode, periodeBaru), eq(daftarCatat.sumber, 'R_NOMOR'))),
+      .where(
+        wilayahPelayananKode
+          ? and(
+              eq(daftarCatat.periode, periodeBaru),
+              eq(daftarCatat.sumber, 'R_NOMOR'),
+              eq(daftarCatat.wilayahPelayananKode, wilayahPelayananKode)
+            )
+          : and(eq(daftarCatat.periode, periodeBaru), eq(daftarCatat.sumber, 'R_NOMOR'))
+      ),
     database
       .select({ nolg: riwayatRNomor.nolg })
       .from(riwayatRNomor)
@@ -465,7 +589,14 @@ export async function carryForwardPeriode(
     database
       .select({ count: sql<number>`count(*)::int` })
       .from(caterBacaMeter)
-      .where(sql`${caterBacaMeter.thbl} < ${periodeLalu}`),
+      .where(
+        wilayahPelayananKode
+          ? and(
+              sql`${caterBacaMeter.thbl} < ${periodeLalu}`,
+              eq(caterBacaMeter.wilayahPelayananKode, wilayahPelayananKode)
+            )
+          : sql`${caterBacaMeter.thbl} < ${periodeLalu}`
+      ),
     database
       .select({ nolg: riwayatPemakaianHistoris.nolg })
       .from(riwayatPemakaianHistoris)
@@ -533,6 +664,7 @@ export async function carryForwardPeriode(
     id: string;
     periode: string;
     nolg: string;
+    wilayahPelayananKode: string | null;
     ruteKode: string | null;
     petugasId: string | null;
     urutan: number;
@@ -573,6 +705,7 @@ export async function carryForwardPeriode(
         id: `dpm-${periodeBaru}-${m.nolg}`,
         periode: periodeBaru,
         nolg: m.nolg,
+        wilayahPelayananKode: m.wilayahPelayananKode ?? wilayahPelayananKode ?? null,
         ruteKode: rNomorFinal.ruteKode,
         petugasId: rNomorFinal.petugasId,
         urutan: rNomorFinal.urutan,
@@ -666,6 +799,7 @@ export async function carryForwardPeriode(
       id: `dpm-${periodeBaru}-${m.nolg}`,
       periode: periodeBaru,
       nolg: m.nolg,
+      wilayahPelayananKode: m.wilayahPelayananKode ?? wilayahPelayananKode ?? null,
       ruteKode,
       petugasId,
       urutan,
@@ -685,30 +819,7 @@ export async function carryForwardPeriode(
   }
 
   const persistTargetDpm = async (tx: DbTransaction) => {
-    // 1. Upsert periodePenagihan(periodeBaru) dengan status BERJALAN
-    await tx
-      .insert(periodePenagihan)
-      .values({
-        periode: periodeBaru,
-        status: 'BERJALAN',
-        dibukaAt: new Date(),
-        dibukaById: userId,
-        jumlahSl: targetDpmRows.length,
-        totalM3: null,
-        totalTagihan: null,
-      })
-      .onConflictDoUpdate({
-        target: periodePenagihan.periode,
-        set: {
-          status: 'BERJALAN',
-          jumlahSl: targetDpmRows.length,
-          totalM3: null,
-          totalTagihan: null,
-          updatedAt: new Date(),
-        },
-      });
-
-    // 2. Batch upsert daftar_catat(periodeBaru) (pertahankan penanda PBPK & stand awal manual bila sudah diantrekan di tgl 29)
+    // 1. Batch upsert daftar_catat(periodeBaru) (pertahankan penanda PBPK & stand awal manual bila sudah diantrekan di tgl 29)
     for (let i = 0; i < targetDpmRows.length; i += UKURAN_BATCH) {
       const batch = targetDpmRows.slice(i, i + UKURAN_BATCH);
       await tx
@@ -717,6 +828,7 @@ export async function carryForwardPeriode(
         .onConflictDoUpdate({
           target: [daftarCatat.periode, daftarCatat.nolg],
           set: {
+            wilayahPelayananKode: sql`COALESCE(EXCLUDED.wilayah_pelayanan_kode, ${daftarCatat.wilayahPelayananKode})`,
             ruteKode: sql`EXCLUDED.rute_kode`,
             petugasId: sql`EXCLUDED.petugas_id`,
             urutan: sql`EXCLUDED.urutan`,
@@ -729,6 +841,72 @@ export async function carryForwardPeriode(
           },
         });
     }
+
+    // 1b. Upsert periodePenagihanWilayah per-PW yang terlibat
+    const countByPw = new Map<string, number>();
+    for (const row of targetDpmRows) {
+      if (row.wilayahPelayananKode) {
+        countByPw.set(
+          row.wilayahPelayananKode,
+          (countByPw.get(row.wilayahPelayananKode) ?? 0) + 1
+        );
+      }
+    }
+    for (const [pw, slCount] of countByPw) {
+      await tx
+        .insert(periodePenagihanWilayah)
+        .values({
+          periode: periodeBaru,
+          wilayahPelayananKode: pw,
+          status: 'BERJALAN',
+          dibukaAt: new Date(),
+          dibukaById: userId,
+          jumlahSl: slCount,
+          totalM3: null,
+          totalTagihan: null,
+        })
+        .onConflictDoUpdate({
+          target: [
+            periodePenagihanWilayah.periode,
+            periodePenagihanWilayah.wilayahPelayananKode,
+          ],
+          set: {
+            status: 'BERJALAN',
+            jumlahSl: slCount,
+            totalM3: null,
+            totalTagihan: null,
+            updatedAt: new Date(),
+          },
+        });
+    }
+
+    // 1c. Upsert periodePenagihan(periodeBaru) rollup lintas-PW dengan status BERJALAN
+    const [totalOpenDpm] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(daftarCatat)
+      .where(and(eq(daftarCatat.periode, periodeBaru), sql`${daftarCatat.status} != 'DICABUT'`));
+
+    await tx
+      .insert(periodePenagihan)
+      .values({
+        periode: periodeBaru,
+        status: 'BERJALAN',
+        dibukaAt: new Date(),
+        dibukaById: userId,
+        jumlahSl: totalOpenDpm?.count ?? targetDpmRows.length,
+        totalM3: null,
+        totalTagihan: null,
+      })
+      .onConflictDoUpdate({
+        target: periodePenagihan.periode,
+        set: {
+          status: 'BERJALAN',
+          jumlahSl: totalOpenDpm?.count ?? targetDpmRows.length,
+          totalM3: null,
+          totalTagihan: null,
+          updatedAt: new Date(),
+        },
+      });
 
     const masterOrderRows = [...routeOrderRanks.entries()].map(
       ([nolg, urutan]) => ({ nolg, urutan }),
@@ -775,6 +953,7 @@ export async function sambungKembaliPelanggan(
   const [cust] = await database
     .select({
       nolg: pelanggan.nolg,
+      wilayahPelayananKode: pelanggan.wilayahPelayananKode,
       nama: pelanggan.nama,
       status: pelanggan.status,
       ruteKode: pelanggan.ruteKode,
@@ -866,6 +1045,7 @@ export async function sambungKembaliPelanggan(
         id: `dpm-${targetPeriode}-${nolg}`,
         periode: targetPeriode,
         nolg,
+        wilayahPelayananKode: cust.wilayahPelayananKode ?? null,
         ruteKode: cust.ruteKode,
         petugasId: cust.pencatatDefault ?? null,
         urutan: cust.noUrutRute && cust.noUrutRute > 0 ? cust.noUrutRute : 1,

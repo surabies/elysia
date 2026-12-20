@@ -1,27 +1,63 @@
 import { db } from "../../client";
 import { pelanggan } from "../../schema";
 import { count } from "drizzle-orm";
-import { importProgresCater } from "../../etl/import-progres-cater";
+import { orchestrateMultiPwImport } from "../../etl/import-progres-cater";
+import { resolveSeedPws } from "../../seed-pw-config";
 import type { SeedModule, SeedOptions } from "../types";
 
 export async function seedEtlPelanggan(options: SeedOptions) {
-  const [existing] = await db.select({ total: count() }).from(pelanggan);
-  const currentCount = existing ? Number(existing.total) : 0;
+  const pws = resolveSeedPws();
+  const existingRows = await db
+    .select({
+      pw: pelanggan.wilayahPelayananKode,
+      total: count(),
+    })
+    .from(pelanggan)
+    .groupBy(pelanggan.wilayahPelayananKode);
+  const customerCounts = new Map(
+    existingRows.map((row) => [row.pw, Number(row.total)]),
+  );
+  const currentCount = pws.reduce(
+    (total, pw) => total + (customerCounts.get(pw) ?? 0),
+    0,
+  );
+  const pwsToImport = options.forceEtl
+    ? pws
+    : pws.filter((pw) => (customerCounts.get(pw) ?? 0) === 0);
 
-  if (currentCount > 0 && !options.forceEtl) {
+  if (pwsToImport.length === 0) {
     return {
       count: currentCount,
-      message: `Tabel pelanggan sudah berisi ${currentCount.toLocaleString()} data. Lewati ETL (Gunakan --force-etl untuk menimpa).`,
+      message: `Semua target (${pws.join(", ")}) sudah berisi ${currentCount.toLocaleString()} pelanggan. Lewati ETL (Gunakan --force-etl untuk mengimpor ulang).`,
     };
   }
 
-  const result = await importProgresCater({
+  const preview = await orchestrateMultiPwImport({
+    pws: pwsToImport,
     limit: options.limit,
+    dryRun: true,
+    checkDatabaseConflictsInDryRun: true,
   });
+  const missingSources = preview.perPw
+    .filter((item) => item.status === "SKIPPED_FILE_MISSING")
+    .map((item) => item.pw);
+  if (missingSources.length > 0) {
+    throw new Error(
+      `ETL pelanggan dibatalkan sebelum menulis data. Berkas CSV tidak tersedia untuk: ${missingSources.join(", ")}.`,
+    );
+  }
+  const result = await db.transaction((transaction) =>
+    orchestrateMultiPwImport(
+      { pws: pwsToImport, limit: options.limit, dryRun: false },
+      transaction,
+    ),
+  );
 
   return {
-    count: result.pelangganCount,
-    message: `Berhasil ETL: ${result.pelangganCount.toLocaleString()} pelanggan, ${result.validMeterCount.toLocaleString()} meter, ${result.caterClosedCount.toLocaleString()} baca meter, ${result.billingClosedCount.toLocaleString()} rekening DRD.`,
+    count: currentCount + result.totalCustomers,
+    message: `Berhasil ETL wilayah ${pwsToImport.join(", ")}: ${result.totalCustomers.toLocaleString()} pelanggan; total pada target ${pws.join(", ")} sekarang ${(
+      currentCount + result.totalCustomers
+    ).toLocaleString()}.`,
   };
 }
 

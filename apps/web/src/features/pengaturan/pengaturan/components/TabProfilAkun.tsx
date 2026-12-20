@@ -21,17 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  DAFTAR_WILAYAH_PELAYANAN,
-  type WilayahPelayananId,
-} from '../types';
+import type { WilayahPelayananId } from '../types';
 
 interface TabProfilAkunProps {
   fotoProfil: string | null;
@@ -41,6 +31,7 @@ interface TabProfilAkunProps {
   rolePengguna: string;
   jabatanDinas: string;
   wilayahDinas: WilayahPelayananId;
+  wilayahScopeLabel?: string;
   isUploadingFoto?: boolean;
   isDeletingFoto?: boolean;
   onFotoUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -61,6 +52,7 @@ export function TabProfilAkun({
   rolePengguna,
   jabatanDinas,
   wilayahDinas,
+  wilayahScopeLabel = "Sesuai penugasan",
   isUploadingFoto = false,
   isDeletingFoto = false,
   onFotoUpload,
@@ -267,24 +259,14 @@ export function TabProfilAkun({
               />
             </div>
 
-            {/* Pemilihan Wilayah: Pelayanan Wilayah 1 - 6 */}
+            {/* Wilayah hanya berasal dari scope akun/master; tidak memakai daftar seed statis */}
             <div className="space-y-1.5">
               <Label className="text-xs font-medium text-foreground">Wilayah Pelayanan Tugas</Label>
-              <Select
-                value={wilayahDinas}
-                onValueChange={(val) => onWilayahChange(val as WilayahPelayananId)}
-              >
-                <SelectTrigger className="text-xs h-9 w-full bg-card font-medium">
-                  <SelectValue placeholder="Pilih wilayah pelayanan" />
-                </SelectTrigger>
-                <SelectContent position="popper" align="start" className="w-[--radix-select-trigger-width]">
-                  {DAFTAR_WILAYAH_PELAYANAN.map((wil) => (
-                    <SelectItem key={wil.value} value={wil.value} className="text-xs">
-                      {wil.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Input
+                value={wilayahScopeLabel || wilayahDinas}
+                readOnly
+                className="text-xs h-9 w-full bg-muted/40 font-medium"
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -301,7 +283,7 @@ export function TabProfilAkun({
               <div className="flex h-9 w-full items-center justify-between rounded-md border border-border bg-muted/20 px-3 text-xs">
                 <span className="font-mono font-semibold text-foreground">{rolePengguna}</span>
                 <Badge variant="secondary" className="font-mono text-[10px] bg-foreground/10 text-foreground">
-                  Akses Penuh Seluruh Modul
+                  {wilayahScopeLabel}
                 </Badge>
               </div>
             </div>

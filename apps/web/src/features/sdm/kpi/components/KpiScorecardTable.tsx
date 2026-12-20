@@ -1085,7 +1085,7 @@ export function KpiScorecardTable({
             <TableCell className="sticky bottom-0 z-40 bg-muted border-t border-r border-border px-2 py-2">
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-foreground truncate">
-                  📍 Semua Wilayah
+                  📍 Sesuai hak akses
                 </span>
                 <span className="text-[10px] text-muted-foreground">
                   aktif termonitor

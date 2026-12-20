@@ -1,5 +1,6 @@
 import { pgTable, text, varchar, numeric, integer, boolean, timestamp, index, unique, jsonb } from 'drizzle-orm/pg-core';
 import { pelanggan } from './pelanggan';
+import { wilayahPelayanan } from './wilayah';
 
 export interface RincianBlokSnapshotItem {
   blok: number;
@@ -21,6 +22,10 @@ export const rekeningDrd = pgTable(
     nolg: varchar('nolg', { length: 20 })
       .notNull()
       .references(() => pelanggan.nolg, { onDelete: 'cascade' }),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
     pakaiM3: numeric('pakai_m3', { precision: 10, scale: 2 }).default('0'),
     blokM3: integer('blok_m3').default(1),
     rincianBlok: jsonb('rincian_blok').$type<RincianBlokSnapshotItem[]>(),
@@ -41,6 +46,7 @@ export const rekeningDrd = pgTable(
   (table) => [
     unique('drd_thbl_nolg_unique').on(table.thbl, table.nolg),
     index('drd_thbl_nolg_idx').on(table.thbl, table.nolg),
+    index('drd_thbl_wilayah_idx').on(table.thbl, table.wilayahPelayananKode),
     index('drd_status_lunas_idx').on(table.statusLunas),
   ]
 );

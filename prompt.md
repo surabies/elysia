@@ -1,84 +1,43 @@
-# TUGAS: Inspeksi, Analisis, dan Rancang Skema + Seed Data Awal Produksi
+Lanjutkan pekerjaan multiwilayah PW1–PW6 pada repository ini. Tujuan saat ini adalah menuntaskan audit dan perbaikan UI/UX multiwilayah, bukan mengosongkan database.
 
-## 1. Konteks
+Mulai dengan membaca roadmap dan kontrak arsitektur:
 
-Aplikasi baca meter air untuk Perumda Tirtawening Kota Bandung sedang disiapkan masuk produksi. Data **progrescater** adalah data matang hasil export aplikasi lama: sudah lengkap dengan stand meter awal, stand meter akhir, pemakaian, dan data pelanggan. Data ini merupakan hasil **closing tutup-buka bulan Oktober**.
+- [ROADMAP_MULTI_WILAYAH_PW1_PW6.md](/E:/Coding/elysia/docs/ROADMAP_MULTI_WILAYAH_PW1_PW6.md)
+- [ARSITEKTUR_MULTI_WILAYAH_PW1_PW6.md](/E:/Coding/elysia/docs/ARSITEKTUR_MULTI_WILAYAH_PW1_PW6.md)
 
-Peran progrescater: **data master awal (data pembuka)** untuk mengisi tabel-tabel database agar aplikasi bisa langsung berjalan. Setelah seed selesai, aplikasi **tidak boleh bergantung lagi** pada file/tabel progrescater.
+WAJIB:
 
-Kondisi proyek saat ini: logika masih banyak bug dan sering bolak-balik diperbaiki. Karena itu, **jangan menambal gejala**. Cari akar masalah di desain skema dan alur datanya.
+1. Periksa `git status` dan diff sebelum mengubah file. Worktree berisi perubahan lokal; jangan membuang, me-reset, atau menimpa perubahan yang bukan pekerjaanmu.
+2. Jangan menjalankan reset, truncate, penghapusan data, seed/backfill yang menulis, atau impor ke database. Jangan mengosongkan database. Untuk operasi tulis atau tindakan berisiko, minta persetujuan terlebih dahulu.
+3. Jangan membuat data PW5 terlihat sebagai data PW lain. Jangan mengarang pemetaan wilayah, angka, kantor, geometri, atau status. Jika data kosong, tampilkan empty state yang jujur.
+4. Jangan menyatakan dukungan multiwilayah “selesai” hanya karena selector menampilkan PW1–PW6. Buktikan alur UI → request → backend scope → hasil, termasuk total, grafik, pagination, dan ekspor.
+5. Jangan mengirim data pelanggan atau berkas sumber ke layanan eksternal. Batasi output data sensitif; bila perlu analisis berkas, utamakan metadata dan jalankan lokal.
 
-## 2. Tujuan Akhir
+Konteks pekerjaan terakhir:
 
-1. Progrescater menjadi titik awal produksi: pelanggan, meter, rute pencatatan, dan data pendukung lain terisi benar lewat seed.
-2. Aplikasi bisa melanjutkan pencatatan **bulan berikutnya (November) dan seterusnya** tanpa error.
-3. Aplikasi **dinamis terhadap periode**. Dijalankan dengan data periode kapan pun, perilakunya tetap benar dan tidak mengacu pada bulan tertentu. Kondisi aplikasi ditentukan oleh data di database (hasil seed + proses berjalan), bukan oleh konstanta di kode.
+- Navbar kini menjadi satu-satunya selector wilayah pada halaman Capaian. Filter lokal kedua di header Capaian sudah dihapus.
+- Pada halaman Capaian, navbar tidak menawarkan `Semua PW`, karena perhitungan membutuhkan satu PW. Jika preferensi sebelumnya `ALL`, UI meminta pengguna memilih satu PW.
+- Preferensi `cater_pw` dipakai untuk sinkronisasi; cookie adalah preferensi UI, bukan otorisasi.
+- Penggabungan Rute dan Mutasi Rute tidak lagi memakai default atau daftar statis `WP 5`; opsi berasal dari API sesuai scope. Filter Penggabungan menyinkronkan preferensi global, sedangkan pilihan Mutasi diberi makna sebagai wilayah tujuan.
+- Filter peta pelanggan mengirim PW terpilih ke API cakupan dan memiliki state kosong/error.
+- Lint file UI terdampak dan typecheck `apps/web` serta `packages/backend` lulus pada pemeriksaan terakhir. Tes ETL terkait sebelumnya lulus 7 kasus. Typecheck monorepo pernah menunjukkan 160 diagnostic; jangan menganggap semuanya berasal dari pekerjaan ini.
 
-## 3. Prinsip Wajib (jangan dilanggar)
+Prioritas audit dan pengerjaan:
 
-- **Tidak ada hardcode periode.** Larang string/angka seperti "Oktober", `month === 10`, atau tahun tetap di logika bisnis, query, dan seed. Periode harus berupa data (mis. tanggal awal periode atau pasangan tahun+bulan) dan perpindahan Desember → Januari harus aman.
-- **Pisahkan 3 lapisan data:**
-  1. _Referensi_: golongan/kelompok tarif, wilayah/zona, status meter, status pelanggan, dan sejenisnya.
-  2. _Master_: pelanggan, meter, rute/urutan pencatatan, penugasan petugas ke rute (jika ada di skema).
-  3. _Transaksi periode_: periode, pembacaan meter (stand awal, stand akhir, pemakaian), status verifikasi, status closing.
-- **Opening state = hasil closing yang sah.** Seed harus menghasilkan kondisi yang sama dengan yang dihasilkan proses closing normal:
-  - Periode Oktober: berstatus _closed_, pembacaannya tersimpan utuh sebagai riwayat.
-  - Periode berikutnya (November): berstatus _open_, **stand awal tiap meter = stand akhir Oktober** (carry-forward), belum ada pembacaan.
-  - Mekanisme carry-forward untuk seed harus **satu logika yang sama** dengan yang dipakai proses closing di aplikasi, jangan dibuat dua jalur berbeda.
-- **Seed harus idempoten**: dijalankan berulang tidak membuat duplikat dan tidak merusak data. Pakai kunci alami yang stabil (mis. nomor pelanggan / nomor meter) untuk upsert.
-- **Satu sumber kebenaran per fakta.** Pemakaian sebaiknya diturunkan dari stand akhir − stand awal. Jika disimpan, harus ada aturan konsistensi dan validasi yang jelas.
-- **Jangan menghapus atau menimpa data yang sudah ada** tanpa persetujuan eksplisit saya.
+1. Telusuri seluruh halaman UI yang menampilkan atau mengolah data menurut wilayah: pelanggan, peta/GIS, rute, pencatatan meter, laporan, DRD/billing, closing, KPI/dashboard, pengaturan/pengguna, broadcast, ekspor, dan mobile.
+2. Buat matriks di roadmap: halaman/komponen, sumber pilihan wilayah, state aktif (navbar/cookie/URL/lokal), endpoint yang dipanggil, scope yang divalidasi backend, serta hasil verifikasi untuk loading/kosong/error/unauthorized.
+3. Cari default/fallback PW5, opsi PW statis, data contoh yang terlihat seperti data riil, pilihan lokal yang tidak sinkron dengan navbar, dan halaman yang filter-nya hanya mengubah label tetapi tidak query. Perbaiki temuan yang bisa dibuktikan dan batasi perubahan pada kebutuhan.
+4. Audit khusus Impor Master awal. Saat ini UI menerima satu CSV per operasi, belum menyediakan/mengirim `targetPw`, file sementara kehilangan nama asli, dan ETL menolak satu CSV yang mencampur beberapa PW. Jangan mengasumsikan format sampel. Tentukan kontrak yang aman untuk enam berkas satu-PW atau satu berkas gabungan; jika pilihan bergantung pada format data, minta keputusan pengguna. Pratinjau harus menunjukkan PW efektif dan jumlah per PW sebelum apply.
+5. Audit jalur seed yang masih bisa memilih sumber PW5 secara default. Buat target wilayah eksplisit di kode/dokumentasi, tetapi jangan jalankan seed.
+6. Tandai konten khusus PW5 yang masih ada, termasuk dashboard/radar, broadcast/landing, kontak, manajemen pengguna, dan sumber verifikasi GIS. Bedakan dengan jelas antara konten demo, data resmi yang hanya tersedia untuk PW5, dan data yang belum tersedia.
+7. Pastikan pilihan wilayah yang mengubah scope global memperbarui satu sumber preferensi. Bedakan selector filter dari pilihan tujuan transaksi agar keduanya tidak tampak memiliki makna yang sama.
+8. Tambahkan atau perbarui tes fokus untuk bug yang diperbaiki. Jalankan lint/typecheck/test terkecil yang relevan, lalu catat hasil aktual di roadmap.
 
-## 4. Cara Kerja (ikuti urutan, jangan loncat)
+Kriteria penerimaan:
 
-### Fase A. Inspeksi (baca saja, belum ubah kode)
-
-1. Petakan struktur proyek: skema database/ORM, migrasi, file seed yang ada, dan lokasi/format data progrescater.
-2. Baca setiap kolom progrescater: nama, tipe, contoh nilai, jumlah baris, kolom kosong/duplikat.
-3. Daftar semua tempat di kode yang **menentukan atau mengasumsikan periode** (hardcode bulan/tahun, "periode aktif", filter tanggal, proses closing, pembuatan pembacaan baru).
-4. Daftar semua tempat yang membaca stand awal, stand akhir, dan pemakaian, serta bagaimana nilainya dihitung.
-
-### Fase B. Analisis
-
-1. **Tabel pemetaan**: kolom progrescater → tabel.kolom tujuan (tipe, transformasi, nullable, aturan). Tandai kolom yang tidak punya tujuan dan tujuan yang tidak punya sumber.
-2. **Daftar celah dan bug akar masalah** antara skema/logika sekarang dan prinsip di bagian 3. Urutkan dari dampak terbesar, sebutkan file dan fungsi terkait.
-3. **Audit kualitas data progrescater** (laporkan angka, jangan diam-diam diperbaiki):
-   - stand_akhir ≥ stand_awal? Pemakaian = akhir − awal?
-   - Kasus meter ganti/reset/putar balik (stand akhir < stand awal).
-   - Pelanggan tanpa meter, meter tanpa pelanggan, meter dipakai ganda.
-   - Pelanggan tanpa rute, rute tanpa urutan, urutan duplikat.
-   - Duplikat nomor pelanggan/meter, nilai kosong, format tidak seragam.
-   - Pelanggan nonaktif/putus/tutup: ikut di-seed atau tidak, dan bagaimana ditandai.
-4. Jelaskan bagaimana tiap skenario ini berjalan di desain baru: bulan berikutnya normal, pelanggan baru muncul, meter diganti, pelanggan nonaktif, lompat periode (ada bulan terlewat), pergantian tahun.
-
-### Fase C. Rancangan (berikan sebagai usulan, tunggu persetujuan saya)
-
-1. **Skema final**: tabel, kolom, tipe, PK/FK, unique constraint, index, dan enum status. Tampilkan diagram relasi (teks/mermaid).
-2. **Model periode**: bagaimana periode aktif ditentukan dari data, status siklusnya (mis. open → closed), dan aturan transisi.
-3. **Rencana seed bertahap** dan urutannya (referensi → master → periode closed → periode open dengan carry-forward), termasuk transaksi/transaksi atomik dan rollback jika gagal.
-4. **Validasi pasca-seed** (query rekonsiliasi): jumlah pelanggan/meter/rute cocok dengan sumber, tidak ada FK yatim, stand awal periode open = stand akhir periode closed, total pemakaian periode closed cocok dengan sumber.
-5. **Dampak ke proses closing**: pastikan logika closing, pembuatan periode berikutnya, dan seed memakai fungsi carry-forward yang sama.
-
-### Fase D. Implementasi (hanya setelah rencana disetujui)
-
-- Kerjakan per langkah kecil yang bisa diuji. Setiap langkah: apa yang berubah, kenapa, cara memverifikasi.
-- Ikuti konvensi di `/docs/STRUKTUR-KODE.md` (folder semantik, PascalCase, tidak memecah file berlebihan).
-- Tambahkan tes/skrip verifikasi: seed dijalankan dua kali hasilnya sama, simulasi closing November → Desember → Januari tidak error, aplikasi berjalan dengan periode awal yang berbeda (uji dengan data seed periode lain).
-
-## 5. Format Keluaran
-
-Untuk Fase A–C kirim satu laporan terstruktur berisi:
-
-1. Ringkasan temuan (maks 10 baris).
-2. Tabel pemetaan progrescater → database.
-3. Daftar bug/celah akar masalah, berurutan menurut prioritas.
-4. Hasil audit kualitas data (dengan angka).
-5. Usulan skema + model periode + rencana seed.
-6. **Daftar pertanyaan/asumsi** yang butuh keputusan saya.
-
-## 6. Aturan Perilaku
-
-- Jika ada hal ambigu (arti kolom, aturan bisnis tarif/tagihan, penanganan meter ganti), **tanyakan atau tulis sebagai asumsi eksplisit**. Jangan menebak diam-diam.
-- Jangan mengubah kode atau data sebelum Fase C disetujui.
-- Jangan menambah fitur di luar lingkup ini.
-- Jika menemukan bug di luar lingkup, catat saja di bagian terpisah.
+- Memilih PW tertentu menghasilkan data PW itu saja pada tabel, kartu, grafik, peta, pagination, dan ekspor.
+- PW tanpa data selalu menghasilkan nol/empty state yang jujur; tidak menampilkan cache wilayah sebelumnya, data contoh, atau fallback PW5.
+- User hanya bisa memilih wilayah yang diizinkan backend. UI bukan batas keamanan.
+- Semua selector yang mewakili scope aktif konsisten dengan navbar; operasi seperti mutasi menjelaskan dengan jelas bahwa PW yang dipilih adalah tujuan.
+- Impor menolak target yang ambigu/tidak cocok sebelum menulis apa pun dan tidak memiliki fallback otomatis ke PW5.
+- Roadmap mencatat bukti, pekerjaan selesai, temuan pending/blocked, dan cara memverifikasinya. Jangan klaim UI/UX sempurna sampai semua kriteria terbukti.

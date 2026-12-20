@@ -24,178 +24,15 @@ import {
 import { AppLogo } from "@/components/LogoAplikasi"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  getWilayahPreference,
+  setWilayahPreference,
+} from "@/lib/wilayah-preference"
 import { cn } from "@/lib/utils"
-
-export interface KelurahanStatistik {
-  kode: string
-  nama: string
-  jumlahPelanggan: number
-}
-
-export interface KecamatanCakupan {
-  id: string
-  nama: string
-  namaSingkat: string
-  kantor: string
-  kontak: string
-  status: "Normal" | "Optimal" | "Siaga"
-  lat: number
-  lng: number
-  totalPelanggan: number
-  kelurahanList: KelurahanStatistik[]
-}
-
-export interface WilayahPelayanan5Data {
-  wilayah: string
-  label: string
-  unitKerja: string
-  totalPelanggan: number
-  totalKecamatan: number
-  totalKelurahan: number
-  totalRuteCater: number
-  poskoInduk: {
-    nama: string
-    alamat: string
-    telepon: string
-    whatsapp: string
-    lat: number
-    lng: number
-  }
-  kecamatan: KecamatanCakupan[]
-}
-
-// Data cadangan riil Wilayah Pelayanan 5 (PW5) yang 100% selaras dengan 22.549 rekod di database
-const DATA_AWAL_PW5: WilayahPelayanan5Data = {
-  wilayah: "Wilayah Pelayanan 5 (PW5)",
-  label: "Bandung Timur & Aglomerasi Pelayanan",
-  unitKerja: "Kantor Bagian Distribusi & Pengaliran Wilayah 5",
-  totalPelanggan: 22549,
-  totalKecamatan: 7,
-  totalKelurahan: 21,
-  totalRuteCater: 126,
-  poskoInduk: {
-    nama: "Posko Induk Pelayanan Wilayah 5 (Gedebage)",
-    alamat: "Jl. Soekarno Hatta No. 450, Gedebage, Kota Bandung",
-    telepon: "(022) 7500002",
-    whatsapp: "0811-200-0020",
-    lat: -6.9452,
-    lng: 107.6754,
-  },
-  kecamatan: [
-    {
-      id: "kec-regol",
-      nama: "Kecamatan Regol",
-      namaSingkat: "REGOL",
-      kantor: "Posko Pelayanan Regol - Jl. BKR No. 45",
-      kontak: "(022) 5200004",
-      status: "Normal",
-      lat: -6.9362,
-      lng: 107.6085,
-      totalPelanggan: 6488,
-      kelurahanList: [
-        { kode: "KD3", nama: "CIGERELENG", jumlahPelanggan: 1811 },
-        { kode: "KD5", nama: "PUNGKUR", jumlahPelanggan: 1227 },
-        { kode: "KD6", nama: "BALONGGEDE", jumlahPelanggan: 1169 },
-        { kode: "KD4", nama: "ANCOL", jumlahPelanggan: 1081 },
-        { kode: "KD2", nama: "CIATEUL", jumlahPelanggan: 996 },
-        { kode: "KD7", nama: "CISEUREUH", jumlahPelanggan: 837 },
-        { kode: "KD1", nama: "PASIRLUYU", jumlahPelanggan: 324 },
-      ],
-    },
-    {
-      id: "kec-astana-anyar",
-      nama: "Kecamatan Astana Anyar",
-      namaSingkat: "ASTANA ANYAR",
-      kantor: "Kantor Layanan Wilayah Astana Anyar - Jl. Pagarsih",
-      kontak: "(022) 5201102",
-      status: "Normal",
-      lat: -6.9318,
-      lng: 107.5992,
-      totalPelanggan: 5483,
-      kelurahanList: [
-        { kode: "TA1", nama: "PELINDUNG HEWAN", jumlahPelanggan: 2462 },
-        { kode: "TA6", nama: "KARANGANYAR", jumlahPelanggan: 1300 },
-        { kode: "TA5", nama: "NYENGSERET", jumlahPelanggan: 1259 },
-        { kode: "TA4", nama: "KARASAK", jumlahPelanggan: 1078 },
-        { kode: "TA2", nama: "PANJUNAN", jumlahPelanggan: 384 },
-      ],
-    },
-    {
-      id: "kec-bojongloa-kidul",
-      nama: "Kecamatan Bojongloa Kidul",
-      namaSingkat: "BOJONGLOA KIDUL",
-      kantor: "Posko Distribusi Bojongloa Kidul - Jl. Kopo No. 120",
-      kontak: "(022) 5408891",
-      status: "Optimal",
-      lat: -6.9495,
-      lng: 107.5954,
-      totalPelanggan: 3209,
-      kelurahanList: [
-        { kode: "TC1", nama: "SITUSAEUR", jumlahPelanggan: 2040 },
-        { kode: "TC2", nama: "KEBON LEGA", jumlahPelanggan: 1169 },
-      ],
-    },
-    {
-      id: "kec-lengkong",
-      nama: "Kecamatan Lengkong",
-      namaSingkat: "LENGKONG",
-      kantor: "Posko Teknis Lengkong - Jl. Buah Batu No. 110",
-      kontak: "(022) 7300005",
-      status: "Normal",
-      lat: -6.9304,
-      lng: 107.6251,
-      totalPelanggan: 3199,
-      kelurahanList: [
-        { kode: "KC3", nama: "CIJAGRA", jumlahPelanggan: 1731 },
-        { kode: "KC2", nama: "CIKAWAO", jumlahPelanggan: 966 },
-        { kode: "KC5", nama: "BURANGRANG", jumlahPelanggan: 502 },
-      ],
-    },
-    {
-      id: "kec-andir",
-      nama: "Kecamatan Andir",
-      namaSingkat: "ANDIR",
-      kantor: "Unit Pelayanan Andir - Jl. Pajajaran No. 80",
-      kontak: "(022) 6000003",
-      status: "Optimal",
-      lat: -6.9152,
-      lng: 107.5905,
-      totalPelanggan: 1102,
-      kelurahanList: [
-        { kode: "BD5", nama: "KEBON JERUK", jumlahPelanggan: 1102 },
-      ],
-    },
-    {
-      id: "kec-sumur-bandung",
-      nama: "Kecamatan Sumur Bandung",
-      namaSingkat: "SUMUR BANDUNG",
-      kantor: "Kantor Distribusi Sumur Bandung - Jl. Lembong No. 14",
-      kontak: "(022) 4209981",
-      status: "Normal",
-      lat: -6.9175,
-      lng: 107.6105,
-      totalPelanggan: 958,
-      kelurahanList: [
-        { kode: "CD1", nama: "BRAGA", jumlahPelanggan: 912 },
-        { kode: "CD3", nama: "BABAKAN CIAMIS", jumlahPelanggan: 46 },
-      ],
-    },
-    {
-      id: "kec-bandung-wetan",
-      nama: "Kecamatan Bandung Wetan",
-      namaSingkat: "BANDUNG WETAN",
-      kantor: "Posko Wilayah Tamansari - Jl. Tamansari No. 34",
-      kontak: "(022) 2509030",
-      status: "Normal",
-      lat: -6.9022,
-      lng: 107.6108,
-      totalPelanggan: 153,
-      kelurahanList: [
-        { kode: "CC2", nama: "TAMANSARI", jumlahPelanggan: 153 },
-      ],
-    },
-  ],
-}
+import type {
+  KecamatanCakupan,
+  WilayahCakupanResponse,
+} from "@/app/api/public/wilayah-cakupan/route"
 
 interface Props {
   onBuat: () => void
@@ -231,33 +68,66 @@ export function PanelPetaPelanggan({
   const [hasilTiket, setHasilTiket] = useState<HasilLacakTiket | null>(null)
   const [errorTiket, setErrorTiket] = useState<string | null>(null)
 
-  // Data dinamis cakupan wilayah dari database
-  const [dataPW5, setDataPW5] = useState<WilayahPelayanan5Data>(DATA_AWAL_PW5)
-  const [kecamatanTerbuka, setKecamatanTerbuka] = useState<Record<string, boolean>>({
-    "kec-regol": true,
-  })
-  const [kecamatanDipilih, setKecamatanDipilih] = useState<string | null>("kec-regol")
+  const [cakupan, setCakupan] = useState<WilayahCakupanResponse | null>(null)
+  const [cakupanLoading, setCakupanLoading] = useState(true)
+  const [cakupanError, setCakupanError] = useState<string | null>(null)
+  const [wilayahAktif, setWilayahAktif] = useState<string | null>(null)
+  const [kecamatanTerbuka, setKecamatanTerbuka] = useState<Record<string, boolean>>({})
+  const [kecamatanDipilih, setKecamatanDipilih] = useState<string | null>(null)
 
-  // Ambil data statistik riil wilayah dari endpoint publik
   useEffect(() => {
+    const initialWilayah = getWilayahPreference() ?? "ALL"
+    React.startTransition(() => setWilayahAktif(initialWilayah))
+  }, [])
+
+  useEffect(() => {
+    if (!wilayahAktif) return
     let aktif = true
-    async function muatWilayah() {
+    React.startTransition(() => {
+      setCakupanLoading(true)
+      setCakupanError(null)
+    })
+
+    void (async () => {
       try {
-        const res = await fetch("/api/public/wilayah-cakupan")
-        if (!res.ok) return
-        const json = await res.json()
-        if (aktif && json.success && json.data) {
-          setDataPW5(json.data)
+        const res = await fetch(
+          `/api/public/wilayah-cakupan?pw=${encodeURIComponent(wilayahAktif)}`,
+          { cache: "no-store" },
+        )
+        const json: {
+          success?: boolean
+          data?: WilayahCakupanResponse
+          error?: string
+        } = await res.json()
+        if (!res.ok || !json.success || !json.data) {
+          throw new Error(json.error || `Gagal memuat cakupan (HTTP ${res.status}).`)
         }
-      } catch (err) {
-        console.warn("[PANEL_PELANGGAN] Menggunakan data cache wilayah riil:", err)
+
+        if (aktif) {
+          React.startTransition(() => {
+            setCakupan(json.data ?? null)
+            setCakupanLoading(false)
+          })
+        }
+      } catch (error) {
+        if (aktif) {
+          React.startTransition(() => {
+            setCakupan(null)
+            setCakupanError(
+              error instanceof Error
+                ? error.message
+                : "Gagal memuat cakupan wilayah.",
+            )
+            setCakupanLoading(false)
+          })
+        }
       }
-    }
-    muatWilayah()
+    })()
+
     return () => {
       aktif = false
     }
-  }, [])
+  }, [wilayahAktif])
 
   const handleLacakTiket = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -286,7 +156,9 @@ export function PanelPetaPelanggan({
 
   const handleKlikKecamatan = (kec: KecamatanCakupan) => {
     setKecamatanDipilih(kec.id)
-    onFokusLokasi?.(kec.lng, kec.lat, 14)
+    if (kec.lng !== null && kec.lat !== null) {
+      onFokusLokasi?.(kec.lng, kec.lat, 14)
+    }
   }
 
   const toggleAccordionKecamatan = (e: React.MouseEvent, id: string) => {
@@ -324,7 +196,9 @@ export function PanelPetaPelanggan({
               </Link>
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 <span className="inline-block size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="truncate font-mono">Pelayanan Wilayah 5 (PW5)</span>
+                <span className="truncate font-mono">
+                  {cakupan?.wilayah ?? "Cakupan Wilayah Pelayanan"}
+                </span>
               </div>
             </div>
           </div>
@@ -400,90 +274,152 @@ export function PanelPetaPelanggan({
 
       {/* 3. Isi Konten Tab Scrollable */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-4 [scrollbar-width:thin]">
-        {/* TAB 1: WILAYAH PELAYANAN 5 RIIL DARI DATABASE */}
+        {/* TAB 1: CAKUPAN WILAYAH PELAYANAN */}
         {tabAktif === "wilayah" && (
+          cakupanLoading ? (
+            <p role="status" className="py-8 text-center text-xs text-muted-foreground">
+              Memuat cakupan wilayah pelayanan...
+            </p>
+          ) : cakupanError ? (
+            <p role="alert" className="py-8 text-center text-xs text-destructive">
+              {cakupanError}
+            </p>
+          ) : !cakupan ? (
+            <p role="status" className="py-8 text-center text-xs text-muted-foreground">
+              Data cakupan wilayah belum tersedia.
+            </p>
+          ) : (
           <div className="space-y-4">
-            {/* Banner Metadata Pelayanan Wilayah 5 */}
             <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-xs text-blue-900 dark:text-blue-300">
-                      {dataPW5.wilayah}
+                      {cakupan.wilayah}
                     </span>
                     <span className="rounded-sm bg-blue-600/10 px-1.5 py-0.2 text-[9px] font-mono font-semibold text-blue-700 dark:text-blue-300">
                       Database Riil
                     </span>
                   </div>
                   <p className="text-[11px] text-neutral-600 dark:text-neutral-400 mt-0.5">
-                    Unit kerja teknis operasional distribusi air perkotaan Kota Bandung.
+                    {cakupan.unitKerja ?? cakupan.label}
                   </p>
                 </div>
+                <label className="sr-only" htmlFor="cakupan-wilayah-select">
+                  Filter cakupan wilayah
+                </label>
+                <select
+                  id="cakupan-wilayah-select"
+                  aria-label="Filter cakupan wilayah"
+                  value={wilayahAktif ?? "ALL"}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value !== "ALL" && !/^[A-Z][A-Z0-9_-]{1,19}$/.test(value)) return;
+                    setWilayahPreference(value)
+                    setKecamatanDipilih(null)
+                    setKecamatanTerbuka({})
+                    setWilayahAktif(value)
+                  }}
+                  className="h-8 max-w-36 rounded-md border border-blue-200 bg-background px-2 text-[11px] text-foreground"
+                >
+                  <option value="ALL">Semua PW</option>
+                  {cakupan.daftarWilayah.map((wilayah) => (
+                    <option key={wilayah.kode} value={wilayah.kode}>
+                      {wilayah.kode}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              {/* Matriks Realistis Basis Data */}
               <div className="mt-2.5 grid grid-cols-3 gap-1.5 pt-2 border-t border-blue-200/60 dark:border-blue-900/40 text-center">
                 <div className="rounded-lg bg-background/80 p-1.5">
                   <span className="block text-[10px] text-muted-foreground">Pelanggan</span>
                   <span className="font-bold text-xs text-foreground font-mono">
-                    {dataPW5.totalPelanggan.toLocaleString("id-ID")}
+                    {cakupan.totalPelanggan.toLocaleString("id-ID")}
                   </span>
                 </div>
                 <div className="rounded-lg bg-background/80 p-1.5">
                   <span className="block text-[10px] text-muted-foreground">Kecamatan</span>
                   <span className="font-bold text-xs text-foreground font-mono">
-                    {dataPW5.totalKecamatan}
+                    {cakupan.totalKecamatan}
                   </span>
                 </div>
                 <div className="rounded-lg bg-background/80 p-1.5">
                   <span className="block text-[10px] text-muted-foreground">Kelurahan</span>
                   <span className="font-bold text-xs text-foreground font-mono">
-                    {dataPW5.totalKelurahan}
+                    {cakupan.totalKelurahan}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Posko Induk Wilayah 5 */}
             <div className="rounded-xl border bg-card p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Building2 className="size-3.5 text-blue-600 shrink-0" />
-                  <span className="text-xs font-semibold text-foreground">
-                    Posko Induk Pelayanan Wilayah 5
-                  </span>
-                </div>
-                <button
-                  onClick={() =>
-                    onFokusLokasi?.(dataPW5.poskoInduk.lng, dataPW5.poskoInduk.lat, 15)
-                  }
-                  className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                >
-                  Lihat Posko <Navigation className="size-2.5" />
-                </button>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                {dataPW5.poskoInduk.alamat}
-              </p>
-              <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-muted-foreground">
-                <span>Telp: {dataPW5.poskoInduk.telepon}</span>
-                <span>WA: {dataPW5.poskoInduk.whatsapp}</span>
-              </div>
+              {cakupan.poskoInduk ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Building2 className="size-3.5 text-blue-600 shrink-0" />
+                      <span className="text-xs font-semibold text-foreground">
+                        {cakupan.poskoInduk.nama}
+                      </span>
+                    </div>
+                    {cakupan.poskoInduk.lat !== null &&
+                      cakupan.poskoInduk.lng !== null && (
+                        <button
+                          onClick={() =>
+                            onFokusLokasi?.(
+                              cakupan.poskoInduk!.lng!,
+                              cakupan.poskoInduk!.lat!,
+                              15,
+                            )
+                          }
+                          className="text-[10px] font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                        >
+                          Lihat Posko <Navigation className="size-2.5" />
+                        </button>
+                      )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    {cakupan.poskoInduk.alamat ?? "Alamat posko belum tersedia."}
+                  </p>
+                  {(cakupan.poskoInduk.telepon || cakupan.poskoInduk.whatsapp) && (
+                    <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-muted-foreground">
+                      {cakupan.poskoInduk.telepon && (
+                        <span>Telp: {cakupan.poskoInduk.telepon}</span>
+                      )}
+                      {cakupan.poskoInduk.whatsapp && (
+                        <span>WA: {cakupan.poskoInduk.whatsapp}</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-[11px] text-muted-foreground">
+                  Metadata posko untuk wilayah ini belum tersedia.
+                </p>
+              )}
             </div>
 
-            {/* Daftar 7 Kecamatan Riil di Wilayah Pelayanan 5 */}
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                  Cakupan Kecamatan &amp; Kelurahan Riil
+                  Cakupan Kecamatan &amp; Kelurahan
                 </h3>
-                <span className="text-[10px] text-muted-foreground">Klik untuk arahkan peta</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Pilih kecamatan yang memiliki koordinat
+                </span>
               </div>
 
               <div className="space-y-2">
-                {dataPW5.kecamatan.map((kec) => {
+                {cakupan.kecamatan.length === 0 && (
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    Belum ada data pelanggan terpetakan di wilayah ini.
+                  </p>
+                )}
+                {cakupan.kecamatan.map((kec) => {
                   const isDipilih = kecamatanDipilih === kec.id
                   const isTerbuka = !!kecamatanTerbuka[kec.id]
+                  const hasCoordinates = kec.lat !== null && kec.lng !== null
 
                   return (
                     <div
@@ -496,8 +432,12 @@ export function PanelPetaPelanggan({
                       )}
                     >
                       <div
-                        onClick={() => handleKlikKecamatan(kec)}
-                        className="p-3 cursor-pointer"
+                        onClick={
+                          hasCoordinates
+                            ? () => handleKlikKecamatan(kec)
+                            : undefined
+                        }
+                        className={cn("p-3", hasCoordinates && "cursor-pointer")}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-0.5">
@@ -510,7 +450,7 @@ export function PanelPetaPelanggan({
                               </span>
                             </div>
                             <p className="text-[11px] text-muted-foreground">
-                              {kec.kantor}
+                              {kec.kantor ?? "Informasi kantor belum tersedia."}
                             </p>
                           </div>
 
@@ -518,7 +458,7 @@ export function PanelPetaPelanggan({
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold shrink-0 border",
-                                kec.status === "Optimal"
+                                kec.status === "Aktif"
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/30 dark:text-emerald-400"
                                   : "bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-blue-950/30 dark:text-blue-400"
                               )}
@@ -545,8 +485,16 @@ export function PanelPetaPelanggan({
                           <span className="text-[10px] font-mono">
                             {kec.kelurahanList.length} Kelurahan Terlayani
                           </span>
-                          <span className="inline-flex items-center gap-0.5 font-medium text-blue-600 dark:text-blue-400 text-[11px]">
-                            Arahkan Peta <Navigation className="size-3" />
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-0.5 font-medium text-[11px]",
+                              hasCoordinates
+                                ? "text-blue-600 dark:text-blue-400"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {hasCoordinates ? "Arahkan Peta" : "Lokasi belum tersedia"}
+                            {hasCoordinates && <Navigation className="size-3" />}
                           </span>
                         </div>
                       </div>
@@ -581,6 +529,7 @@ export function PanelPetaPelanggan({
               </div>
             </div>
           </div>
+          )
         )}
 
         {/* TAB 2: LACAK TIKET PENGADUAN MANDIRI */}

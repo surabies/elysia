@@ -41,3 +41,5 @@ if (process.env.NODE_ENV !== 'production') {
 
 export const db = drizzle(conn, { schema });
 export type DB = typeof db;
+export type DBTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type DBExecutor = DB | DBTransaction;

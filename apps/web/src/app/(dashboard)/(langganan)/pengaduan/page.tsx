@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/index";
+import { applyWilayahSelection } from "@cater/backend/lib/auth/wilayah-scope";
 import { dashboardService } from "@/server/services/dashboard/dashboard.service";
 import { pengaduanService } from "@/server/services/pengaduan/pengaduan.service";
 import { PapanPengaduan } from "@/features/dashboard/pengaduan/components/papan-pengaduan/index";
@@ -33,6 +35,12 @@ export default async function PengaduanDashboardPage({
     cookies(),
     auth().catch(() => null),
   ]);
+  if (!session?.user) redirect("/login");
+
+  const wilayahScope = applyWilayahSelection(
+    session.user.wilayahScope,
+    cookieStore.get("cater_pw")?.value,
+  );
 
   const initialQ = typeof q === "string" ? q : "";
   const initialPeriode =
@@ -46,20 +54,19 @@ export default async function PengaduanDashboardPage({
   const [availablePeriods, initialStat, initialList, initialPetugas] =
     await Promise.all([
       dashboardService.getAvailablePeriods().catch(() => []),
-      pengaduanService
-        .getStatistikPengaduan(filterPeriode)
-        .catch(() => null) as Promise<StatistikPengaduan | null>,
-      pengaduanService
-        .listPengaduan({
+      pengaduanService.getStatistikPengaduan(filterPeriode, {
+        scope: wilayahScope,
+      }) as Promise<StatistikPengaduan | null>,
+      pengaduanService.listPengaduan({
           page: 1,
           pageSize: 50,
           q: initialQ || undefined,
           periode: filterPeriode,
-        })
-        .catch(() => ({ data: [], meta: { total: 0 } })),
-      pengaduanService
-        .listPetugasPengaduan()
-        .catch(() => []) as Promise<PetugasRingkas[]>,
+          scope: wilayahScope,
+        }),
+      pengaduanService.listPetugasPengaduan({
+        scope: wilayahScope,
+      }) as Promise<PetugasRingkas[]>,
     ]);
 
   const initialRows = (initialList.data ?? []) as unknown as PengaduanBaris[];
@@ -73,8 +80,7 @@ export default async function PengaduanDashboardPage({
       role: (session?.user?.roles?.[0] ?? session?.user?.role) as any,
     };
     initialDetail = (await pengaduanService
-      .getDetailPengaduanFull(firstId, aktor)
-      .catch(() => null)) as unknown as PengaduanDetail | null;
+      .getDetailPengaduanFull(firstId, aktor, { scope: wilayahScope })) as unknown as PengaduanDetail;
   }
 
   // PENTING: Gunakan angka literal di Server Component (persis app/(dashboard)/layout.tsx)

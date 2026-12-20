@@ -1,5 +1,6 @@
 import { Elysia, t } from 'elysia';
 import type { AppRole } from '@cater/db';
+import { WilayahValidationError } from '@cater/types';
 import { authPlugin } from "@cater/backend/plugins/auth";
 import { pengaduanService } from "@/server/services/pengaduan/pengaduan.service";
 import { kebijakanPengaduanService } from "@/server/services/pengaduan/kebijakan-pengaduan.service";
@@ -33,6 +34,15 @@ const pengaduanRoutes = new Elysia()
   // B13: Penanganan error terpusat untuk seluruh endpoint modul pengaduan
   .onError(({ error, set }) => {
     const anyErr = error as any;
+
+    if (error instanceof WilayahValidationError) {
+      set.status = error.statusCode;
+      return {
+        success: false,
+        error: error.message,
+        code: error.code,
+      };
+    }
 
     if (error instanceof DomainError) {
       set.status = error.statusCode;
@@ -92,33 +102,59 @@ const pengaduanRoutes = new Elysia()
   // 1. Ringkasan Statistik Antrean Pengaduan (Desk Kartu KPI)
   .get(
     '/statistik',
-    async ({ query }) => {
-      const data = await pengaduanService.getStatistikPengaduan(query.periode);
+    async ({ query, wilayahScope }) => {
+      const data = await pengaduanService.getStatistikPengaduan(query.periode, {
+        scope: wilayahScope,
+        pw: query.pw,
+      });
       return { success: true, data };
     },
     {
       query: t.Object({
         periode: t.Optional(t.String()),
+        pw: t.Optional(t.String()),
       }),
     }
   )
 
   // 2. Daftar Petugas Lapangan untuk Penugasan / Eskalasi
-  .get('/petugas', async () => {
-    const data = await pengaduanService.listPetugasPengaduan();
-    return { success: true, data };
-  })
+  .get(
+    '/petugas',
+    async ({ query, wilayahScope }) => {
+      const data = await pengaduanService.listPetugasPengaduan({
+        scope: wilayahScope,
+        pw: query.pw,
+      });
+      return { success: true, data };
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
+    }
+  )
 
   // 2b. Peta Spasial Pengaduan Operator (sinkron penuh dengan daftar /pengaduan)
-  .get('/peta', async () => {
-    const data = await pengaduanService.getPengaduanPetaOperator();
-    return { success: true, data };
-  })
+  .get(
+    '/peta',
+    async ({ query, wilayahScope }) => {
+      const data = await pengaduanService.getPengaduanPetaOperator({
+        scope: wilayahScope,
+        pw: query.pw,
+      });
+      return { success: true, data };
+    },
+    {
+      query: t.Object({
+        pw: t.Optional(t.String()),
+      }),
+    }
+  )
 
   // 3. Penugasan Petugas Lapangan (Legacy endpoint)
   .post(
     '/tugaskan',
-    async ({ body, user, userRoles }) => {
+    async ({ body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.tugaskanPengaduan({
         pengaduanId: body.pengaduanId,
@@ -126,6 +162,7 @@ const pengaduanRoutes = new Elysia()
         catatan: body.catatan,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return { success: true, message: 'Tiket berhasil ditugaskan', data: result };
     },
@@ -138,7 +175,7 @@ const pengaduanRoutes = new Elysia()
   // 4. Perubahan Status Pengaduan (Legacy endpoint)
   .patch(
     '/status',
-    async ({ body, user, userRoles }) => {
+    async ({ body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.ubahStatusPengaduan({
         pengaduanId: body.pengaduanId,
@@ -147,6 +184,7 @@ const pengaduanRoutes = new Elysia()
         fotoPenyelesaianUrl: body.fotoPenyelesaianUrl,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return {
         success: true,
@@ -163,8 +201,11 @@ const pengaduanRoutes = new Elysia()
   // 5. Daftar Pengaduan dengan Paginasi & Filter (AG Grid DataGrid)
   .get(
     '/',
-    async ({ query }) => {
-      const result = await pengaduanService.listPengaduan(query as any);
+    async ({ query, wilayahScope }) => {
+      const result = await pengaduanService.listPengaduan({
+        ...(query as any),
+        scope: wilayahScope,
+      });
       return {
         success: true,
         data: result.data,
@@ -179,8 +220,10 @@ const pengaduanRoutes = new Elysia()
   // 6. Pendaftaran Tiket Pengaduan Baru (Internal Staf)
   .post(
     '/',
-    async ({ body, set }) => {
-      const result = await pengaduanService.createPengaduan(body as any);
+    async ({ body, wilayahScope, set }) => {
+      const result = await pengaduanService.createPengaduan(body as any, {
+        scope: wilayahScope,
+      });
       set.status = 201;
       return {
         success: true,
@@ -301,9 +344,11 @@ const pengaduanRoutes = new Elysia()
   // 7. Detail Pengaduan Lengkap (Dossier Tiket, Linimasa, & Tindakan Sah)
   .get(
     '/:id',
-    async ({ params: { id }, user, userRoles }) => {
+    async ({ params: { id }, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
-      const data = await pengaduanService.getDetailPengaduanFull(id, aktor);
+      const data = await pengaduanService.getDetailPengaduanFull(id, aktor, {
+        scope: wilayahScope,
+      });
       return { success: true, data };
     },
     {
@@ -316,7 +361,7 @@ const pengaduanRoutes = new Elysia()
   // 8. Penugasan Petugas Lapangan RESTful (PATCH /:id/tugaskan)
   .patch(
     '/:id/tugaskan',
-    async ({ params: { id }, body, user, userRoles }) => {
+    async ({ params: { id }, body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.tugaskanPengaduan({
         pengaduanId: id,
@@ -324,6 +369,7 @@ const pengaduanRoutes = new Elysia()
         catatan: body.catatan,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return { success: true, message: 'Tiket berhasil ditugaskan', data: result };
     },
@@ -339,7 +385,7 @@ const pengaduanRoutes = new Elysia()
   // 9. Transisi Status RESTful (PATCH /:id/status)
   .patch(
     '/:id/status',
-    async ({ params: { id }, body, user, userRoles }) => {
+    async ({ params: { id }, body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.ubahStatusPengaduan({
         pengaduanId: id,
@@ -348,6 +394,7 @@ const pengaduanRoutes = new Elysia()
         fotoPenyelesaianUrl: body.fotoPenyelesaianUrl,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return {
         success: true,
@@ -368,7 +415,7 @@ const pengaduanRoutes = new Elysia()
   // 10. Tambah Catatan Linimasa (POST /:id/catatan)
   .post(
     '/:id/catatan',
-    async ({ params: { id }, body, user, userRoles }) => {
+    async ({ params: { id }, body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.tambahCatatanPengaduan({
         pengaduanId: id,
@@ -376,6 +423,7 @@ const pengaduanRoutes = new Elysia()
         isPublik: body.isPublik,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return { success: true, message: 'Catatan berhasil ditambahkan', data: result };
     },
@@ -388,7 +436,7 @@ const pengaduanRoutes = new Elysia()
   // 11. Kirim Chat Interaksi Petugas-Warga (POST /:id/chat)
   .post(
     '/:id/chat',
-    async ({ params: { id }, body, user, userRoles }) => {
+    async ({ params: { id }, body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.kirimChatPetugas({
         pengaduanId: id,
@@ -396,6 +444,7 @@ const pengaduanRoutes = new Elysia()
         isPublik: body.isPublik,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return { success: true, message: 'Pesan berhasil dikirim', data: result };
     },
@@ -408,7 +457,7 @@ const pengaduanRoutes = new Elysia()
   // 12. Eskalasi Prioritas & Supervisor (PATCH /:id/eskalasi)
   .patch(
     '/:id/eskalasi',
-    async ({ params: { id }, body, user, userRoles }) => {
+    async ({ params: { id }, body, user, userRoles, wilayahScope }) => {
       const aktor = { id: user?.id, role: userRoles?.[0] };
       const result = await pengaduanService.eskalasiPengaduan({
         pengaduanId: id,
@@ -417,6 +466,7 @@ const pengaduanRoutes = new Elysia()
         catatan: body.catatan,
         petugasId: user?.id ?? null,
         aktor,
+        scope: wilayahScope,
       });
       return { success: true, message: 'Pengaduan berhasil dieskalasi', data: result };
     },

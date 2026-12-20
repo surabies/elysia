@@ -13,7 +13,6 @@ import {
   Trash2,
   Edit,
   ExternalLink,
-  RotateCcw,
   Sparkles,
   MapPin,
   Eye,
@@ -38,12 +37,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { PageContainer } from '@/components/layout/index'
 import { BroadcastDetailModal } from '@/components/home/BroadcastDetailModal'
-import { DAFTAR_BROADCAST_AWAL } from '@/data/broadcast'
 import type { BroadcastGangguanItem } from '@/types/broadcast'
 
 export default function BroadcastDashboardPage() {
-  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>(DAFTAR_BROADCAST_AWAL)
-  const [isLoading, setIsLoading] = React.useState(false)
+  const [daftar, setDaftar] = React.useState<BroadcastGangguanItem[]>([])
+  const [isLoading, setIsLoading] = React.useState(true)
+  const [loadError, setLoadError] = React.useState(false)
 
   // Preview Modal Warga State
   const [previewItem, setPreviewItem] = React.useState<BroadcastGangguanItem | null>(null)
@@ -54,27 +53,26 @@ export default function BroadcastDashboardPage() {
   const [dialogHapusBuka, setDialogHapusBuka] = React.useState(false)
   const [isDeleting, setIsDeleting] = React.useState(false)
 
-  // Dialog Konfirmasi Reset State
-  const [dialogResetBuka, setDialogResetBuka] = React.useState(false)
-  const [isResetting, setIsResetting] = React.useState(false)
-
   // Fetch dari backend API
   const muatDataDariBackend = React.useCallback(async (tampilkanLoading = true) => {
     if (tampilkanLoading) setIsLoading(true)
     try {
       const res = await fetch('/api/broadcast')
-      if (res.ok) {
-        const json = await res.json()
-        if (json.success && Array.isArray(json.data)) {
-          setDaftar(json.data)
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
-            window.dispatchEvent(new Event('elysia:broadcast-updated'))
-          }
-        }
+      if (!res.ok) {
+        throw new Error(`Broadcast request failed with status ${res.status}`)
       }
+      const json = await res.json()
+      if (!json.success || !Array.isArray(json.data)) {
+        throw new Error('Respons siaran tidak valid.')
+      }
+      setDaftar(json.data)
+      setLoadError(false)
+      window.dispatchEvent(new Event('elysia:broadcast-updated'))
     } catch (err) {
-      console.warn('[BROADCAST_FETCH_BACKEND_WARN]', err)
+      console.error('[BROADCAST_FETCH_BACKEND_WARN]', err)
+      setDaftar([])
+      setLoadError(true)
+      toast.error('Data siaran belum dapat dimuat dari server.')
     } finally {
       setIsLoading(false)
     }
@@ -82,43 +80,32 @@ export default function BroadcastDashboardPage() {
 
   React.useEffect(() => {
     let active = true
-    void fetch('/api/broadcast')
-      .then(async (res) => {
+    void (async () => {
+      try {
+        const res = await fetch('/api/broadcast')
         if (!res.ok) {
           throw new Error(`Broadcast request failed with status ${res.status}`)
         }
-        return res.json()
-      })
-      .then((json) => {
-        if (!active || !json.success || !Array.isArray(json.data)) return
-        setDaftar(json.data)
-        localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
-        window.dispatchEvent(new Event('elysia:broadcast-updated'))
-      })
-      .catch((err) => {
-        if (active) console.warn('[BROADCAST_FETCH_BACKEND_WARN]', err)
-      })
-
-    function handleStorageChange() {
-      try {
-        const tersimpan = localStorage.getItem('elysia_broadcast_items')
-        if (tersimpan) {
-          const parsed = JSON.parse(tersimpan)
-          if (Array.isArray(parsed)) {
-            setDaftar(parsed)
-          }
+        const json = await res.json()
+        if (!json.success || !Array.isArray(json.data)) {
+          throw new Error('Respons siaran tidak valid.')
         }
-      } catch (error) {
-        console.warn('[BROADCAST_CACHE_SYNC]', error)
+        if (!active) return
+        setDaftar(json.data)
+        setLoadError(false)
+        window.dispatchEvent(new Event('elysia:broadcast-updated'))
+      } catch (err) {
+        if (!active) return
+        console.error('[BROADCAST_FETCH_BACKEND_WARN]', err)
+        setDaftar([])
+        setLoadError(true)
+        toast.error('Data siaran belum dapat dimuat dari server.')
+      } finally {
+        if (active) setIsLoading(false)
       }
-    }
-
-    window.addEventListener('storage', handleStorageChange)
-    window.addEventListener('elysia:broadcast-updated', handleStorageChange)
+    })()
     return () => {
       active = false
-      window.removeEventListener('storage', handleStorageChange)
-      window.removeEventListener('elysia:broadcast-updated', handleStorageChange)
     }
   }, [])
 
@@ -127,10 +114,6 @@ export default function BroadcastDashboardPage() {
       item.id === id ? { ...item, aktif: !item.aktif } : item
     )
     setDaftar(baru)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('elysia_broadcast_items', JSON.stringify(baru))
-      window.dispatchEvent(new Event('elysia:broadcast-updated'))
-    }
     const target = baru.find((i) => i.id === id)
 
     try {
@@ -142,7 +125,8 @@ export default function BroadcastDashboardPage() {
         toast.info(`Siaran "${target?.judul}" dinonaktifkan`)
       }
     } catch {
-      toast.warning('Penyimpanan lokal sukses (backend offline)')
+      toast.error('Perubahan siaran tidak tersimpan. Memuat ulang data server.')
+      await muatDataDariBackend(false)
     }
   }
 
@@ -163,10 +147,7 @@ export default function BroadcastDashboardPage() {
       if (res.ok && json?.success !== false) {
         const baru = daftar.filter((item) => item.id !== target.id)
         setDaftar(baru)
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('elysia_broadcast_items', JSON.stringify(baru))
-          window.dispatchEvent(new Event('elysia:broadcast-updated'))
-        }
+        window.dispatchEvent(new Event('elysia:broadcast-updated'))
         toast.success(`Siaran "${target.judul}" berhasil dihapus`)
         setDialogHapusBuka(false)
         setItemAkanDihapus(null)
@@ -176,51 +157,9 @@ export default function BroadcastDashboardPage() {
       }
     } catch (err) {
       console.warn('[BROADCAST_DELETE_CLIENT_ERR]', err)
-      const baru = daftar.filter((item) => item.id !== target.id)
-      setDaftar(baru)
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('elysia_broadcast_items', JSON.stringify(baru))
-        window.dispatchEvent(new Event('elysia:broadcast-updated'))
-      }
-      toast.warning('Siaran dihapus dari penyimpanan lokal (server offline)')
-      setDialogHapusBuka(false)
-      setItemAkanDihapus(null)
+      toast.error('Siaran tidak dapat dihapus dari server.')
     } finally {
       setIsDeleting(false)
-    }
-  }
-
-  const eksekusiReset = async () => {
-    setIsResetting(true)
-    try {
-      const res = await fetch('/api/broadcast/reset', { method: 'POST' })
-      const json = await res.json().catch(() => null)
-
-      if (res.ok && json?.success && Array.isArray(json.data)) {
-        setDaftar(json.data)
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('elysia_broadcast_items', JSON.stringify(json.data))
-          window.dispatchEvent(new Event('elysia:broadcast-updated'))
-        }
-        toast.success('Data siaran telah di-reset ke default Tirtawening.')
-      } else {
-        setDaftar(DAFTAR_BROADCAST_AWAL)
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('elysia_broadcast_items', JSON.stringify(DAFTAR_BROADCAST_AWAL))
-          window.dispatchEvent(new Event('elysia:broadcast-updated'))
-        }
-        toast.info('Data siaran telah di-reset ke default lokal.')
-      }
-    } catch {
-      setDaftar(DAFTAR_BROADCAST_AWAL)
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('elysia_broadcast_items', JSON.stringify(DAFTAR_BROADCAST_AWAL))
-        window.dispatchEvent(new Event('elysia:broadcast-updated'))
-      }
-      toast.info('Data siaran telah di-reset ke default lokal.')
-    } finally {
-      setIsResetting(false)
-      setDialogResetBuka(false)
     }
   }
 
@@ -268,10 +207,10 @@ export default function BroadcastDashboardPage() {
             )}
           </div>
           <h1 className="text-heading-24 font-bold tracking-tight text-foreground">
-            Siaran Gangguan, Iklan Promosi &amp; Dokumentasi Wilayah 5
+            Siaran Gangguan, Iklan Promosi &amp; Dokumentasi Wilayah
           </h1>
           <p className="text-copy-13 text-muted-foreground max-w-3xl">
-            Kelola materi promosi, siaran gangguan perpipaan, dan galeri foto dokumentasi kegiatan pelayanan Wilayah 5 yang tayang langsung secara dinamis di landing page.
+            Kelola materi promosi, siaran gangguan perpipaan, dan dokumentasi kegiatan wilayah yang tayang di landing page.
           </p>
         </div>
 
@@ -284,15 +223,6 @@ export default function BroadcastDashboardPage() {
           >
             <RefreshCw className={`size-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Sinkron</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setDialogResetBuka(true)}
-            disabled={isResetting}
-          >
-            <RotateCcw className={`size-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-            <span>Reset</span>
           </Button>
           <Button
             variant="outline"
@@ -312,7 +242,7 @@ export default function BroadcastDashboardPage() {
           >
             <Link href="/broadcast/tambah?kategori=KEGIATAN">
               <Camera className="size-4" />
-              <span>+ Dokumentasi Wilayah 5</span>
+              <span>+ Dokumentasi Wilayah</span>
             </Link>
           </Button>
           <Button
@@ -327,6 +257,12 @@ export default function BroadcastDashboardPage() {
           </Button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          Data siaran belum dapat dimuat dari server. Gunakan Sinkron untuk mencoba kembali.
+        </p>
+      )}
 
       {/* KPI Cards 4 Kolom dengan shadcn/ui Card */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -344,7 +280,7 @@ export default function BroadcastDashboardPage() {
 
         <Card className="border-border bg-card">
           <CardContent className="p-4">
-            <span className="text-copy-12 font-medium text-muted-foreground">Dokumentasi Wilayah 5</span>
+            <span className="text-copy-12 font-medium text-muted-foreground">Dokumentasi Kegiatan</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-heading-24 font-bold font-mono text-emerald-600 dark:text-emerald-400">
                 {totalKegiatan}
@@ -396,7 +332,7 @@ export default function BroadcastDashboardPage() {
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
                 { id: 'SEMUA', label: `Semua (${daftar.length})` },
-                { id: 'KEGIATAN', label: `Dokumentasi Wilayah 5 (${totalKegiatan})` },
+                { id: 'KEGIATAN', label: `Dokumentasi Kegiatan (${totalKegiatan})` },
                 { id: 'EVENT', label: `Iklan & Promo (${totalSpotlight})` },
                 { id: 'GANGGUAN', label: `Gangguan (${totalGangguan})` },
               ].map((tab) => (
@@ -502,7 +438,7 @@ export default function BroadcastDashboardPage() {
                         {isKegiatan && (
                           <Badge variant="outline" size="sm" className="font-mono text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
                             <MapPin className="size-2.5 mr-1" />
-                            <span>{item.lokasiWilayah || 'Pelayanan Wilayah 5'}</span>
+                            <span>{item.lokasiWilayah || 'Lokasi belum diisi'}</span>
                           </Badge>
                         )}
 
@@ -677,48 +613,6 @@ export default function BroadcastDashboardPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* DIALOG KONFIRMASI RESET DEFAULT */}
-      <AlertDialog open={dialogResetBuka} onOpenChange={setDialogResetBuka}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-primary">
-              <RotateCcw className="size-5" />
-              <span>Reset Data Siaran ke Default?</span>
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2 text-left">
-                <span className="text-copy-13 text-muted-foreground block">
-                  Tindakan ini akan mengembalikan daftar siaran ke data sampel awal PDAM Tirtawening lengkap (Brosur Promo, Foto Kegiatan Lapangan, Peta Zona Aliran, dan Running Text Ticker).
-                </span>
-                <span className="text-xs text-muted-foreground block">
-                  Semua perubahan manual atau penambahan baru yang belum disimpan terpisah akan ditimpa.
-                </span>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isResetting}>Batal</AlertDialogCancel>
-            <Button
-              variant="default"
-              disabled={isResetting}
-              onClick={eksekusiReset}
-              className="gap-1.5"
-            >
-              {isResetting ? (
-                <>
-                  <RefreshCw className="size-3.5 animate-spin" />
-                  <span>Mereset Data...</span>
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="size-3.5" />
-                  <span>Ya, Reset Sekarang</span>
-                </>
-              )}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </PageContainer>
   )
 }

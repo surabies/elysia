@@ -29,9 +29,18 @@ import {
   waterMeter,
   waterMeterMutasi,
   wilayahAdministrasi,
+  wilayahPelayananKelurahan,
+  periodePenagihanWilayah,
   zonaDistribusi,
   getActivePeriode,
 } from "@cater/db";
+import type { WilayahScopeContext } from "@cater/types";
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  listMasterWilayahPelayanan,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import { hitungDeviasiPersentase } from "@cater/backend/domain/cater/anomali-evaluator";
 import {
   evaluasiGuardBacaanMeter,
@@ -56,6 +65,8 @@ type GridQuery = {
   filterPemakaian?: string;
   kondisi?: string;
   jenisInput?: string;
+  pw?: string;
+  scope?: WilayahScopeContext;
 };
 
 export const FINAL_STATUSES = [
@@ -311,7 +322,19 @@ async function periodsFor(
 }
 
 export class VerifikasiGridService {
-  async getLaporanStats(periode?: number | string) {
+  async getLaporanStats(
+    periode?: number | string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.laporan.stats"
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
     const period = periode ? String(periode) : undefined;
     const counts = await db
       .select({
@@ -319,7 +342,7 @@ export class VerifikasiGridService {
         count: sql<number>`count(*)::int`,
       })
       .from(caterBacaMeter)
-      .where(period ? eq(caterBacaMeter.thbl, period) : undefined)
+      .where(and(period ? eq(caterBacaMeter.thbl, period) : undefined, caterCond))
       .groupBy(caterBacaMeter.statusVerifikasi);
 
     const [anomaliCountRow] = await db
@@ -330,7 +353,8 @@ export class VerifikasiGridService {
       .where(
         and(
           period ? eq(caterBacaMeter.thbl, period) : undefined,
-          eq(caterBacaMeter.isAnomali, true)
+          eq(caterBacaMeter.isAnomali, true),
+          caterCond
         ),
       );
 
@@ -344,7 +368,19 @@ export class VerifikasiGridService {
     return stats;
   }
 
-  async getMandiriStats(periode?: number | string) {
+  async getMandiriStats(
+    periode?: number | string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.mandiri.stats"
+    );
+    const pelCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
     const period = periode ? String(periode) : undefined;
     const counts = await db
       .select({
@@ -352,7 +388,13 @@ export class VerifikasiGridService {
         count: sql<number>`count(*)::int`,
       })
       .from(caterMandiriPelanggan)
-      .where(period ? eq(caterMandiriPelanggan.thbl, period) : undefined)
+      .innerJoin(pelanggan, eq(caterMandiriPelanggan.nolg, pelanggan.nolg))
+      .where(
+        and(
+          period ? eq(caterMandiriPelanggan.thbl, period) : undefined,
+          pelCond
+        )
+      )
       .groupBy(caterMandiriPelanggan.statusVerifikasi);
     return statsFromCounts(
       counts.map((row) => ({ status: row.status, count: row.count })),
@@ -362,6 +404,35 @@ export class VerifikasiGridService {
   }
 
   async getLaporanRows(query: GridQuery) {
+    const effectivePws = resolveScopedWilayahList(
+      query.scope,
+      query.pw,
+      "verifikasi.laporan.rows"
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    if (query.id && query.scope) {
+      const [existingById] = await db
+        .select({
+          caterPw: caterBacaMeter.wilayahPelayananKode,
+          pelPw: pelanggan.wilayahPelayananKode,
+        })
+        .from(caterBacaMeter)
+        .leftJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
+        .where(eq(caterBacaMeter.id, query.id))
+        .limit(1);
+      if (existingById) {
+        assertScopedRecordAccess(
+          query.scope,
+          existingById.caterPw ?? existingById.pelPw,
+          `Laporan baca meter ${query.id}`,
+          "verifikasi.laporan.detail"
+        );
+      }
+    }
+
     const period = query.periode ? String(query.periode) : undefined;
     const filterClosingBlockers =
       query.filterPemakaian?.trim().toUpperCase() === "PERLU_KOREKSI";
@@ -371,6 +442,7 @@ export class VerifikasiGridService {
       Number(query.offset ?? Number(query.page ?? 0) * pageSize),
     );
     const conditions = [];
+    if (caterCond) conditions.push(caterCond);
 
     if (period) conditions.push(eq(caterBacaMeter.thbl, period));
     if (query.id) conditions.push(eq(caterBacaMeter.id, query.id));
@@ -518,6 +590,7 @@ export class VerifikasiGridService {
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
         tarifKode: pelanggan.tarifKode,
+        wilayahPelayananKode: sql<string | null>`coalesce(${caterBacaMeter.wilayahPelayananKode}, ${pelanggan.wilayahPelayananKode})`,
         ruteKode: caterBacaMeter.ruteKode,
         petugasId: caterBacaMeter.petugasId,
         noMeter: pelanggan.noMeter,
@@ -709,6 +782,7 @@ export class VerifikasiGridService {
 
         return {
           id: row.id,
+          wilayahPelayananKode: row.wilayahPelayananKode ?? null,
           pelangganId: row.nolg,
           nomorLangganan: row.nolg,
           namaPelanggan: row.nama,
@@ -837,11 +911,26 @@ export class VerifikasiGridService {
   }
 
   async getBelumDibaca(query: GridQuery) {
+    const effectivePws = resolveScopedWilayahList(
+      query.scope,
+      query.pw,
+      "verifikasi.laporan.belum_dibaca"
+    );
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const dpmCond = buildDrizzleWilayahCondition(
+      daftarCatat.wilayahPelayananKode,
+      effectivePws
+    );
+    const pelCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
     const period = query.periode ? String(query.periode) : undefined;
-    const targetPeriod = period ?? (await getActivePeriode());
+    const targetPeriod = period ?? (await getActivePeriode(db, singlePw));
     const pageSize = Math.max(1, Math.min(Number(query.pageSize ?? 100), 5000));
     const offset = Math.max(0, Number(query.offset ?? 0));
     const conditions = [eq(daftarCatat.status, "BELUM_DICATAT")];
+    if (dpmCond) conditions.push(dpmCond);
     conditions.push(
       sql`NOT EXISTS (
         SELECT 1 FROM cater_baca_meter c
@@ -869,11 +958,11 @@ export class VerifikasiGridService {
     const [rosterCount] = await db
       .select({ total: sql<number>`count(*)::int` })
       .from(daftarCatat)
-      .where(eq(daftarCatat.periode, targetPeriod));
+      .where(and(eq(daftarCatat.periode, targetPeriod), dpmCond));
 
     if ((rosterCount?.total ?? 0) === 0) {
-      // Fallback robust: Jika daftarCatat periode ini belum dibuat/kosong,
-      // tampilkan seluruh pelanggan aktif yang belum tercatat di cater_baca_meter pada periode ini.
+      // Fallback robust: Jika daftarCatat periode ini belum dibuat/kosong untuk wilayah ini,
+      // tampilkan seluruh pelanggan aktif wilayah ini yang belum tercatat di cater_baca_meter.
       const pConditions = [
         or(
           eq(pelanggan.status, "PELANGGAN AKTIF"),
@@ -886,6 +975,7 @@ export class VerifikasiGridService {
             AND c.thbl = ${targetPeriod}
         )`,
       ];
+      if (pelCond) pConditions.push(pelCond);
       if (query.pencatatId) {
         pConditions.push(
           sql`EXISTS (
@@ -1028,6 +1118,32 @@ export class VerifikasiGridService {
   }
 
   async getMandiriRows(query: GridQuery) {
+    const effectivePws = resolveScopedWilayahList(
+      query.scope,
+      query.pw,
+      "verifikasi.mandiri.rows"
+    );
+    const pelCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+    if (query.id && query.scope) {
+      const [existingMandiri] = await db
+        .select({ pelPw: pelanggan.wilayahPelayananKode })
+        .from(caterMandiriPelanggan)
+        .leftJoin(pelanggan, eq(caterMandiriPelanggan.nolg, pelanggan.nolg))
+        .where(eq(caterMandiriPelanggan.id, query.id))
+        .limit(1);
+      if (existingMandiri) {
+        assertScopedRecordAccess(
+          query.scope,
+          existingMandiri.pelPw,
+          `Laporan mandiri ${query.id}`,
+          "verifikasi.mandiri.detail"
+        );
+      }
+    }
+
     const period = query.periode ? String(query.periode) : undefined;
     const pageSize = Math.max(1, Math.min(Number(query.pageSize ?? 100), 5000));
     const offset = Math.max(
@@ -1035,6 +1151,7 @@ export class VerifikasiGridService {
       Number(query.offset ?? Number(query.page ?? 0) * pageSize),
     );
     const conditions = [];
+    if (pelCond) conditions.push(pelCond);
     if (period) conditions.push(eq(caterMandiriPelanggan.thbl, period));
     if (query.id) conditions.push(eq(caterMandiriPelanggan.id, query.id));
     if (query.status) {
@@ -1207,31 +1324,78 @@ export class VerifikasiGridService {
     };
   }
 
-  async getMasterOptions() {
+  async getMasterOptions(options?: {
+    scope?: WilayahScopeContext;
+    pw?: string;
+  }) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.master.options"
+    );
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const ruteCond = buildDrizzleWilayahCondition(
+      ruteCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const wpKelCond = buildDrizzleWilayahCondition(
+      wilayahPelayananKelurahan.wilayahPelayananKode,
+      effectivePws
+    );
+
     const [
       pencatats,
       rutes,
       wilayah,
+      wilayahPelayananRows,
       zona,
       tarif,
       kecamatanRows,
       kelurahanRows,
     ] = await Promise.all([
       db
-        .select({ id: petugasCater.id, namaLapangan: petugasCater.nama })
+        .select({
+          id: petugasCater.id,
+          namaLapangan: petugasCater.nama,
+          wilayahPelayananKode: petugasCater.wilayahPelayananKode,
+        })
         .from(petugasCater)
-        .where(eq(petugasCater.aktif, true)),
-      db.select().from(ruteCater).where(eq(ruteCater.aktif, true)),
+        .where(and(eq(petugasCater.aktif, true), petugasCond)),
+      db
+        .select()
+        .from(ruteCater)
+        .where(and(eq(ruteCater.aktif, true), ruteCond)),
       db.select().from(wilayahAdministrasi),
+      listMasterWilayahPelayanan({
+        scope: options?.scope,
+        onlyAllowedForScope: true,
+      }),
       db.select().from(zonaDistribusi),
       db.select().from(golonganTarif),
       db.select().from(kecamatan),
-      db.select().from(kelurahan),
+      effectivePws === null
+        ? db.select().from(kelurahan)
+        : db
+            .selectDistinct({
+              kode: kelurahan.kode,
+              nama: kelurahan.nama,
+              kecamatanKode: kelurahan.kecamatanKode,
+            })
+            .from(kelurahan)
+            .innerJoin(
+              wilayahPelayananKelurahan,
+              eq(kelurahan.kode, wilayahPelayananKelurahan.kelurahanKode)
+            )
+            .where(wpKelCond),
     ]);
     return {
       pencatats,
       rutes,
       wilayah,
+      wilayahPelayanan: wilayahPelayananRows,
       zona,
       tarif,
       kecamatan: kecamatanRows,
@@ -1239,11 +1403,24 @@ export class VerifikasiGridService {
     };
   }
 
-  async getAssignments(periode?: number | string) {
+  async getAssignments(
+    periode?: number | string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.assignments"
+    );
+    const dpmCond = buildDrizzleWilayahCondition(
+      daftarCatat.wilayahPelayananKode,
+      effectivePws
+    );
     const conditions = [
       sql`${daftarCatat.petugasId} IS NOT NULL`,
       sql`${daftarCatat.ruteKode} IS NOT NULL`,
     ];
+    if (dpmCond) conditions.push(dpmCond);
     if (periode) conditions.push(eq(daftarCatat.periode, String(periode)));
     const rows = await db
       .selectDistinct({
@@ -1266,7 +1443,33 @@ export class VerifikasiGridService {
       periodeSebelum?: number;
     },
   ) {
+    const effectivePws = resolveScopedWilayahList(
+      query.scope,
+      query.pw,
+      "verifikasi.reading_history"
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    if (query.pelangganId && query.scope) {
+      const [cust] = await db
+        .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+        .from(pelanggan)
+        .where(eq(pelanggan.nolg, query.pelangganId))
+        .limit(1);
+      if (cust) {
+        assertScopedRecordAccess(
+          query.scope,
+          cust.wilayahPelayananKode,
+          `Riwayat pembacaan ${query.pelangganId}`,
+          "verifikasi.reading_history"
+        );
+      }
+    }
+
     const conditions = [];
+    if (caterCond) conditions.push(caterCond);
     if (query.pelangganId) {
       conditions.push(eq(caterBacaMeter.nolg, query.pelangganId));
     } else if (query.meterId) {
@@ -1314,7 +1517,39 @@ export class VerifikasiGridService {
     }));
   }
 
-  async getWorkPeriods() {
+  async getWorkPeriods(options?: { scope?: WilayahScopeContext; pw?: string }) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.work_periods"
+    );
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+
+    if (singlePw) {
+      const pwRows = await db
+        .select({
+          periode: periodePenagihanWilayah.periode,
+          status: periodePenagihanWilayah.status,
+        })
+        .from(periodePenagihanWilayah)
+        .where(eq(periodePenagihanWilayah.wilayahPelayananKode, singlePw))
+        .orderBy(desc(periodePenagihanWilayah.periode));
+
+      if (pwRows.length > 0) {
+        const open = pwRows.find((row) => row.status === "BERJALAN");
+        const firstPeriode = pwRows[0]?.periode ? Number(pwRows[0].periode) : 0;
+        return {
+          wilayahPelayananKode: singlePw,
+          periodeKerja: open ? Number(open.periode) : firstPeriode,
+          periode: pwRows.map((row) => ({
+            periode: Number(row.periode),
+            terkunci: row.status !== "BERJALAN",
+          })),
+          saran: null,
+        };
+      }
+    }
+
     const rows = await db
       .select({
         periode: periodePenagihan.periode,
@@ -1326,6 +1561,7 @@ export class VerifikasiGridService {
     const open = rows.find((row) => row.status === "BERJALAN");
     const firstPeriode = rows[0]?.periode ? Number(rows[0].periode) : 0;
     return {
+      wilayahPelayananKode: singlePw ?? null,
       periodeKerja: open ? Number(open.periode) : firstPeriode,
       periode: rows.map((row) => ({
         periode: Number(row.periode),
@@ -1335,12 +1571,26 @@ export class VerifikasiGridService {
     };
   }
 
-  async getMeters(pelangganId: string) {
+  async getMeters(
+    pelangganId: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const [customer] = await db
-      .select({ noMeter: pelanggan.noMeter })
+      .select({
+        noMeter: pelanggan.noMeter,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+      })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, pelangganId));
-    if (!customer?.noMeter) return [];
+    if (!customer) return [];
+
+    assertScopedRecordAccess(
+      options?.scope,
+      customer.wilayahPelayananKode,
+      `Meter pelanggan ${pelangganId}`,
+      "verifikasi.meters"
+    );
+    if (!customer.noMeter) return [];
 
     const [meter] = await db
       .select({
@@ -1361,7 +1611,20 @@ export class VerifikasiGridService {
       : [];
   }
 
-  async searchManualCustomers(nomor: string, periode: number | string) {
+  async searchManualCustomers(
+    nomor: string,
+    periode: number | string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "verifikasi.manual.search"
+    );
+    const pelCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
     const pattern = `%${nomor}%`;
     const periodeStr = String(periode);
     const rows = await db
@@ -1371,6 +1634,7 @@ export class VerifikasiGridService {
         nama: pelanggan.nama,
         nolg: pelanggan.nolg,
         alamat: pelanggan.alamat,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         ruteKode: pelanggan.ruteKode,
         tarifKode: pelanggan.tarifKode,
         tarifNama: golonganTarif.nama,
@@ -1434,6 +1698,7 @@ export class VerifikasiGridService {
       )
       .where(
         and(
+          pelCond,
           or(ilike(pelanggan.nolg, pattern), ilike(pelanggan.nama, pattern)),
           or(
             inArray(pelanggan.status, [
@@ -1454,6 +1719,7 @@ export class VerifikasiGridService {
       nomorLangganan: row.nomorLangganan,
       nama: row.nama,
       alamat: row.alamat,
+      wilayahPelayananKode: row.wilayahPelayananKode,
       ruteKode: row.ruteKode,
       tarifKode: row.tarifKode,
       tarifNama: row.tarifNama,

@@ -995,6 +995,22 @@ export const navGroups: NavGroup[] = [
         roles: ["SUPERADMIN", "STAFF_ADMIN_BILLING"],
       },
       {
+        title: "Impor Data Master",
+        href: "/import/master-awal",
+        description:
+          "Validasi dan impor atau pembaruan master pelanggan, area layanan, serta jaringan pipa GIS.",
+        keywords: [
+          "data master",
+          "onboarding",
+          "pelanggan",
+          "area layanan",
+          "jaringan pipa",
+          "geojson",
+          "gis",
+        ],
+        roles: ["SUPERADMIN"],
+      },
+      {
         title: "Pengguna",
         href: "/master/user",
         description:

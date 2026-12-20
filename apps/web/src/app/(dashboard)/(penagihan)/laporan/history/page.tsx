@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Lap. History" }
 
 export default function Page() {
-  return <MenuPage href="/laporan/history" />
+  redirect("/laporan/lap-drd")
 }

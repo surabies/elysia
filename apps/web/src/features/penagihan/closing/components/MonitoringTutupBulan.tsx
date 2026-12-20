@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import * as React from 'react';
-import { Download, Lock, Unlock } from 'lucide-react';
+import { Download, Lock, RefreshCw, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -64,6 +64,7 @@ export function MonitoringTutupBulan({
     handleEksekusiClosing,
     handleBukaBulanBaru,
     handleVerifikasiStandAngkat,
+    handleReconcilePreviewReadings,
     handleExecuteStageAction,
   } = useClosingWorkflow(initialTab, initialStep);
 
@@ -171,17 +172,39 @@ export function MonitoringTutupBulan({
             loading={loading || refreshing}
             label="Periode Kerja"
             extraActions={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void handleExportRingkasan()}
-                disabled={loading || !pratinjau}
-                className="bg-card"
-              >
-                <Download className="size-3.5" />
-                <span className="hidden sm:inline">Unduh Audit CSV</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isTerkunci && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const confirmed = window.confirm(
+                        `Rekonsiliasi bacaan periode ${periode} ke DPM? Baris DPM yang belum ada dan memiliki bacaan akan ditambahkan sesuai aturan status pelanggan; status BELUM_DICATAT akan diperbarui hanya untuk wilayah/periode yang belum terkunci. Snapshot PW yang berbeda akan menghentikan operasi tanpa perubahan. Lanjutkan?`,
+                      );
+                      if (confirmed) void handleReconcilePreviewReadings();
+                    }}
+                    disabled={loading || refreshing || actionLoading || !pratinjau}
+                    className="bg-card"
+                  >
+                    <RefreshCw className="size-3.5" />
+                    <span className="hidden sm:inline">
+                      Rekonsiliasi Bacaan ke DPM
+                    </span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleExportRingkasan()}
+                  disabled={loading || !pratinjau}
+                  className="bg-card"
+                >
+                  <Download className="size-3.5" />
+                  <span className="hidden sm:inline">Unduh Audit CSV</span>
+                </Button>
+              </div>
             }
           />
         }

@@ -1,18 +1,39 @@
 import { Elysia } from 'elysia';
 import { auth, type User, type Session } from "@cater/backend/lib/auth";
+import {
+  applyWilayahSelection,
+  buildTestWilayahScope,
+  resolveUserWilayahScope,
+} from "@cater/backend/lib/auth/wilayah-scope";
 import { db, userRoles, type AppRole } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
 import { eq } from 'drizzle-orm';
+
+function getCookieValue(cookieHeader: string | null, name: string): string | undefined {
+  const cookie = cookieHeader
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`));
+  return cookie?.slice(name.length + 1);
+}
 
 export const authPlugin = new Elysia({ name: 'auth-plugin' })
   .derive({ as: 'scoped' }, async ({ request }) => {
     try {
+      const selectedWilayah = getCookieValue(request.headers.get('cookie'), 'cater_pw');
       if (process.env.NODE_ENV === 'test' && request.headers.get('x-test-role')) {
         const testRole = request.headers.get('x-test-role') as AppRole;
         const testUserId = request.headers.get('x-test-user-id') || 'test-admin';
+        const testWilayah = request.headers.get('x-test-wilayah');
+        const wilayahScope = applyWilayahSelection(
+          buildTestWilayahScope([testRole], testWilayah, testUserId),
+          selectedWilayah
+        );
         return {
           session: { id: 'test-session', userId: testUserId } as any,
           user: { id: testUserId, name: 'Test User', email: 'test@example.com' } as any,
           userRoles: [testRole],
+          wilayahScope,
         };
       }
 
@@ -22,6 +43,15 @@ export const authPlugin = new Elysia({ name: 'auth-plugin' })
 
       const user = (sessionData?.user as User) ?? null;
       let roles: AppRole[] = [];
+      let wilayahScope: WilayahScopeContext = {
+        userId: null,
+        roles: [],
+        wilayahKerja: null,
+        isCrossWilayah: false,
+        allowedWilayah: [],
+        primaryWilayah: null,
+        selectedWilayah: undefined,
+      };
 
       if (user?.id) {
         const userRolesList = await db
@@ -29,19 +59,37 @@ export const authPlugin = new Elysia({ name: 'auth-plugin' })
           .from(userRoles)
           .where(eq(userRoles.userId, user.id));
         roles = userRolesList.map((r) => r.role);
+        wilayahScope = applyWilayahSelection(
+          await resolveUserWilayahScope(user.id, roles),
+          selectedWilayah
+        );
       }
 
       return {
         session: (sessionData?.session as Session) ?? null,
         user,
         userRoles: roles,
+        wilayahScope,
       };
     } catch (err) {
+      // Lempar ulang WilayahValidationError (mis. header x-test-wilayah tidak valid) agar ditangani errorHandler 400
+      if ((err as { name?: string })?.name === 'WilayahValidationError') {
+        throw err;
+      }
       console.error('[AUTH_DERIVE_ERROR]', err);
       return {
         session: null,
         user: null,
         userRoles: [] as AppRole[],
+        wilayahScope: {
+          userId: null,
+          roles: [],
+          wilayahKerja: null,
+          isCrossWilayah: false,
+          allowedWilayah: [],
+          primaryWilayah: null,
+          selectedWilayah: undefined,
+        } satisfies WilayahScopeContext,
       };
     }
   })

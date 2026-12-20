@@ -231,6 +231,124 @@ export function postJsonWithProgress<T = unknown>(
   });
 }
 
+export interface PostFormDataProgressOptions {
+  signal?: AbortSignal;
+  onUploadProgress?: (loaded: number, total: number, percent: number) => void;
+  onServerProcessing?: () => void;
+  fallbackError?: string;
+}
+
+export function postFormDataWithProgress<T = unknown>(
+  url: string,
+  formData: FormData,
+  options: PostFormDataProgressOptions = {},
+): Promise<T> {
+  const {
+    signal,
+    onUploadProgress,
+    onServerProcessing,
+    fallbackError = 'Gagal memproses permintaan ke server.',
+  } = options;
+
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Permintaan dibatalkan oleh operator.', 'AbortError'));
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader('Accept', 'application/json');
+
+    const removeAbortListener = () => {
+      signal?.removeEventListener('abort', handleAbort);
+    };
+    const handleAbort = () => xhr.abort();
+    signal?.addEventListener('abort', handleAbort, { once: true });
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onUploadProgress?.(
+          event.loaded,
+          event.total,
+          Math.min(100, Math.round((event.loaded / event.total) * 100)),
+        );
+      }
+    };
+    xhr.upload.onload = () => onServerProcessing?.();
+
+    xhr.onload = () => {
+      removeAbortListener();
+      let parsed: Record<string, unknown> | null;
+      try {
+        parsed = xhr.responseText
+          ? (JSON.parse(xhr.responseText) as Record<string, unknown>)
+          : null;
+      } catch {
+        reject(
+          new Error(
+            xhr.status >= 500
+              ? `Gangguan server (${xhr.status}). Silakan periksa log server.`
+              : fallbackError,
+          ),
+        );
+        return;
+      }
+
+      if (xhr.status < 200 || xhr.status >= 300 || !parsed || parsed.success === false) {
+        const apiError = parsed?.error;
+        const validationDetails =
+          typeof apiError === 'object' &&
+          apiError !== null &&
+          'details' in apiError &&
+          typeof apiError.details === 'object' &&
+          apiError.details !== null
+            ? apiError.details
+            : null;
+        const validationSummary =
+          validationDetails &&
+          'summary' in validationDetails &&
+          typeof validationDetails.summary === 'string'
+            ? validationDetails.summary.replace(/[\r\n\t]/g, ' ').slice(0, 240)
+            : undefined;
+        const nestedMessage =
+          typeof apiError === 'object' &&
+          apiError !== null &&
+          'message' in apiError &&
+          typeof apiError.message === 'string'
+            ? apiError.message
+            : undefined;
+        const errorMessage =
+          (typeof apiError === 'string' && apiError) ||
+          (validationSummary ? `Format permintaan tidak valid: ${validationSummary}` : undefined) ||
+          nestedMessage ||
+          (typeof parsed?.message === 'string' && parsed.message) ||
+          fallbackError;
+        reject(new Error(errorMessage));
+        return;
+      }
+
+      resolve(parsed as T);
+    };
+
+    xhr.onerror = () => {
+      removeAbortListener();
+      reject(new Error('Koneksi jaringan terputus saat menghubungi server.'));
+    };
+    xhr.onabort = () => {
+      removeAbortListener();
+      reject(new DOMException('Permintaan dibatalkan oleh operator.', 'AbortError'));
+    };
+
+    try {
+      xhr.send(formData);
+    } catch (error) {
+      removeAbortListener();
+      reject(error instanceof Error ? error : new Error(fallbackError));
+    }
+  });
+}
+
 export interface ExportCsvEnterpriseOptions {
   filename: string;
   headers: string[];

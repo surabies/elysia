@@ -3,6 +3,8 @@
 import * as React from "react"
 import { AlertCircle, ReceiptText, ShieldCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { cekTagihan, ApiError, type HasilCekTagihan } from "../lib/api"
 import { simpanSambunganPerangkat } from "../lib/perangkat-pelanggan"
 import { InputNomorLangganan } from "./MasukanNomorLangganan"
@@ -10,15 +12,23 @@ import { HasilTagihan } from "./hasil-tagihan/index"
 
 export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
   const [nomorLangganan, setNomorLangganan] = React.useState(nomorAwal ?? "")
+  const [empatDigitKontak, setEmpatDigitKontak] = React.useState("")
   const [pending, setPending] = React.useState(false)
   const [pesanError, setPesanError] = React.useState<string | null>(null)
   const [hasil, setHasil] = React.useState<HasilCekTagihan | null>(null)
   const pencarianTerbaru = React.useRef(0)
 
-  const cari = React.useCallback(async (targetNomor: string) => {
+  const cari = React.useCallback(async (
+    targetNomor: string,
+    kodeKontak = empatDigitKontak,
+  ) => {
     const nomor = targetNomor.replace(/\D/g, "").slice(0, 11)
     if (nomor.length !== 11) {
       setPesanError("Nomor langganan harus 11 digit.")
+      return
+    }
+    if (kodeKontak.length !== 4) {
+      setPesanError("Masukkan 4 digit terakhir nomor HP yang terdaftar.")
       return
     }
 
@@ -27,7 +37,10 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
     setHasil(null)
     setPending(true)
     try {
-      const respons = await cekTagihan({ nomorLangganan: nomor })
+      const respons = await cekTagihan({
+        nomorLangganan: nomor,
+        empatDigitKontak: kodeKontak,
+      })
       if (id === pencarianTerbaru.current) {
         setHasil(respons)
         simpanSambunganPerangkat({
@@ -46,22 +59,32 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
     } finally {
       if (id === pencarianTerbaru.current) setPending(false)
     }
-  }, [])
+  }, [empatDigitKontak])
 
   React.useEffect(() => {
     const bersih = (nomorAwal ?? "").replace(/\D/g, "")
-    if (bersih.length === 11) {
-      React.startTransition(() => {
-        void cari(bersih)
-      })
-    }
+    if (bersih.length === 11) setNomorLangganan(bersih)
   }, [nomorAwal, cari])
 
   function onNomorChange(digitBaru: string) {
     const digits = digitBaru.replace(/\D/g, "").slice(0, 11)
     setNomorLangganan(digits)
-    if (digits.length === 11) {
-      void cari(digits)
+    if (digits.length === 11 && empatDigitKontak.length === 4) {
+      void cari(digits, empatDigitKontak)
+    } else {
+      pencarianTerbaru.current++
+      setHasil(null)
+      setPesanError(null)
+      setPending(false)
+      setEmpatDigitKontak("")
+    }
+  }
+
+  function onEmpatDigitKontakChange(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 4)
+    setEmpatDigitKontak(digits)
+    if (digits.length === 4 && nomorLangganan.length === 11) {
+      void cari(nomorLangganan, digits)
     } else {
       pencarianTerbaru.current++
       setHasil(null)
@@ -73,6 +96,7 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
   function reset() {
     pencarianTerbaru.current++
     setNomorLangganan("")
+    setEmpatDigitKontak("")
     setHasil(null)
     setPesanError(null)
     setPending(false)
@@ -108,6 +132,22 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
             pending={pending}
             tampilkanTersimpan
           />
+          <div className="space-y-1.5">
+            <Label htmlFor="verifikasi-kontak-tagihan">
+              4 digit terakhir nomor HP terdaftar
+            </Label>
+            <Input
+              id="verifikasi-kontak-tagihan"
+              value={empatDigitKontak}
+              onChange={(event) => onEmpatDigitKontakChange(event.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={4}
+              disabled={pending}
+              placeholder="••••"
+              className="h-11 max-w-40 rounded-xl font-mono tracking-[0.3em]"
+            />
+          </div>
 
           {pesanError && (
             <Alert variant="destructive" className="rounded-2xl">

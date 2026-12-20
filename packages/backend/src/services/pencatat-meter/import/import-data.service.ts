@@ -29,12 +29,25 @@ import {
   kecamatan,
   kelurahan,
   wilayahAdministrasi,
+  wilayahPelayananKelurahan,
   masterKondisiCatat,
   getActivePeriode,
   nextPeriode,
   riwayatRNomor,
   periodePenagihan,
+  periodePenagihanWilayah,
 } from '@cater/db';
+import {
+  normalizeWilayahPelayananKode,
+  WilayahValidationError,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '../../../lib/auth/wilayah-scope';
 import { acquirePeriodeLockInTx } from '../../penagihan/closing/closing-lock';
 import { assertPeriodeValid } from '../../penagihan/closing/closing-validation';
 import {
@@ -229,6 +242,38 @@ export interface PbpkCsvRow {
   mutasian: 'PB' | 'PK' | string;
 }
 
+export interface ImportScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
+
+export function assertImportTargetWilayah(
+  rawPw: string | null | undefined,
+  effectivePws: WilayahPelayananKode[] | null,
+  resourceLabel: string
+): WilayahPelayananKode | null {
+  const pw = normalizeWilayahPelayananKode(rawPw);
+  if (effectivePws !== null && (!pw || !effectivePws.includes(pw))) {
+    throw new WilayahValidationError(
+      `${resourceLabel} tidak termasuk wilayah pelayanan yang dipilih.`,
+      'FORBIDDEN_WILAYAH_SCOPE',
+      403
+    );
+  }
+  return pw;
+}
+
+export function buildScopedBillingLockCondition(
+  thbl: string,
+  effectivePws: WilayahPelayananKode[] | null
+) {
+  return and(
+    eq(caterBacaMeter.thbl, thbl),
+    eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING'),
+    buildDrizzleWilayahCondition(caterBacaMeter.wilayahPelayananKode, effectivePws)
+  );
+}
+
 export class ImportDataService {
   /**
    * Helper: Parse Penamaan Berkas Foto Mobile Backup
@@ -317,7 +362,15 @@ export class ImportDataService {
    * - Hitungan sukses/gagal hanya dilakukan setelah sinkronisasi DB selesai
    * - Gagal DB menandai semua berkas dalam grup tersebut sebagai FAILED
    */
-  async importFotoBackupFiles(files: FotoUploadFileItem[]) {
+  async importFotoBackupFiles(
+    files: FotoUploadFileItem[],
+    options?: ImportScopeOptions
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.foto_backup'
+    );
     const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
     const MAX_FILES = 100;
 
@@ -424,6 +477,8 @@ export class ImportDataService {
       }
     }
 
+    const preflightTargetPwByGroup = new Map<string, WilayahPelayananKode | null>();
+
     // Fase 1: Parse dan simpan berkas (belum dihitung sukses DB)
     for (const { file, parsed } of parsedEntries) {
       if (!parsed) {
@@ -451,9 +506,58 @@ export class ImportDataService {
       }
 
       try {
+        const groupKey = `${parsed.thbl}_${parsed.nolg}`;
+        if (!preflightTargetPwByGroup.has(groupKey)) {
+          const [cust] = await db
+            .select({ wilayahPelayananKode: pelanggan.wilayahPelayananKode })
+            .from(pelanggan)
+            .where(eq(pelanggan.nolg, parsed.nolg));
+          const [existing] = await db
+            .select({ wilayahPelayananKode: caterBacaMeter.wilayahPelayananKode })
+            .from(caterBacaMeter)
+            .where(
+              sql`${caterBacaMeter.thbl} = ${parsed.thbl} AND ${caterBacaMeter.nolg} = ${parsed.nolg}`
+            );
+          const resolvedPw =
+            normalizeWilayahPelayananKode(existing?.wilayahPelayananKode) ??
+            normalizeWilayahPelayananKode(cust?.wilayahPelayananKode) ??
+            normalizeWilayahPelayananKode(options?.pw) ??
+            null;
+
+          assertImportTargetWilayah(
+            resolvedPw,
+            effectivePws,
+            `Foto backup pelanggan ${parsed.nolg}`,
+          );
+          assertScopedRecordAccess(
+            options?.scope,
+            resolvedPw,
+            `Foto backup pelanggan ${parsed.nolg}`,
+            'import.foto_backup'
+          );
+
+          if (resolvedPw) {
+            const [pwLock] = await db
+              .select({ status: periodePenagihanWilayah.status })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, parsed.thbl),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, resolvedPw)
+                )
+              );
+            if (pwLock?.status === 'TERKUNCI') {
+              throw new Error(
+                `Periode ${parsed.thbl} (${resolvedPw}) sudah dikunci (TERKUNCI). Unggah foto backup dibatalkan.`
+              );
+            }
+          }
+
+          preflightTargetPwByGroup.set(groupKey, resolvedPw);
+        }
+
         const photoUrl = await this.savePhotoFile(parsed, file.fileData);
 
-        const groupKey = `${parsed.thbl}_${parsed.nolg}`;
         if (!grouped.has(groupKey)) {
           grouped.set(groupKey, {
             thbl: parsed.thbl,
@@ -527,9 +631,18 @@ export class ImportDataService {
               );
             }
 
+            const [cust] = await tx
+              .select({
+                ruteKode: pelanggan.ruteKode,
+                wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+              })
+              .from(pelanggan)
+              .where(eq(pelanggan.nolg, entry.nolg));
+
             const [existing] = await tx
               .select({
                 id: caterBacaMeter.id,
+                wilayahPelayananKode: caterBacaMeter.wilayahPelayananKode,
                 catatan: caterBacaMeter.catatan,
                 sumberCatat: caterBacaMeter.sumberCatat,
                 statusVerifikasi: caterBacaMeter.statusVerifikasi,
@@ -538,6 +651,41 @@ export class ImportDataService {
               .where(
                 sql`${caterBacaMeter.thbl} = ${entry.thbl} AND ${caterBacaMeter.nolg} = ${entry.nolg}`
               );
+
+            const resolvedPw =
+              existing?.wilayahPelayananKode ??
+              cust?.wilayahPelayananKode ??
+              normalizeWilayahPelayananKode(options?.pw) ??
+              null;
+
+            assertImportTargetWilayah(
+              resolvedPw,
+              effectivePws,
+              `Foto backup pelanggan ${entry.nolg}`,
+            );
+            assertScopedRecordAccess(
+              options?.scope,
+              resolvedPw,
+              `Foto backup pelanggan ${entry.nolg}`,
+              'import.foto_backup'
+            );
+
+            if (resolvedPw) {
+              const [pwLock] = await tx
+                .select({ status: periodePenagihanWilayah.status })
+                .from(periodePenagihanWilayah)
+                .where(
+                  and(
+                    eq(periodePenagihanWilayah.periode, entry.thbl),
+                    eq(periodePenagihanWilayah.wilayahPelayananKode, resolvedPw)
+                  )
+                );
+              if (pwLock?.status === 'TERKUNCI') {
+                throw new Error(
+                  `Periode ${entry.thbl} (${resolvedPw}) sudah dikunci (TERKUNCI). Unggah foto backup dibatalkan.`
+                );
+              }
+            }
 
             if (existing?.statusVerifikasi === 'LOCKED_BILLING') {
               throw new Error(
@@ -555,19 +703,18 @@ export class ImportDataService {
                 .update(caterBacaMeter)
                 .set({
                   ...entry.updates,
+                  ...(resolvedPw && !existing.wilayahPelayananKode
+                    ? { wilayahPelayananKode: resolvedPw }
+                    : {}),
                   catatan: updatedCatatan,
                   updatedAt: new Date(),
                 })
                 .where(eq(caterBacaMeter.id, existing.id));
             } else {
-              const [cust] = await tx
-                .select({ ruteKode: pelanggan.ruteKode })
-                .from(pelanggan)
-                .where(eq(pelanggan.nolg, entry.nolg));
-
               await tx.insert(caterBacaMeter).values({
                 thbl: entry.thbl,
                 nolg: entry.nolg,
+                wilayahPelayananKode: resolvedPw,
                 ruteKode: cust?.ruteKode || null,
                 petugasId: null,
                 stml: '0',
@@ -814,11 +961,35 @@ export class ImportDataService {
   /**
    * Pre-flight Check: Cek status periode & jumlah data yang sudah ada di database sebelum impor LapDataMeter
    */
-  async getLapDataMeterPreflight(thbl: string) {
+  async getLapDataMeterPreflight(thbl: string, options?: ImportScopeOptions) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.lapdatameter.preflight'
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     const [periodeRow] = await db.execute(sql`
       SELECT status FROM periode_penagihan WHERE periode = ${thbl} LIMIT 1
     `);
-    const isLockedPeriode = periodeRow ? String((periodeRow as any).status) === 'TERKUNCI' : false;
+    let isLockedPeriode = periodeRow ? String((periodeRow as any).status) === 'TERKUNCI' : false;
+
+    if (!isLockedPeriode && effectivePws && effectivePws.length > 0) {
+      const pwCond = buildDrizzleWilayahCondition(
+        periodePenagihanWilayah.wilayahPelayananKode,
+        effectivePws
+      );
+      const pwRows = await db
+        .select({ status: periodePenagihanWilayah.status })
+        .from(periodePenagihanWilayah)
+        .where(and(eq(periodePenagihanWilayah.periode, thbl), pwCond));
+      if (pwRows.some((r) => r.status === 'TERKUNCI')) {
+        isLockedPeriode = true;
+      }
+    }
 
     const rows = await db
       .select({
@@ -826,7 +997,7 @@ export class ImportDataService {
         count: sql<number>`count(*)::int`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), caterCond))
       .groupBy(caterBacaMeter.statusVerifikasi);
 
     let totalExisting = 0;
@@ -889,11 +1060,21 @@ export class ImportDataService {
   async importLapDataMeter(
     items: LapDataMeterItem[],
     mode: ImportLapDataMeterMode = 'SKIP_EXISTING',
-    userContext?: { userId: string; userName?: string }
+    userContext?: { userId: string; userName?: string },
+    options?: ImportScopeOptions
   ) {
     if (!items || items.length === 0) {
       throw new Error('Tidak ada baris data LapDataMeter untuk diproses.');
     }
+
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.lapdatameter.execute'
+    );
+    const defaultTargetPw: WilayahPelayananKode | null =
+      normalizeWilayahPelayananKode(options?.pw) ??
+      (effectivePws && effectivePws.length === 1 ? effectivePws[0]! : null);
 
     const results = {
       total: items.length,
@@ -940,9 +1121,11 @@ export class ImportDataService {
           const [periodeRow] = await tx.execute(sql`
             SELECT status FROM periode_penagihan WHERE periode = ${thbl} LIMIT 1
           `);
-          const [lockedBillingRow] = await tx.execute(sql`
-            SELECT 1 AS locked FROM cater_baca_meter WHERE thbl = ${thbl} AND status_verifikasi = 'LOCKED_BILLING' LIMIT 1
-          `);
+          const [lockedBillingRow] = await tx
+            .select({ id: caterBacaMeter.id })
+            .from(caterBacaMeter)
+            .where(buildScopedBillingLockCondition(thbl, effectivePws))
+            .limit(1);
           const isLocked =
             (periodeRow ? String((periodeRow as any).status) === 'TERKUNCI' : false) ||
             Boolean(lockedBillingRow);
@@ -962,11 +1145,30 @@ export class ImportDataService {
 
           // 1. Pastikan rute_cater terdaftar untuk mencegah FK violation
           const uniqueRoutes = Array.from(new Set(uniqueBatch.map((b) => b.ruteKode).filter(Boolean))) as string[];
+          const existingRouteRows =
+            uniqueRoutes.length > 0
+              ? await tx
+                  .select({
+                    kode: ruteCater.kode,
+                    wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+                  })
+                  .from(ruteCater)
+                  .where(inArray(ruteCater.kode, uniqueRoutes))
+              : [];
+          const routePwMap = new Map(
+            existingRouteRows.map((r) => [r.kode, r.wilayahPelayananKode])
+          );
           if (uniqueRoutes.length > 0) {
             const routeRecords = uniqueRoutes.map((kode) => {
               const itemMatch = uniqueBatch.find((b) => b.ruteKode === kode);
+              const inferredPw =
+                routePwMap.get(kode) ??
+                normalizeWilayahPelayananKode(itemMatch?.wil) ??
+                defaultTargetPw;
+              if (inferredPw) routePwMap.set(kode, inferredPw);
               return {
                 kode,
+                wilayahPelayananKode: inferredPw,
                 seksiKode: itemMatch?.zonaWil || null,
                 seksiNama: itemMatch?.namaZonasi || null,
               };
@@ -985,9 +1187,14 @@ export class ImportDataService {
           if (uniquePetugas.length > 0) {
             const petugasRecords = uniquePetugas.map((id) => {
               const itemMatch = uniqueBatch.find((b) => b.petugasId === id);
+              const inferredPw =
+                (itemMatch?.ruteKode ? routePwMap.get(itemMatch.ruteKode) : null) ??
+                normalizeWilayahPelayananKode(itemMatch?.wil) ??
+                defaultTargetPw;
               return {
                 id,
                 nama: itemMatch?.namaPetugas && itemMatch.namaPetugas !== '-' ? itemMatch.namaPetugas : id,
+                wilayahPelayananKode: inferredPw,
                 aktif: true,
               };
             });
@@ -1031,6 +1238,7 @@ export class ImportDataService {
           const existingCusts = await tx
             .select({
               nolg: pelanggan.nolg,
+              wilayahPelayananKode: pelanggan.wilayahPelayananKode,
               ruteKode: pelanggan.ruteKode,
               alamat: pelanggan.alamat,
               noMeter: pelanggan.noMeter,
@@ -1040,6 +1248,61 @@ export class ImportDataService {
             .where(inArray(pelanggan.nolg, batchNolgs));
 
           const existingCustMap = new Map(existingCusts.map((c) => [c.nolg, c]));
+          const itemPwMap = new Map<string, WilayahPelayananKode | null>();
+          const touchedPws = new Set<string>();
+
+          for (const item of uniqueBatch) {
+            const existingCust = existingCustMap.get(item.nolg);
+            const ruteUpper = item.ruteKode ? item.ruteKode.trim().toUpperCase() : null;
+            const resolvedItemPw =
+              normalizeWilayahPelayananKode(existingCust?.wilayahPelayananKode) ??
+              (ruteUpper ? normalizeWilayahPelayananKode(routePwMap.get(ruteUpper)) : null) ??
+              normalizeWilayahPelayananKode(item.wil) ??
+              defaultTargetPw;
+
+            assertImportTargetWilayah(
+              resolvedItemPw,
+              effectivePws,
+              `Impor LapDataMeter pelanggan ${item.nolg}`
+            );
+            assertScopedRecordAccess(
+              options?.scope,
+              resolvedItemPw,
+              `Impor LapDataMeter pelanggan ${item.nolg}`,
+              'import.lapdatameter.row'
+            );
+            itemPwMap.set(item.nolg, resolvedItemPw);
+            if (resolvedItemPw) touchedPws.add(resolvedItemPw);
+          }
+
+          if (touchedPws.size > 0) {
+            const lockedPwRows = await tx
+              .select({ pw: periodePenagihanWilayah.wilayahPelayananKode })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, thbl),
+                  inArray(
+                    periodePenagihanWilayah.wilayahPelayananKode,
+                    Array.from(touchedPws)
+                  ),
+                  eq(periodePenagihanWilayah.status, 'TERKUNCI')
+                )
+              );
+            if (lockedPwRows.length > 0) {
+              for (const item of uniqueBatch) {
+                results.gagal++;
+                results.detail.push({
+                  nolg: item.nolg,
+                  thbl: item.thbl,
+                  status: 'FAILED',
+                  error: `Periode ${thbl} (${lockedPwRows[0]!.pw}) sudah dikunci (TERKUNCI). Impor dibatalkan.`,
+                });
+              }
+              return;
+            }
+          }
+
           const missingCusts: (typeof pelanggan.$inferInsert)[] = [];
           const newPbpkDpmRows: (typeof daftarCatat.$inferInsert)[] = [];
 
@@ -1050,6 +1313,7 @@ export class ImportDataService {
                 ? wmClean
                 : null;
             const existingCust = existingCustMap.get(item.nolg);
+            const resolvedItemPw = itemPwMap.get(item.nolg) ?? null;
 
             if (!existingCust) {
               const ruteUpper = item.ruteKode ? item.ruteKode.trim().toUpperCase() : null;
@@ -1060,6 +1324,7 @@ export class ImportDataService {
                 nolg: item.nolg,
                 nama: item.nama || `Pelanggan ${item.nolg}`,
                 alamat: item.alamat || 'Alamat Terdata LapDataMeter',
+                wilayahPelayananKode: resolvedItemPw,
                 ruteKode: ruteUpper,
                 kelurahanKode: kelKode,
                 tarifKode: item.trf || null,
@@ -1073,6 +1338,7 @@ export class ImportDataService {
                 id: `dpm-${thbl}-${item.nolg}`,
                 periode: thbl,
                 nolg: item.nolg,
+                wilayahPelayananKode: resolvedItemPw,
                 ruteKode: ruteUpper,
                 petugasId: item.petugasId && item.petugasId !== '-' ? item.petugasId : null,
                 urutan: 999,
@@ -1088,6 +1354,7 @@ export class ImportDataService {
 
               existingCustMap.set(item.nolg, {
                 nolg: item.nolg,
+                wilayahPelayananKode: resolvedItemPw,
                 ruteKode: ruteUpper,
                 alamat: item.alamat || 'Alamat Terdata LapDataMeter',
                 noMeter: validNoMeter,
@@ -1284,6 +1551,7 @@ export class ImportDataService {
             return {
               thbl: item.thbl,
               nolg: item.nolg,
+              wilayahPelayananKode: itemPwMap.get(item.nolg) ?? null,
               ruteKode: item.ruteKode || null,
               petugasId: item.petugasId && item.petugasId !== '-' ? item.petugasId : null,
               stml: String(item.stml),
@@ -1328,6 +1596,7 @@ export class ImportDataService {
                 .onConflictDoUpdate({
                   target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
                   set: {
+                    wilayahPelayananKode: sql`COALESCE(excluded.wilayah_pelayanan_kode, ${caterBacaMeter.wilayahPelayananKode})`,
                     ruteKode: sql`excluded.rute_kode`,
                     petugasId: sql`excluded.petugas_id`,
                     stml: sql`excluded.stml`,
@@ -1477,10 +1746,18 @@ export class ImportDataService {
    * Memulihkan data angka stand meter hasil pencatatan mobile.
    * Terintegrasi mulus dengan foto yang sudah diunggah sebelumnya.
    */
-  async importDataPencatatan(items: DataPencatatanItem[]) {
+  async importDataPencatatan(
+    items: DataPencatatanItem[],
+    options?: ImportScopeOptions
+  ) {
     if (!items || items.length === 0) {
       throw new Error('Tidak ada data pencatatan yang dikirim.');
     }
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.pencatatan'
+    );
 
     const results = {
       total: items.length,
@@ -1509,12 +1786,48 @@ export class ImportDataService {
           }
 
           const [cust] = await tx
-            .select({ nolg: pelanggan.nolg, ruteKode: pelanggan.ruteKode })
+            .select({
+              nolg: pelanggan.nolg,
+              ruteKode: pelanggan.ruteKode,
+              wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+            })
             .from(pelanggan)
             .where(eq(pelanggan.nolg, item.nolg));
 
           if (!cust) {
             throw new Error(`Pelanggan ${item.nolg} tidak ditemukan di master database.`);
+          }
+
+          assertImportTargetWilayah(
+            cust.wilayahPelayananKode,
+            effectivePws,
+            `Pemulihan bacaan pelanggan ${item.nolg}`,
+          );
+          assertScopedRecordAccess(
+            options?.scope,
+            cust.wilayahPelayananKode,
+            `Pemulihan bacaan pelanggan ${item.nolg}`,
+            'import.pencatatan.row'
+          );
+
+          if (cust.wilayahPelayananKode) {
+            const [pwLock] = await tx
+              .select({ status: periodePenagihanWilayah.status })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, item.thbl),
+                  eq(
+                    periodePenagihanWilayah.wilayahPelayananKode,
+                    cust.wilayahPelayananKode
+                  )
+                )
+              );
+            if (pwLock?.status === 'TERKUNCI') {
+              throw new Error(
+                `Periode ${item.thbl} (${cust.wilayahPelayananKode}) sudah dikunci (TERKUNCI). Pemulihan data pencatatan ditolak.`
+              );
+            }
           }
 
           const pakaiM3 = item.pakaiM3 ?? Math.max(0, item.stma - item.stml);
@@ -1555,6 +1868,9 @@ export class ImportDataService {
             await tx
               .update(caterBacaMeter)
               .set({
+                ...(cust.wilayahPelayananKode
+                  ? { wilayahPelayananKode: cust.wilayahPelayananKode }
+                  : {}),
                 stml: String(item.stml),
                 stma: String(item.stma),
                 pakaiM3: String(pakaiM3),
@@ -1575,6 +1891,7 @@ export class ImportDataService {
             await tx.insert(caterBacaMeter).values({
               thbl: item.thbl,
               nolg: item.nolg,
+              wilayahPelayananKode: cust.wilayahPelayananKode,
               ruteKode: ruteKodeFinal,
               petugasId: item.petugasId || 'BACKUP_OFFLINE',
               stml: String(item.stml),
@@ -1625,10 +1942,15 @@ export class ImportDataService {
   /**
    * 3. Import R Nomor (Pemutusan Pelanggan & Rekening Non-aktif)
    */
-  async importRNomor(items: RNomorItem[]) {
+  async importRNomor(items: RNomorItem[], options?: ImportScopeOptions) {
     if (!items || items.length === 0) {
       throw new Error('Tidak ada data pemutusan R-Nomor yang dikirim.');
     }
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.r_nomor'
+    );
 
     const results = {
       total: items.length,
@@ -1666,9 +1988,11 @@ export class ImportDataService {
               nolg: pelanggan.nolg,
               nama: pelanggan.nama,
               status: pelanggan.status,
+              wilayahPelayananKode: pelanggan.wilayahPelayananKode,
               ruteKode: pelanggan.ruteKode,
               noUrutRute: pelanggan.noUrutRute,
               petugasDefault: ruteCater.pencatatDefault,
+              rutePw: ruteCater.wilayahPelayananKode,
             })
             .from(pelanggan)
             .leftJoin(ruteCater, eq(pelanggan.ruteKode, ruteCater.kode))
@@ -1676,6 +2000,36 @@ export class ImportDataService {
 
           if (!cust) {
             throw new Error(`Nomor langganan ${nolg} tidak ditemukan.`);
+          }
+
+          const custPw = cust.wilayahPelayananKode ?? cust.rutePw ?? null;
+          assertImportTargetWilayah(
+            custPw,
+            effectivePws,
+            `R-Nomor pelanggan ${nolg}`
+          );
+          assertScopedRecordAccess(
+            options?.scope,
+            custPw,
+            `R-Nomor pelanggan ${nolg}`,
+            'import.r_nomor.row'
+          );
+
+          if (custPw) {
+            const [lockedPwPeriod] = await tx
+              .select({ status: periodePenagihanWilayah.status })
+              .from(periodePenagihanWilayah)
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, periodeBacaanAkhir),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, custPw)
+                )
+              );
+            if (lockedPwPeriod?.status === 'TERKUNCI') {
+              throw new Error(
+                `Periode bacaan akhir ${periodeBacaanAkhir} (${custPw}) sudah terkunci; R-Nomor tidak dapat diimpor.`
+              );
+            }
           }
 
           const [existingEvent] = await tx
@@ -1756,6 +2110,7 @@ export class ImportDataService {
               id: `dpm-${periodeBacaanAkhir}-${nolg}`,
               periode: periodeBacaanAkhir,
               nolg,
+              wilayahPelayananKode: custPw,
               ruteKode: cust.ruteKode,
               petugasId: cust.petugasDefault,
               urutan: cust.noUrutRute && cust.noUrutRute > 0 ? cust.noUrutRute : 1,
@@ -1769,6 +2124,7 @@ export class ImportDataService {
             .onConflictDoUpdate({
               target: [daftarCatat.periode, daftarCatat.nolg],
               set: {
+                ...(custPw ? { wilayahPelayananKode: custPw } : {}),
                 ruteKode: cust.ruteKode,
                 petugasId: cust.petugasDefault,
                 standAwal: String(item.standCabut),
@@ -1791,6 +2147,28 @@ export class ImportDataService {
             .update(periodePenagihan)
             .set({ jumlahSl: targetDpmCount?.count ?? 0, updatedAt: now })
             .where(eq(periodePenagihan.periode, periodeBacaanAkhir));
+
+          if (custPw) {
+            const [targetPwDpmCount] = await tx
+              .select({ count: sql<number>`count(*)::int` })
+              .from(daftarCatat)
+              .where(
+                and(
+                  eq(daftarCatat.periode, periodeBacaanAkhir),
+                  eq(daftarCatat.wilayahPelayananKode, custPw),
+                  sql`${daftarCatat.status} != 'DICABUT'`
+                )
+              );
+            await tx
+              .update(periodePenagihanWilayah)
+              .set({ jumlahSl: targetPwDpmCount?.count ?? 0, updatedAt: now })
+              .where(
+                and(
+                  eq(periodePenagihanWilayah.periode, periodeBacaanAkhir),
+                  eq(periodePenagihanWilayah.wilayahPelayananKode, custPw)
+                )
+              );
+          }
         });
 
         results.sukses++;
@@ -1939,7 +2317,8 @@ export class ImportDataService {
   private async assertPbpkPeriodeUnlockedInTx(
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
     targetPeriode: string,
-    sourcePbPeriodes: string[]
+    sourcePbPeriodes: string[],
+    targetPw?: WilayahPelayananKode | null
   ): Promise<void> {
     assertPeriodeValid(targetPeriode, 'Periode target PBPK');
 
@@ -1955,13 +2334,31 @@ export class ImportDataService {
       .from(periodePenagihan)
       .where(eq(periodePenagihan.periode, targetPeriode));
 
+    if (targetPw) {
+      const [targetPwRow] = await tx
+        .select({ status: periodePenagihanWilayah.status })
+        .from(periodePenagihanWilayah)
+        .where(
+          and(
+            eq(periodePenagihanWilayah.periode, targetPeriode),
+            eq(periodePenagihanWilayah.wilayahPelayananKode, targetPw)
+          )
+        );
+      if (targetPwRow?.status === 'TERKUNCI') {
+        throw new Error(
+          `Periode ${targetPeriode} (${targetPw}) sudah dikunci (TERKUNCI). Impor PBPK ditolak.`
+        );
+      }
+    }
+
     const [lockedBillingRow] = await tx
       .select({ id: caterBacaMeter.id })
       .from(caterBacaMeter)
       .where(
         and(
           eq(caterBacaMeter.thbl, targetPeriode),
-          eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING')
+          eq(caterBacaMeter.statusVerifikasi, 'LOCKED_BILLING'),
+          targetPw ? eq(caterBacaMeter.wilayahPelayananKode, targetPw) : undefined
         )
       )
       .limit(1);
@@ -1995,11 +2392,24 @@ export class ImportDataService {
    * Eksekusi Import PBPK ke Database (Master Pelanggan, Water Meter & DPM).
    * Menolak mutlak apabila targetPeriode sudah TERKUNCI atau berkas PBPK berasal dari periode yang sudah TERKUNCI.
    */
-  async importPbpk(rows: PbpkCsvRow[], targetPeriodeInput?: string) {
+  async importPbpk(
+    rows: PbpkCsvRow[],
+    targetPeriodeInput?: string,
+    options?: ImportScopeOptions
+  ) {
     if (!rows || rows.length === 0) {
       throw new Error('Data PBPK kosong.');
     }
-    const targetPeriode = targetPeriodeInput ?? (await getActivePeriode());
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'import.pbpk'
+    );
+    const defaultTargetPw: WilayahPelayananKode | null =
+      normalizeWilayahPelayananKode(options?.pw) ??
+      (effectivePws && effectivePws.length === 1 ? effectivePws[0]! : null);
+    const targetPeriode =
+      targetPeriodeInput ?? (await getActivePeriode(db, defaultTargetPw ?? undefined));
     assertPeriodeValid(targetPeriode, 'Periode target PBPK');
 
     const sourcePbPeriodes = Array.from(
@@ -2038,7 +2448,8 @@ export class ImportDataService {
         await this.assertPbpkPeriodeUnlockedInTx(
           tx,
           targetPeriode,
-          sourcePbPeriodes
+          sourcePbPeriodes,
+          defaultTargetPw
         );
       });
     } catch (batchLockErr: any) {
@@ -2085,7 +2496,8 @@ export class ImportDataService {
           await this.assertPbpkPeriodeUnlockedInTx(
             tx,
             targetPeriode,
-            sourcePbPeriodes
+            sourcePbPeriodes,
+            defaultTargetPw
           );
           const effectivePeriode = targetPeriode;
 
@@ -2118,6 +2530,7 @@ export class ImportDataService {
           const [existingCust] = await tx
             .select({
               nolg: pelanggan.nolg,
+              wilayahPelayananKode: pelanggan.wilayahPelayananKode,
               ruteKode: pelanggan.ruteKode,
               noUrutRute: pelanggan.noUrutRute,
               noMeter: pelanggan.noMeter,
@@ -2143,19 +2556,25 @@ export class ImportDataService {
           }
 
           let ruteKode = '';
-          let ruteInfo: { pencatatDefault: string | null } | undefined;
+          let ruteInfo:
+            | { pencatatDefault: string | null; wilayahPelayananKode: string | null }
+            | undefined;
           for (const candidate of [...new Set(candidateRoutes)]) {
             const [matched] = await tx
               .select({
                 kode: ruteCater.kode,
                 pencatatDefault: ruteCater.pencatatDefault,
+                wilayahPelayananKode: ruteCater.wilayahPelayananKode,
               })
               .from(ruteCater)
               .where(and(eq(ruteCater.kode, candidate), eq(ruteCater.aktif, true)))
               .for('share');
             if (matched) {
               ruteKode = matched.kode;
-              ruteInfo = { pencatatDefault: matched.pencatatDefault };
+              ruteInfo = {
+                pencatatDefault: matched.pencatatDefault,
+                wilayahPelayananKode: matched.wilayahPelayananKode,
+              };
               break;
             }
           }
@@ -2171,6 +2590,33 @@ export class ImportDataService {
             );
           }
           resolvedRuteForRow = ruteKode;
+
+          const inferredRowPw: WilayahPelayananKode | null =
+            normalizeWilayahPelayananKode(ruteInfo.wilayahPelayananKode) ??
+            normalizeWilayahPelayananKode(existingCust?.wilayahPelayananKode) ??
+            normalizeWilayahPelayananKode(row.wilayah) ??
+            defaultTargetPw;
+
+          const rowPw = assertImportTargetWilayah(
+            inferredRowPw,
+            effectivePws,
+            `PBPK pelanggan ${normalizedNolg}`
+          );
+          assertScopedRecordAccess(
+            options?.scope,
+            rowPw,
+            `PBPK pelanggan ${normalizedNolg}`,
+            'import.pbpk.row'
+          );
+
+          if (rowPw && rowPw !== defaultTargetPw) {
+            await this.assertPbpkPeriodeUnlockedInTx(
+              tx,
+              targetPeriode,
+              sourcePbPeriodes,
+              rowPw
+            );
+          }
 
           // Pastikan FK kelurahan & kecamatan aman sebelum insert/update pelanggan
           const kelCandidate = (
@@ -2362,6 +2808,7 @@ export class ImportDataService {
               rw,
               noTelp,
               jmlPenghuni,
+              wilayahPelayananKode: rowPw,
               tarifKode,
               ruteKode,
               kelurahanKode,
@@ -2385,6 +2832,7 @@ export class ImportDataService {
                 rw: rw || undefined,
                 noTelp: noTelp || undefined,
                 jmlPenghuni: jmlPenghuni || undefined,
+                ...(rowPw ? { wilayahPelayananKode: rowPw } : {}),
                 tarifKode,
                 ruteKode,
                 kelurahanKode: kelurahanKode || undefined,
@@ -2397,6 +2845,22 @@ export class ImportDataService {
                 updatedAt: new Date(),
               })
               .where(eq(pelanggan.nolg, normalizedNolg));
+          }
+
+          if (rowPw && kelurahanKode) {
+            await tx
+              .insert(wilayahPelayananKelurahan)
+              .values({
+                wilayahPelayananKode: rowPw,
+                kelurahanKode,
+                sumberMapping: 'PBPK_IMPORT',
+              })
+              .onConflictDoNothing({
+                target: [
+                  wilayahPelayananKelurahan.wilayahPelayananKode,
+                  wilayahPelayananKelurahan.kelurahanKode,
+                ],
+              });
           }
 
           if (row.mutasian === 'PK') {
@@ -2467,6 +2931,7 @@ export class ImportDataService {
               id: `dpm-${effectivePeriode}-${normalizedNolg}`,
               periode: effectivePeriode,
               nolg: normalizedNolg,
+              wilayahPelayananKode: rowPw,
               ruteKode,
               petugasId: ruteInfo?.pencatatDefault ?? null,
               urutan: finalUrutRute,
@@ -2481,6 +2946,7 @@ export class ImportDataService {
             .onConflictDoUpdate({
               target: [daftarCatat.periode, daftarCatat.nolg],
               set: {
+                ...(rowPw ? { wilayahPelayananKode: rowPw } : {}),
                 ruteKode,
                 petugasId: ruteInfo?.pencatatDefault ?? sql`${daftarCatat.petugasId}`,
                 urutan: finalUrutRute,

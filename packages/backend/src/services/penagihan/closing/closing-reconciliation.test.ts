@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'bun:test';
 import {
   getAffectedMasterDpmAccounts,
+  hasReadingsWithoutDpm,
   reconcileMasterDpm,
+  summarizeDpmProgress,
 } from './closing-reconciliation';
+
+describe('summarizeDpmProgress', () => {
+  it('keeps DPM progress at zero when the period has no DPM rows', () => {
+    expect(summarizeDpmProgress([])).toEqual({ total: 0, selesai: 0 });
+  });
+
+  it('counts completed DPM entries only from DPM status rows', () => {
+    expect(
+      summarizeDpmProgress([
+        { status: 'DICATAT', count: 2 },
+        { status: 'BELUM_DICATAT', count: 3 },
+      ]),
+    ).toEqual({ total: 5, selesai: 2 });
+  });
+
+  it('flags available readings when no DPM rows exist', () => {
+    expect(hasReadingsWithoutDpm(0, 3)).toBe(true);
+    expect(hasReadingsWithoutDpm(3, 3)).toBe(false);
+    expect(hasReadingsWithoutDpm(0, 0)).toBe(false);
+  });
+});
 
 describe('reconcileMasterDpm', () => {
   it('flags missing and unexpected account IDs even when total counts match', () => {

@@ -194,6 +194,7 @@ export interface PasangBaruItem {
   noUrutRute: number | null;
   masterRuteKode: string | null;
   masterNoUrutRute: number | null;
+  wilayahPelayananKode?: string | null;
   mutasian?: 'PB' | 'PK';
   statusDpm?: string;
   dpmStandAwal?: number;
@@ -207,6 +208,7 @@ export interface PasangBaruItem {
 export interface MasterOptionItem {
   kode: string;
   nama: string;
+  wilayahPelayananKode?: string | null;
 }
 
 export interface PbpkData {

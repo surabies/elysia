@@ -66,6 +66,7 @@ export interface BroadcastGangguanItem {
   // Khusus Event / Iklan / Promo
   promoDetails?: PromoDetailsItem
   lokasiWilayah?: string
+  wilayahPelayananKode?: string | null
   aktif: boolean
   tampilkanDiTicker?: boolean
   tampilkanDiSpotlight?: boolean

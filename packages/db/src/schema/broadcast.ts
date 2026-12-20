@@ -8,6 +8,7 @@ import {
   jsonb,
   index,
 } from 'drizzle-orm/pg-core';
+import { wilayahPelayanan } from './wilayah';
 
 export interface MediaBroadcastRecord {
   url: string;
@@ -49,7 +50,11 @@ export const broadcast = pgTable(
     judul: text('judul').notNull(),
     ringkasan: text('ringkasan').notNull(),
     kategori: varchar('kategori', { length: 30 }).notNull().default('DARURAT'), // 'DARURAT' | 'PEMELIHARAAN' | 'EVENT' | 'INFORMASI' | 'KEGIATAN'
-    lokasiWilayah: varchar('lokasi_wilayah', { length: 100 }).default('Pelayanan Wilayah 5'),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
+    lokasiWilayah: varchar('lokasi_wilayah', { length: 100 }),
     status: varchar('status', { length: 30 }).notNull().default('DALAM_PENGERJAAN'), // 'DALAM_PENGERJAAN' | 'SELESAI' | 'TERJADWAL'
     progresPersen: integer('progres_persen').notNull().default(0),
     prioritas: varchar('prioritas', { length: 20 }).notNull().default('NORMAL'), // 'TINGGI' | 'SEDANG' | 'NORMAL'
@@ -75,6 +80,7 @@ export const broadcast = pgTable(
   },
   (table) => [
     index('idx_broadcast_kategori').on(table.kategori),
+    index('idx_broadcast_wilayah_pelayanan').on(table.wilayahPelayananKode),
     index('idx_broadcast_aktif').on(table.aktif),
     index('idx_broadcast_urutan').on(table.urutan),
   ]

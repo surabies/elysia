@@ -3,8 +3,21 @@
  * Lapisan: 2. Service Layer (Drizzle ORM)
  */
 
-import { eq, and, sql, desc } from 'drizzle-orm';
-import { db, petugasCater, ruteCater, pelanggan, caterBacaMeter, periodePenagihan } from '@cater/db';
+import { eq, and, sql } from 'drizzle-orm';
+import {
+  db,
+  petugasCater,
+  ruteCater,
+  pelanggan,
+  caterBacaMeter,
+  periodePenagihan,
+  periodePenagihanWilayah,
+} from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface EvaluasiPetugasItem {
   petugasId: string;
@@ -34,24 +47,63 @@ export interface LaporanEvaluasiResult {
 }
 
 export class LaporanEvaluasiService {
-  async getEvaluasiPetugas(thbl: string = '202610'): Promise<LaporanEvaluasiResult> {
+  async getEvaluasiPetugas(
+    thbl: string = '202610',
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<LaporanEvaluasiResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'laporan.evaluasi'
+    );
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const ruteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     // 0. Cek status siklus penagihan
-    const [periodeInfo] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, thbl));
+    let isLocked = false;
+    if (effectivePws === null) {
+      const [periodeInfo] = await db
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, thbl));
+      isLocked = periodeInfo?.status === 'TERKUNCI';
+    } else if (effectivePws.length > 0) {
+      const pwPeriodeCond = buildDrizzleWilayahCondition(
+        periodePenagihanWilayah.wilayahPelayananKode,
+        effectivePws
+      );
+      const pwRows = await db
+        .select({ status: periodePenagihanWilayah.status })
+        .from(periodePenagihanWilayah)
+        .where(and(eq(periodePenagihanWilayah.periode, thbl), pwPeriodeCond));
+      if (pwRows.length > 0) {
+        isLocked = pwRows.every((r) => r.status === 'TERKUNCI');
+      } else {
+        const [periodeInfo] = await db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, thbl));
+        isLocked = periodeInfo?.status === 'TERKUNCI';
+      }
+    }
 
-    const isLocked = periodeInfo?.status === 'TERKUNCI';
-
-    // 1. Ambil seluruh petugas
+    // 1. Ambil seluruh petugas sesuai scope wilayah
     const listPetugas = await db
       .select()
       .from(petugasCater)
-      .where(eq(petugasCater.aktif, true))
+      .where(and(eq(petugasCater.aktif, true), petugasCond))
       .orderBy(petugasCater.nama);
 
     // 2. Ambil pemetaan rute ke petugas
-    const routes = await db.select().from(ruteCater);
+    const routes = await db.select().from(ruteCater).where(ruteCond);
 
     // 3. Ambil total target pelanggan per rute
     const targetPerRute = await db
@@ -60,6 +112,7 @@ export class LaporanEvaluasiService {
         total: sql<number>`count(*)::int`,
       })
       .from(pelanggan)
+      .where(pelCond)
       .groupBy(pelanggan.ruteKode);
 
     const targetMap = new Map(targetPerRute.map((r) => [r.ruteKode, r.total]));
@@ -75,7 +128,7 @@ export class LaporanEvaluasiService {
         totalGpsValid: sql<number>`count(case when ${caterBacaMeter.jarakPelangganMeter} is not null and ${caterBacaMeter.jarakPelangganMeter} <= 50 then 1 end)::int`,
       })
       .from(caterBacaMeter)
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), caterCond))
       .groupBy(caterBacaMeter.petugasId);
 
     const readingMap = new Map(readingsPerPetugas.map((r) => [r.petugasId, r]));

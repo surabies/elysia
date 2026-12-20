@@ -35,6 +35,7 @@ interface Props {
   onChangeKontak: (updated: KontakLayananData) => void;
   onSimpanSemua: () => void;
   sedangMenyimpan?: boolean;
+  disableSimpan?: boolean;
 }
 
 export function TabPerusahaanProfil({
@@ -44,6 +45,7 @@ export function TabPerusahaanProfil({
   onChangeKontak,
   onSimpanSemua,
   sedangMenyimpan = false,
+  disableSimpan = false,
 }: Props) {
   // Tambah baris misi baru
   const handleTambahMisi = () => {
@@ -124,7 +126,7 @@ export function TabPerusahaanProfil({
 
         <Button
           onClick={onSimpanSemua}
-          disabled={sedangMenyimpan}
+          disabled={sedangMenyimpan || disableSimpan}
           className="cursor-pointer gap-2 bg-foreground text-background hover:bg-foreground/90 font-medium text-xs h-9"
         >
           <Save className="size-3.5" />

@@ -17,16 +17,34 @@ import {
   daftarCatat,
   caterBacaMeter,
   periodePenagihan,
+  periodePenagihanWilayah,
   getActivePeriode,
   nextPeriode,
   sambungKembaliPelanggan,
   mutasiRute,
   type NewMutasiRute,
 } from '@cater/db';
+import {
+  assertRecordWithinWilayahFilter,
+  parseWilayahPelayananKodeOrThrow,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { validatePbpkChangeItems } from './pbpk-validation';
 import { ClosingError } from './closing-errors';
-import { acquirePeriodeLockInTx } from './closing-lock';
+import { acquirePeriodeLockInTx, withPeriodeLock } from './closing-lock';
 import { assertPeriodeValid } from './closing-validation';
+import {
+  buildLockedPwReconciliationQuery,
+  buildPbpkReadingPwMismatchCount,
+  buildPbpkReadingDpmInsert,
+  executeReadingDpmReconciliation,
+  getLockedPwReconciliationError,
+} from './reading-dpm-reconciliation';
 
 export interface InputPasangBaruDTO {
   nolg: string;
@@ -39,7 +57,9 @@ export interface InputPasangBaruDTO {
   jmlPenghuni?: number;
   standAwal?: number;
   periode?: string;
+  pw?: string;
   userId: string;
+  scope?: WilayahScopeContext;
 }
 
 export interface InputPerubahanKategoriDTO {
@@ -50,6 +70,7 @@ export interface InputPerubahanKategoriDTO {
   nomorSk?: string;
   alasan?: string;
   userId: string;
+  scope?: WilayahScopeContext;
 }
 
 export interface SimpanBacaanPbpkItem {
@@ -65,6 +86,8 @@ export interface SimpanBacaanPbpkDTO {
   items: SimpanBacaanPbpkItem[];
   userId?: string;
   userName?: string;
+  scope?: WilayahScopeContext;
+  pw?: string;
 }
 
 export class PbpkService {
@@ -75,45 +98,28 @@ export class PbpkService {
    * - PBPK bulan November yang diinput di tgl 29 (mis. 3 PB + 1 PK) masuk ke antrean DPM bulan depan (N+1 = 202612)
    *   tanpa menghambat penutupan buku bulan berjalan (202611).
    */
-  async getRekapPbpk(periodeStr: string) {
+  async getRekapPbpk(
+    periodeStr: string,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'closing.pbpk.rekap'
+    );
+    const pelPwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+    const dpmPwCond = buildDrizzleWilayahCondition(
+      daftarCatat.wilayahPelayananKode,
+      effectivePws
+    );
+    const rutePwCond = buildDrizzleWilayahCondition(
+      ruteCater.wilayahPelayananKode,
+      effectivePws
+    );
     const periodeDepan = nextPeriode(periodeStr);
-
-    // Hanya sinkronkan otomatis pelanggan baru yang MEMANG sudah memiliki bacaan di periodeStr (c.id IS NOT NULL)
-    // agar antrean PBPK untuk bulan depan (N+1) tidak ketarik mundur ke periode berjalan.
-    const [periodeInfo] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, periodeStr));
-
-    if (periodeInfo && periodeInfo.status !== 'TERKUNCI') {
-      await db.execute(sql`
-        INSERT INTO daftar_catat (
-          id, periode, nolg, rute_kode, petugas_id, urutan,
-          stand_awal, pakai_lalu, sumber, status, selesai_at, catatan, created_at, updated_at
-        )
-        SELECT
-          'dpm-' || ${periodeStr} || '-' || p.nolg,
-          ${periodeStr},
-          p.nolg,
-          COALESCE(c.rute_kode, p.rute_kode),
-          c.petugas_id,
-          COALESCE(NULLIF(p.no_urut_rute, 0), 999),
-          COALESCE(c.stml, 0),
-          COALESCE(c.pakai_lalu, 0),
-          'PBPK',
-          'DICATAT',
-          c.tgl_catat,
-          'Terdeteksi dari laporan baca meter ' || c.sumber_catat,
-          p.created_at,
-          NOW()
-        FROM pelanggan p
-        INNER JOIN cater_baca_meter c ON c.nolg = p.nolg AND c.thbl = ${periodeStr}
-        LEFT JOIN daftar_catat dc ON dc.nolg = p.nolg AND dc.periode = ${periodeStr}
-        WHERE dc.id IS NULL
-          AND p.status != 'DICABUT'
-        ON CONFLICT (periode, nolg) DO NOTHING
-      `);
-    }
 
     const [
       totalPelangganRes,
@@ -127,7 +133,7 @@ export class PbpkService {
       db
         .select({ count: sql<number>`count(*)::int` })
         .from(pelanggan)
-        .where(sql`${pelanggan.status} != 'DICABUT'`),
+        .where(and(sql`${pelanggan.status} != 'DICABUT'`, pelPwCond)),
       db
         .select({
           totalDpmAktif: sql<number>`count(case when ${daftarCatat.status} != 'DICABUT' then 1 end)::int`,
@@ -135,7 +141,7 @@ export class PbpkService {
           belumDilaporkan: sql<number>`count(case when ${daftarCatat.status} = 'BELUM_DICATAT' then 1 end)::int`,
         })
         .from(daftarCatat)
-        .where(eq(daftarCatat.periode, periodeStr)),
+        .where(and(eq(daftarCatat.periode, periodeStr), dpmPwCond)),
       db
         .select({
           nolg: pelanggan.nolg,
@@ -148,6 +154,7 @@ export class PbpkService {
           masterNoUrutRute: pelanggan.noUrutRute,
           noMeter: pelanggan.noMeter,
           noTelp: pelanggan.noTelp,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
           statusDpm: daftarCatat.status,
           dpmStandAwal: daftarCatat.standAwal,
           catatanDpm: daftarCatat.catatan,
@@ -170,7 +177,8 @@ export class PbpkService {
           and(
             eq(daftarCatat.periode, periodeStr),
             inArray(pelanggan.status, ['PELANGGAN AKTIF', 'AKTIF']),
-            sql`(${daftarCatat.sumber} = 'PBPK' OR ${daftarCatat.catatan} ILIKE '%Sambung kembali%')`
+            sql`(${daftarCatat.sumber} = 'PBPK' OR ${daftarCatat.catatan} ILIKE '%Sambung kembali%')`,
+            pelPwCond
           )
         )
         .orderBy(desc(daftarCatat.createdAt), asc(pelanggan.nolg)),
@@ -180,7 +188,8 @@ export class PbpkService {
         .where(
           and(
             eq(daftarCatat.periode, periodeStr),
-            sql`${daftarCatat.catatan} ILIKE '%Sambung kembali%'`
+            sql`${daftarCatat.catatan} ILIKE '%Sambung kembali%'`,
+            dpmPwCond
           )
         ),
       db
@@ -192,7 +201,8 @@ export class PbpkService {
         .where(
           and(
             eq(daftarCatat.periode, periodeDepan),
-            sql`(${daftarCatat.sumber} = 'PBPK' OR ${daftarCatat.catatan} ILIKE '%Sambung kembali%')`
+            sql`(${daftarCatat.sumber} = 'PBPK' OR ${daftarCatat.catatan} ILIKE '%Sambung kembali%')`,
+            dpmPwCond
           )
         ),
       db
@@ -206,8 +216,10 @@ export class PbpkService {
         .select({
           kode: ruteCater.kode,
           nama: ruteCater.seksiNama,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         })
         .from(ruteCater)
+        .where(rutePwCond)
         .orderBy(asc(ruteCater.kode)),
     ]);
 
@@ -225,6 +237,7 @@ export class PbpkService {
         masterRuteKode: item.masterRuteKode,
         masterNoUrutRute:
           item.masterNoUrutRute !== null ? Number(item.masterNoUrutRute) : null,
+        wilayahPelayananKode: item.wilayahPelayananKode,
         noMeter: item.noMeter,
         noTelp: item.noTelp,
         mutasian: (isPk ? 'PK' : 'PB') as 'PB' | 'PK',
@@ -261,8 +274,83 @@ export class PbpkService {
       masterRute: masterRute.map((r) => ({
         kode: r.kode,
         nama: r.nama ?? `Rute ${r.kode}`,
+        wilayahPelayananKode: r.wilayahPelayananKode,
       })),
     };
+  }
+
+  async reconcileReadingBackedDpm(
+    periodeStr: string,
+    options?: { scope?: WilayahScopeContext; pw?: string },
+  ) {
+    return withPeriodeLock(
+      periodeStr,
+      `Rekonsiliasi DPM periode ${periodeStr} sedang berlangsung. Mohon tunggu lalu coba kembali.`,
+      async () => {
+        const effectivePws = resolveScopedWilayahList(
+          options?.scope,
+          options?.pw,
+          'closing.pbpk.reconcile-readings',
+        );
+        const singlePw =
+          effectivePws && effectivePws.length === 1 ? effectivePws[0] : null;
+        const [periodeInfo, lockedPwRows] = await Promise.all([
+          db
+            .select({ status: periodePenagihan.status })
+            .from(periodePenagihan)
+            .where(eq(periodePenagihan.periode, periodeStr))
+            .then((rows) => rows[0]),
+          effectivePws?.length === 0
+            ? Promise.resolve([])
+            : db.execute<{ wilayah_pelayanan_kode: string }>(
+                buildLockedPwReconciliationQuery(periodeStr, effectivePws),
+              ),
+        ]);
+
+        if (periodeInfo?.status === 'TERKUNCI') {
+          throw new ClosingError(
+            'CONFLICT',
+            `Periode ${periodeStr}${singlePw ? ` (${singlePw})` : ''} sudah terkunci. Sinkronisasi bacaan PBPK tidak diizinkan.`,
+          );
+        }
+        const lockedPwError = getLockedPwReconciliationError(
+          periodeStr,
+          lockedPwRows.map((row) => row.wilayah_pelayanan_kode),
+        );
+        if (lockedPwError) {
+          throw new ClosingError('CONFLICT', lockedPwError);
+        }
+
+        if (!periodeInfo || effectivePws?.length === 0) {
+          return {
+            periode: periodeStr,
+            message: !periodeInfo
+              ? `Periode ${periodeStr} belum tersedia; tidak ada perubahan DPM.`
+              : `Tidak ada wilayah pelayanan dalam scope; tidak ada perubahan DPM periode ${periodeStr}.`,
+          };
+        }
+
+        const [mismatchRow] = await db.execute<{ count: number }>(
+          buildPbpkReadingPwMismatchCount(periodeStr, effectivePws),
+        );
+        if (Number(mismatchRow?.count ?? 0) > 0) {
+          throw new ClosingError(
+            'CONFLICT',
+            `Ditemukan ${mismatchRow.count} bacaan PBPK dengan wilayah pelayanan berbeda dari master pelanggan. DPM tidak diubah; koreksi snapshot wilayah sebelum mencoba kembali.`,
+          );
+        }
+
+        await executeReadingDpmReconciliation(
+          (query) => db.execute(query),
+          [buildPbpkReadingDpmInsert(periodeStr, effectivePws)],
+        );
+
+        return {
+          periode: periodeStr,
+          message: `Rekonsiliasi bacaan PBPK ke DPM periode ${periodeStr} selesai. Baris yang sudah ada tidak diubah.`,
+        };
+      },
+    );
   }
 
   /**
@@ -285,6 +373,11 @@ export class PbpkService {
       periode,
     } = data;
 
+    const effectivePws = resolveScopedWilayahList(
+      data.scope,
+      data.pw,
+      'closing.pbpk.pasang-baru'
+    );
     const activePeriode = await getActivePeriode();
     const targetPeriode = periode || nextPeriode(activePeriode);
     assertPeriodeValid(targetPeriode, 'Periode target');
@@ -314,7 +407,10 @@ export class PbpkService {
         throw new ClosingError('VALIDATION', `Golongan tarif '${tarifKode}' tidak terdaftar di master tarif.`);
       }
       const [ruteAda] = await tx
-        .select({ kode: ruteCater.kode })
+        .select({
+          kode: ruteCater.kode,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+        })
         .from(ruteCater)
         .where(eq(ruteCater.kode, ruteKode))
         .limit(1);
@@ -322,10 +418,82 @@ export class PbpkService {
         throw new ClosingError('VALIDATION', `Rute '${ruteKode}' tidak terdaftar di master rute.`);
       }
 
-      [existing] = await tx
-        .select({ nolg: pelanggan.nolg })
+      const explicitPw = data.pw
+        ? parseWilayahPelayananKodeOrThrow(data.pw, 'pw')
+        : null;
+      if (
+        explicitPw &&
+        ruteAda.wilayahPelayananKode &&
+        explicitPw !== ruteAda.wilayahPelayananKode
+      ) {
+        throw new ClosingError(
+          'VALIDATION',
+          `Rute '${ruteKode}' berada di wilayah ${ruteAda.wilayahPelayananKode}, tidak cocok dengan wilayah ${explicitPw}.`
+        );
+      }
+      const effectivePw =
+        explicitPw ??
+        ruteAda.wilayahPelayananKode ??
+        data.scope?.primaryWilayah ??
+        null;
+      assertRecordWithinWilayahFilter(
+        effectivePws,
+        effectivePw,
+        `Rute ${ruteKode}`
+      );
+
+      if (effectivePw) {
+        assertScopedRecordAccess(
+          data.scope,
+          effectivePw,
+          `Rute ${ruteKode}`,
+          'closing.pbpk.pasang-baru'
+        );
+        const [pwLocked] = await tx
+          .select({ status: periodePenagihanWilayah.status })
+          .from(periodePenagihanWilayah)
+          .where(
+            and(
+              eq(periodePenagihanWilayah.periode, targetPeriode),
+              eq(periodePenagihanWilayah.wilayahPelayananKode, effectivePw)
+            )
+          );
+        if (pwLocked?.status === 'TERKUNCI') {
+          throw new ClosingError(
+            'CONFLICT',
+            `Periode ${targetPeriode} untuk wilayah ${effectivePw} sudah terkunci (TERKUNCI). Pendaftaran Pasang Baru PBPK tidak diizinkan.`
+          );
+        }
+      } else if (data.scope && !data.scope.isCrossWilayah) {
+        assertScopedRecordAccess(
+          data.scope,
+          null,
+          `Rute ${ruteKode}`,
+          'closing.pbpk.pasang-baru'
+        );
+      }
+
+      const [existingRow] = await tx
+        .select({
+          nolg: pelanggan.nolg,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
+        })
         .from(pelanggan)
         .where(eq(pelanggan.nolg, nolg));
+      if (existingRow?.wilayahPelayananKode) {
+        assertScopedRecordAccess(
+          data.scope,
+          existingRow.wilayahPelayananKode,
+          `Pelanggan ${nolg}`,
+          'closing.pbpk.pasang-baru-existing'
+        );
+        assertRecordWithinWilayahFilter(
+          effectivePws,
+          existingRow.wilayahPelayananKode,
+          `Pelanggan ${nolg}`
+        );
+      }
+      existing = existingRow;
 
       await tx
         .insert(waterMeter)
@@ -364,6 +532,7 @@ export class PbpkService {
           alamat,
           tarifKode,
           ruteKode,
+          wilayahPelayananKode: effectivePw,
           kelurahanKode,
           noUrutRute: urutanBerikutnya,
           noMeter,
@@ -389,6 +558,7 @@ export class PbpkService {
               periode: targetPeriode,
               nolg,
               ruteKode,
+              wilayahPelayananKode: effectivePw,
               urutan: urutanBerikutnya,
               standAwal: String(standAwal ?? 0),
               pakaiLalu: '0',
@@ -402,6 +572,7 @@ export class PbpkService {
               target: [daftarCatat.periode, daftarCatat.nolg],
               set: {
                 ruteKode,
+                wilayahPelayananKode: effectivePw,
                 standAwal: String(standAwal ?? 0),
                 sumber: 'PBPK',
                 updatedAt: new Date(),
@@ -417,6 +588,7 @@ export class PbpkService {
             alamat,
             tarifKode,
             ruteKode,
+            ...(effectivePw ? { wilayahPelayananKode: effectivePw } : {}),
             kelurahanKode: kelurahanKode ?? undefined,
             noMeter,
             noMeterAsli: noMeter,
@@ -449,6 +621,7 @@ export class PbpkService {
               periode: targetPeriode,
               nolg,
               ruteKode,
+              wilayahPelayananKode: effectivePw,
               urutan: 999,
               standAwal: String(standAwal ?? 0),
               pakaiLalu: '0',
@@ -460,6 +633,7 @@ export class PbpkService {
               target: [daftarCatat.periode, daftarCatat.nolg],
               set: {
                 ruteKode,
+                ...(effectivePw ? { wilayahPelayananKode: effectivePw } : {}),
                 sumber: 'PBPK',
                 updatedAt: new Date(),
               },
@@ -481,8 +655,16 @@ export class PbpkService {
   /**
    * Mengambil data pelanggan lama dari master untuk keperluan Pemasangan Kembali (PK)
    */
-  async getDetailPelangganUntukPk(nolg: string) {
+  async getDetailPelangganUntukPk(
+    nolg: string,
+    options?: { scope?: WilayahScopeContext }
+  ) {
     const cleanNolg = nolg.trim();
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      undefined,
+      'closing.pbpk.detail-pk'
+    );
     const [cust] = await db
       .select({
         nolg: pelanggan.nolg,
@@ -491,6 +673,7 @@ export class PbpkService {
         status: pelanggan.status,
         tarifKode: pelanggan.tarifKode,
         ruteKode: pelanggan.ruteKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         noMeter: pelanggan.noMeter,
         noTelp: pelanggan.noTelp,
       })
@@ -501,6 +684,18 @@ export class PbpkService {
       throw new Error(`Pelanggan dengan nomor ${cleanNolg} tidak ditemukan dalam database.`);
     }
 
+    assertScopedRecordAccess(
+      options?.scope,
+      cust.wilayahPelayananKode,
+      `Pelanggan ${cleanNolg}`,
+      'closing.pbpk.detail-pk'
+    );
+    assertRecordWithinWilayahFilter(
+      effectivePws,
+      cust.wilayahPelayananKode,
+      `Pelanggan ${cleanNolg}`
+    );
+
     return cust;
   }
 
@@ -509,6 +704,11 @@ export class PbpkService {
    */
   async inputPerubahanKategori(data: InputPerubahanKategoriDTO) {
     const { nolg, tarifKodeBaru, noMeterBaru, periode, alasan } = data;
+    const effectivePws = resolveScopedWilayahList(
+      data.scope,
+      undefined,
+      'closing.pbpk.perubahan-kategori'
+    );
 
     const [cust] = await db
       .select({
@@ -516,6 +716,7 @@ export class PbpkService {
         nama: pelanggan.nama,
         status: pelanggan.status,
         tarifKodeLama: pelanggan.tarifKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
       })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, nolg));
@@ -524,16 +725,52 @@ export class PbpkService {
       throw new Error(`Pelanggan dengan nomor ${nolg} tidak ditemukan.`);
     }
 
-    const activePeriode = await getActivePeriode();
+    assertScopedRecordAccess(
+      data.scope,
+      cust.wilayahPelayananKode,
+      `Pelanggan ${nolg}`,
+      'closing.pbpk.perubahan-kategori'
+    );
+    assertRecordWithinWilayahFilter(
+      effectivePws,
+      cust.wilayahPelayananKode,
+      `Pelanggan ${nolg}`
+    );
+
+    const activePeriode = await getActivePeriode(
+      db,
+      cust.wilayahPelayananKode as any
+    );
     const targetPeriode = periode || nextPeriode(activePeriode);
 
     assertPeriodeValid(targetPeriode, 'Periode target');
 
-    const [lockedPeriodeCheck] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, targetPeriode));
-    if (lockedPeriodeCheck?.status === 'TERKUNCI') {
+    const [lockedPeriodeCheck, lockedPwCheck] = await Promise.all([
+      db
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, targetPeriode))
+        .then((rows) => rows[0]),
+      cust.wilayahPelayananKode
+        ? db
+            .select({ status: periodePenagihanWilayah.status })
+            .from(periodePenagihanWilayah)
+            .where(
+              and(
+                eq(periodePenagihanWilayah.periode, targetPeriode),
+                eq(
+                  periodePenagihanWilayah.wilayahPelayananKode,
+                  cust.wilayahPelayananKode
+                )
+              )
+            )
+            .then((rows) => rows[0])
+        : Promise.resolve(undefined),
+    ]);
+    if (
+      lockedPeriodeCheck?.status === 'TERKUNCI' ||
+      lockedPwCheck?.status === 'TERKUNCI'
+    ) {
       throw new ClosingError(
         'CONFLICT',
         `Periode ${targetPeriode} sudah terkunci (TERKUNCI). Mutasi Pemasangan Kembali / Perubahan Kategori PBPK tidak diizinkan pada periode yang telah ditutup.`
@@ -630,6 +867,11 @@ export class PbpkService {
    */
   async simpanBacaanPbpk(data: SimpanBacaanPbpkDTO) {
     const { periode, items } = data;
+    const effectivePws = resolveScopedWilayahList(
+      data.scope,
+      data.pw,
+      'closing.pbpk.simpan-bacaan'
+    );
     validatePbpkChangeItems(items);
 
     const nolgList = items.map((item) => item.nolg.trim()).sort();
@@ -659,6 +901,7 @@ export class PbpkService {
           nolg: pelanggan.nolg,
           nama: pelanggan.nama,
           ruteKode: pelanggan.ruteKode,
+          wilayahPelayananKode: pelanggan.wilayahPelayananKode,
           noUrutRute: pelanggan.noUrutRute,
           tglPasangMeter: pelanggan.tglPasangMeter,
         })
@@ -667,9 +910,46 @@ export class PbpkService {
         .orderBy(asc(pelanggan.nolg))
         .for('update');
       const customerByNolg = new Map(customers.map((customer) => [customer.nolg, customer]));
+      const touchedPws = new Set<string>();
       for (const nolg of nolgList) {
-        if (!customerByNolg.has(nolg)) {
+        const cust = customerByNolg.get(nolg);
+        if (!cust) {
           throw new Error(`Pelanggan ${nolg} tidak ditemukan di master pelanggan.`);
+        }
+        assertScopedRecordAccess(
+          data.scope,
+          cust.wilayahPelayananKode,
+          `Pelanggan ${nolg}`,
+          'closing.pbpk.simpan-bacaan'
+        );
+        assertRecordWithinWilayahFilter(
+          effectivePws,
+          cust.wilayahPelayananKode,
+          `Pelanggan ${nolg}`
+        );
+        if (cust.wilayahPelayananKode) {
+          touchedPws.add(cust.wilayahPelayananKode);
+        }
+      }
+
+      if (touchedPws.size > 0) {
+        const pwLocks = await tx
+          .select({
+            wilayahPelayananKode: periodePenagihanWilayah.wilayahPelayananKode,
+            status: periodePenagihanWilayah.status,
+          })
+          .from(periodePenagihanWilayah)
+          .where(
+            and(
+              eq(periodePenagihanWilayah.periode, periode),
+              inArray(periodePenagihanWilayah.wilayahPelayananKode, [...touchedPws])
+            )
+          );
+        const lockedPw = pwLocks.find((row) => row.status === 'TERKUNCI');
+        if (lockedPw) {
+          throw new Error(
+            `Periode ${periode} untuk wilayah ${lockedPw.wilayahPelayananKode} sudah terkunci. Data PBPK tidak dapat diubah pada periode yang telah ditutup.`
+          );
         }
       }
 
@@ -711,6 +991,7 @@ export class PbpkService {
                 kode: ruteCater.kode,
                 nama: ruteCater.seksiNama,
                 pencatatDefault: ruteCater.pencatatDefault,
+                wilayahPelayananKode: ruteCater.wilayahPelayananKode,
               })
               .from(ruteCater)
               .where(inArray(ruteCater.kode, routeCodes))
@@ -720,9 +1001,21 @@ export class PbpkService {
       const routeByKode = new Map(routes.map((route) => [route.kode, route]));
 
       for (const item of assignmentItems) {
-        if (!routeByKode.has(item.ruteKode!.trim())) {
+        const targetRoute = routeByKode.get(item.ruteKode!.trim());
+        if (!targetRoute) {
           throw new Error(`Rute ${item.ruteKode} tidak ditemukan di master rute.`);
         }
+        assertScopedRecordAccess(
+          data.scope,
+          targetRoute.wilayahPelayananKode,
+          `Rute ${item.ruteKode}`,
+          'closing.pbpk.simpan-bacaan-rute'
+        );
+        assertRecordWithinWilayahFilter(
+          effectivePws,
+          targetRoute.wilayahPelayananKode,
+          `Rute ${item.ruteKode}`
+        );
       }
 
       if (assignmentItems.length > 0) {
@@ -813,10 +1106,14 @@ export class PbpkService {
             });
           }
 
+          const effectiveWilayah =
+            route?.wilayahPelayananKode ?? customer.wilayahPelayananKode ?? null;
+
           await tx
             .update(pelanggan)
             .set({
               ruteKode,
+              ...(effectiveWilayah ? { wilayahPelayananKode: effectiveWilayah } : {}),
               noUrutRute,
               updatedAt: now,
             })
@@ -826,6 +1123,7 @@ export class PbpkService {
             .update(daftarCatat)
             .set({
               ruteKode,
+              ...(effectiveWilayah ? { wilayahPelayananKode: effectiveWilayah } : {}),
               petugasId: route?.pencatatDefault ?? null,
               urutan: noUrutRute,
               updatedAt: now,
@@ -836,6 +1134,7 @@ export class PbpkService {
             .update(caterBacaMeter)
             .set({
               ruteKode,
+              ...(effectiveWilayah ? { wilayahPelayananKode: effectiveWilayah } : {}),
               petugasId: route?.pencatatDefault ?? null,
               updatedAt: now,
             })
@@ -849,6 +1148,8 @@ export class PbpkService {
           const petugasId = explicitAssignment
             ? route?.pencatatDefault ?? null
             : route?.pencatatDefault ?? dpm.petugasId ?? null;
+          const effectiveWilayah =
+            route?.wilayahPelayananKode ?? customer.wilayahPelayananKode ?? null;
 
           await tx
             .insert(caterBacaMeter)
@@ -857,6 +1158,7 @@ export class PbpkService {
               thbl: periode,
               nolg: cleanNolg,
               ruteKode,
+              wilayahPelayananKode: effectiveWilayah,
               petugasId,
               stml: String(standAwal),
               stma: String(standAkhir),
@@ -877,6 +1179,7 @@ export class PbpkService {
               target: [caterBacaMeter.thbl, caterBacaMeter.nolg],
               set: {
                 ruteKode,
+                ...(effectiveWilayah ? { wilayahPelayananKode: effectiveWilayah } : {}),
                 petugasId,
                 stml: String(standAwal),
                 stma: String(standAkhir),
@@ -894,6 +1197,7 @@ export class PbpkService {
             .update(daftarCatat)
             .set({
               ruteKode,
+              ...(effectiveWilayah ? { wilayahPelayananKode: effectiveWilayah } : {}),
               petugasId,
               urutan: noUrutRute,
               standAwal: String(standAwal),

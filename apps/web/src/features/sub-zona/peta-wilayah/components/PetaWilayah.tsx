@@ -93,6 +93,9 @@ export function PetaWilayah({
   daftarKebocoran,
   ringkasan,
   aset,
+  surveyCoverageNotice,
+  assetCoverageNotice,
+  assetScopeAvailable,
 }: {
   kecamatan: FC
   kelurahan: FC
@@ -113,6 +116,9 @@ export function PetaWilayah({
   daftarKebocoran: BarisKebocoran[]
   ringkasan: RingkasanLaporanPeta
   aset: RingkasanAsetPeta
+  surveyCoverageNotice: string
+  assetCoverageNotice: string
+  assetScopeAvailable: boolean
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const mapRef = React.useRef<MapboxMap | null>(null)
@@ -127,8 +133,8 @@ export function PetaWilayah({
     kecamatan: true,
     kelurahan: true,
     rute: rute.features.length > 0,
-    pipa: true,
-    sumberAir: true,
+    pipa: assetScopeAvailable && pipa.features.length > 0,
+    sumberAir: assetScopeAvailable && sumberAir.features.length > 0,
     pelanggan: true,
     potensi: true,
     eksPelanggan: true,
@@ -588,6 +594,9 @@ export function PetaWilayah({
           jumlahPengaduan={pengaduan.features.length}
           jumlahRute={rute.features.length}
           sumberAirFeatures={sumberAir.features}
+          surveyCoverageNotice={surveyCoverageNotice}
+          assetCoverageNotice={assetCoverageNotice}
+          assetScopeAvailable={assetScopeAvailable}
         />
       </div>
 

@@ -12,8 +12,20 @@ import {
   petugasCater,
   zonaDistribusi,
   mutasiRute,
-  type MutasiRute,
 } from '@cater/db';
+import {
+  normalizeWilayahPelayananKode,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertCrossWilayahMutationAllowed,
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  listMasterWilayahPelayanan,
+  recordMutasiWilayahAudit,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { sinkronkanRuteDpmSemuaPeriode } from './rute-dpm-sync.service';
 
 export interface OpsiItem {
@@ -28,6 +40,7 @@ export interface PelangganRuteItem {
   alamat: string;
   golTarif: string;
   wilayah: string;
+  wilayahPelayananKode: string | null;
   rute: string;
   tglPasang: string;
 }
@@ -50,6 +63,21 @@ export interface RiwayatMutasiItem {
   inputBy: string;
 }
 
+export function filterPetugasByWilayah<T extends {
+  id: string;
+  wilayahPelayananKode: string | null;
+}>(
+  petugas: readonly T[],
+  effectivePws: readonly WilayahPelayananKode[],
+  petugasIdsFromRoutes: ReadonlySet<string>
+): T[] {
+  const pwSet = new Set<string>(effectivePws);
+  return petugas.filter((item) => {
+    const pw = normalizeWilayahPelayananKode(item.wilayahPelayananKode);
+    return (pw !== null && pwSet.has(pw)) || petugasIdsFromRoutes.has(item.id);
+  });
+}
+
 export interface MutasiPelangganInput {
   noPel: string;
   wilayahId: string;
@@ -65,18 +93,17 @@ export interface PenggabunganRuteInput {
 
 export class MutasiRuteService {
   /**
-   * Mengambil daftar wilayah administratif / seksi rute
-   * Kota Bandung memiliki 6 Wilayah Pelayanan (WP 1 s.d. WP 6)
+   * Mengambil daftar wilayah pelayanan dinamis yang diizinkan sesuai scope pengguna.
    */
-  async getWilayahOpsi(): Promise<OpsiItem[]> {
-    return [
-      { value: 'WP 1', label: 'WP 1 — Wilayah Pelayanan 1' },
-      { value: 'WP 2', label: 'WP 2 — Wilayah Pelayanan 2' },
-      { value: 'WP 3', label: 'WP 3 — Wilayah Pelayanan 3' },
-      { value: 'WP 4', label: 'WP 4 — Wilayah Pelayanan 4' },
-      { value: 'WP 5', label: 'WP 5 — Wilayah Pelayanan 5' },
-      { value: 'WP 6', label: 'WP 6 — Wilayah Pelayanan 6' },
-    ];
+  async getWilayahOpsi(scope?: WilayahScopeContext): Promise<OpsiItem[]> {
+    const masterList = await listMasterWilayahPelayanan({
+      scope,
+      onlyAllowedForScope: true,
+    });
+    return masterList.map((r) => ({
+      value: r.kode,
+      label: r.kode,
+    }));
   }
 
   /**
@@ -102,78 +129,103 @@ export class MutasiRuteService {
   }
 
   /**
-   * Mengambil daftar petugas per wilayah
+   * Mengambil daftar petugas per wilayah dengan normalisasi legacy yang kompatibel.
    */
-  async getPetugasOpsi(wilayahId?: string): Promise<OpsiItem[]> {
-    // Ambil petugas aktif
-    const list = await db
-      .select({
-        id: petugasCater.id,
-        nama: petugasCater.nama,
-      })
-      .from(petugasCater)
-      .where(eq(petugasCater.aktif, true))
-      .orderBy(petugasCater.nama);
+  async getPetugasOpsi(wilayahId?: string, scope?: WilayahScopeContext): Promise<OpsiItem[]> {
+    const effectivePws = resolveScopedWilayahList(scope, wilayahId, 'rute.petugas.opsi');
+    const pwRuteCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
 
-    // Jika ada wilayahId dan rute terikat ke wilayah tersebut
-    if (wilayahId && wilayahId !== 'ALL') {
-      const routesInWil = await db
-        .select({ pencatatDefault: ruteCater.pencatatDefault })
-        .from(ruteCater)
-        .where(
-          and(
-            eq(ruteCater.seksiKode, wilayahId),
-            eq(ruteCater.aktif, true),
-            sql`${ruteCater.pencatatDefault} IS NOT NULL`
-          )
-        );
+    const [petugasList, routesInWil] = await Promise.all([
+      db
+        .select({
+          id: petugasCater.id,
+          nama: petugasCater.nama,
+          wilayahPelayananKode: petugasCater.wilayahPelayananKode,
+        })
+        .from(petugasCater)
+        .where(eq(petugasCater.aktif, true))
+        .orderBy(petugasCater.nama),
+      effectivePws === null
+        ? Promise.resolve([])
+        : db
+            .select({ pencatatDefault: ruteCater.pencatatDefault })
+            .from(ruteCater)
+            .where(
+              and(
+                pwRuteCond,
+                eq(ruteCater.aktif, true),
+                sql`${ruteCater.pencatatDefault} IS NOT NULL`
+              )
+            ),
+    ]);
 
-      const petugasIds = new Set(
-        routesInWil.map((r) => r.pencatatDefault).filter(Boolean) as string[]
-      );
+    if (effectivePws === null) {
+      return petugasList.map((p) => ({ value: p.id, label: p.nama }));
+    }
 
-      if (petugasIds.size > 0) {
-        return list
-          .filter((p) => petugasIds.has(p.id))
-          .map((p) => ({ value: p.id, label: p.nama }));
-      }
-
-      // Wilayah pelayanan belum memiliki data petugas/rute terdaftar
+    if (effectivePws.length === 0) {
       return [];
     }
 
-    return list.map((p) => ({ value: p.id, label: p.nama }));
+    const petugasIdsFromRoutes = new Set(
+      routesInWil.map((r) => r.pencatatDefault).filter(Boolean) as string[]
+    );
+
+    const matched = filterPetugasByWilayah(
+      petugasList,
+      effectivePws,
+      petugasIdsFromRoutes
+    );
+    return matched.map((p) => ({ value: p.id, label: p.nama }));
   }
 
   /**
-   * Mengambil daftar rute milik petugas tertentu
+   * Mengambil daftar rute milik petugas tertentu (terfilter sesuai scope wilayah pengguna)
    */
-  async getRuteByPetugas(petugasId: string): Promise<OpsiItem[]> {
+  async getRuteByPetugas(
+    petugasId: string,
+    scope?: WilayahScopeContext,
+    pw?: string
+  ): Promise<OpsiItem[]> {
+    const effectivePws = resolveScopedWilayahList(scope, pw, 'rute.daftar.byPetugas');
+    const pwCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+
     const list = await db
       .select({
         kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         seksiNama: ruteCater.seksiNama,
       })
       .from(ruteCater)
-      .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true)))
+      .where(and(eq(ruteCater.pencatatDefault, petugasId), eq(ruteCater.aktif, true), pwCond))
       .orderBy(ruteCater.noUrut, ruteCater.kode);
 
     return list.map((r) => ({
       value: r.kode,
-      label: r.seksiNama ? `${r.kode} · ${r.seksiNama}` : r.kode,
+      label: `${r.wilayahPelayananKode ? `[${r.wilayahPelayananKode}] ` : ''}${r.kode}${
+        r.seksiNama ? ` · ${r.seksiNama}` : ''
+      }`,
+      wilayahPelayananKode: r.wilayahPelayananKode,
     }));
   }
 
   /**
-   * Mengambil daftar rute tujuan transfer (selain rute tertentu)
+   * Mengambil daftar rute tujuan transfer (selain rute tertentu), terfilter oleh scope wilayah pengguna
    */
-  async getRuteTujuan(kecuali?: string): Promise<OpsiItem[]> {
+  async getRuteTujuan(
+    kecuali?: string,
+    scope?: WilayahScopeContext,
+    pw?: string
+  ): Promise<OpsiItem[]> {
+    const effectivePws = resolveScopedWilayahList(scope, pw, 'rute.tujuan');
+    const pwCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+
     const [routes, listPetugas] = await Promise.all([
       db
         .select()
         .from(ruteCater)
-        .where(eq(ruteCater.aktif, true))
-        .orderBy(ruteCater.kode),
+        .where(and(eq(ruteCater.aktif, true), pwCond))
+        .orderBy(ruteCater.wilayahPelayananKode, ruteCater.kode),
       db.select({ id: petugasCater.id, nama: petugasCater.nama }).from(petugasCater),
     ]);
 
@@ -182,28 +234,52 @@ export class MutasiRuteService {
     const filtered = kecuali ? routes.filter((r) => r.kode !== kecuali) : routes;
 
     return filtered.map((r) => {
-      const petName = r.pencatatDefault ? petMap.get(r.pencatatDefault) ?? r.pencatatDefault : 'Belum Ditugaskan';
+      const petName = r.pencatatDefault
+        ? petMap.get(r.pencatatDefault) ?? r.pencatatDefault
+        : 'Belum Ditugaskan';
+      const pwPrefix = r.wilayahPelayananKode ? `[${r.wilayahPelayananKode}] ` : '';
       return {
         value: r.kode,
-        label: `${r.kode} · ${petName}`,
+        label: `${pwPrefix}${r.kode} · ${petName}`,
+        wilayahPelayananKode: r.wilayahPelayananKode,
       };
     });
   }
 
   /**
-   * Mengambil daftar pelanggan di suatu rute
+   * Mengambil daftar pelanggan di suatu rute dengan validasi scope wilayah rute
    */
-  async getPelangganByRute(ruteKode: string): Promise<PelangganRuteItem[]> {
+  async getPelangganByRute(
+    ruteKode: string,
+    scope?: WilayahScopeContext
+  ): Promise<PelangganRuteItem[]> {
     const [ruteInfo] = await db
       .select({
         kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         seksiNama: ruteCater.seksiNama,
         seksiKode: ruteCater.seksiKode,
       })
       .from(ruteCater)
       .where(eq(ruteCater.kode, ruteKode));
 
-    const wilLabel = ruteInfo?.seksiNama || ruteInfo?.seksiKode || 'Wilayah PDAM';
+    if (ruteInfo) {
+      assertScopedRecordAccess(
+        scope,
+        ruteInfo.wilayahPelayananKode,
+        `Rute ${ruteKode}`,
+        'rute.pelanggan.byRute'
+      );
+    }
+
+    const wilLabel =
+      ruteInfo?.wilayahPelayananKode ||
+      ruteInfo?.seksiNama ||
+      ruteInfo?.seksiKode ||
+      'Wilayah PDAM';
+
+    const effectivePws = resolveScopedWilayahList(scope, undefined, 'rute.pelanggan.byRute');
+    const pwPelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
 
     const list = await db
       .select({
@@ -211,12 +287,13 @@ export class MutasiRuteService {
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
         tarifKode: pelanggan.tarifKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         ruteKode: pelanggan.ruteKode,
         noUrutRute: pelanggan.noUrutRute,
         tglPasangMeter: pelanggan.tglPasangMeter,
       })
       .from(pelanggan)
-      .where(eq(pelanggan.ruteKode, ruteKode))
+      .where(and(eq(pelanggan.ruteKode, ruteKode), pwPelCond))
       .orderBy(pelanggan.noUrutRute, pelanggan.nolg);
 
     return list.map((p) => ({
@@ -225,7 +302,8 @@ export class MutasiRuteService {
       nama: p.nama,
       alamat: p.alamat || '-',
       golTarif: p.tarifKode || 'R2',
-      wilayah: wilLabel,
+      wilayah: p.wilayahPelayananKode || wilLabel,
+      wilayahPelayananKode: p.wilayahPelayananKode ?? ruteInfo?.wilayahPelayananKode ?? null,
       rute: p.ruteKode || ruteKode,
       tglPasang: p.tglPasangMeter
         ? new Date(p.tglPasangMeter).toISOString().slice(0, 10)
@@ -234,9 +312,12 @@ export class MutasiRuteService {
   }
 
   /**
-   * Mencari detail satu pelanggan berdasarkan nomor pelanggan (nolg)
+   * Mencari detail satu pelanggan berdasarkan nomor pelanggan (nolg) dengan validasi scope wilayah
    */
-  async cariPelanggan(noPel: string): Promise<PelangganRuteItem | null> {
+  async cariPelanggan(
+    noPel: string,
+    scope?: WilayahScopeContext
+  ): Promise<PelangganRuteItem | null> {
     const cleanNoPel = noPel.trim();
 
     const [found] = await db
@@ -245,6 +326,7 @@ export class MutasiRuteService {
         nama: pelanggan.nama,
         alamat: pelanggan.alamat,
         tarifKode: pelanggan.tarifKode,
+        wilayahPelayananKode: pelanggan.wilayahPelayananKode,
         ruteKode: pelanggan.ruteKode,
         noUrutRute: pelanggan.noUrutRute,
         tglPasangMeter: pelanggan.tglPasangMeter,
@@ -254,16 +336,34 @@ export class MutasiRuteService {
 
     if (!found) return null;
 
-    let wilLabel = 'Wilayah PDAM';
+    let rutePw: string | null = null;
+    let wilLabel = found.wilayahPelayananKode || 'Wilayah PDAM';
     if (found.ruteKode) {
       const [r] = await db
-        .select({ seksiNama: ruteCater.seksiNama, seksiKode: ruteCater.seksiKode })
+        .select({
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+          seksiNama: ruteCater.seksiNama,
+          seksiKode: ruteCater.seksiKode,
+        })
         .from(ruteCater)
         .where(eq(ruteCater.kode, found.ruteKode));
       if (r) {
-        wilLabel = r.seksiNama || r.seksiKode || 'Wilayah PDAM';
+        rutePw = r.wilayahPelayananKode;
+        wilLabel =
+          found.wilayahPelayananKode ||
+          r.wilayahPelayananKode ||
+          r.seksiNama ||
+          r.seksiKode ||
+          'Wilayah PDAM';
       }
     }
+
+    assertScopedRecordAccess(
+      scope,
+      found.wilayahPelayananKode ?? rutePw,
+      `Pelanggan ${cleanNoPel}`,
+      'rute.pelanggan.detail'
+    );
 
     return {
       urut: found.noUrutRute ?? 1,
@@ -272,6 +372,7 @@ export class MutasiRuteService {
       alamat: found.alamat || '-',
       golTarif: found.tarifKode || 'R2',
       wilayah: wilLabel,
+      wilayahPelayananKode: found.wilayahPelayananKode ?? rutePw,
       rute: found.ruteKode || '-',
       tglPasang: found.tglPasangMeter
         ? new Date(found.tglPasangMeter).toISOString().slice(0, 10)
@@ -284,7 +385,8 @@ export class MutasiRuteService {
    */
   async mutasiPelanggan(
     input: MutasiPelangganInput,
-    user: { id: string; name?: string }
+    user: { id: string; name?: string },
+    scope?: WilayahScopeContext
   ): Promise<RiwayatMutasiItem> {
     const { noPel, wilayahId, ruteKode, noUrut, zona } = input;
 
@@ -293,12 +395,11 @@ export class MutasiRuteService {
     }
 
     const cleanRuteBaru = ruteKode.trim().toUpperCase();
+    const requestedPw = wilayahId ? normalizeWilayahPelayananKode(wilayahId) : null;
 
     const operatorName = user.name || user.id || 'SUPERVISOR';
 
-    // 2. Transaksi Mutasi dengan Row-Level Lock
     return await db.transaction(async (tx) => {
-      // Lock baris pelanggan
       const [targetPelanggan] = await tx
         .select()
         .from(pelanggan)
@@ -328,16 +429,37 @@ export class MutasiRuteService {
         throw { status: 404, message: `Rute tujuan ${cleanRuteBaru} tidak ditemukan atau sudah diarsipkan.` };
       }
 
-      // Ambil label wilayah lama
-      let wilayahLama = 'Wilayah Asal';
-      if (ruteLama && ruteLama !== '-') {
-        const rLama = ruteTerkunci.find((item) => item.kode === ruteLama);
-        if (rLama) {
-          wilayahLama = rLama.seksiNama || rLama.seksiKode || 'Wilayah Asal';
-        }
+      const rLamaObj =
+        ruteLama && ruteLama !== '-'
+          ? ruteTerkunci.find((item) => item.kode === ruteLama)
+          : undefined;
+
+      const pwAsalRaw =
+        targetPelanggan.wilayahPelayananKode ?? rLamaObj?.wilayahPelayananKode ?? null;
+      const pwTujuanRaw = ruteTujuan.wilayahPelayananKode ?? requestedPw ?? pwAsalRaw;
+
+      if (
+        requestedPw &&
+        ruteTujuan.wilayahPelayananKode &&
+        ruteTujuan.wilayahPelayananKode !== requestedPw
+      ) {
+        throw {
+          status: 422,
+          message: `Rute tujuan ${cleanRuteBaru} terdaftar pada ${ruteTujuan.wilayahPelayananKode}, tidak cocok dengan wilayah ${requestedPw}.`,
+        };
       }
 
-      const wilayahBaru = ruteTujuan.seksiNama || ruteTujuan.seksiKode || wilayahId || 'Wilayah Baru';
+      const { pwLama, pwBaru, isCrossPw } = assertCrossWilayahMutationAllowed(
+        scope,
+        pwAsalRaw,
+        pwTujuanRaw,
+        'rute.mutasi.single'
+      );
+
+      const wilayahLama =
+        pwLama || rLamaObj?.seksiNama || rLamaObj?.seksiKode || 'Wilayah Asal';
+      const wilayahBaru =
+        pwBaru || ruteTujuan.seksiNama || ruteTujuan.seksiKode || wilayahId || 'Wilayah Baru';
 
       const [maxMasterOrder] = await tx
         .select({ value: sql<number>`coalesce(max(${pelanggan.noUrutRute}), 0)::int` })
@@ -359,7 +481,7 @@ export class MutasiRuteService {
         ))
         .limit(1);
 
-      if (sameMasterRoute && urutLama === urutBaru && !dpmMismatch) {
+      if (sameMasterRoute && urutLama === urutBaru && !dpmMismatch && !isCrossPw) {
         throw {
           status: 409,
           message: 'Rute dan nomor urut tujuan persis sama dengan posisi saat ini (tidak ada perubahan).',
@@ -408,24 +530,45 @@ export class MutasiRuteService {
           ));
       }
 
-      // Pindahkan pelanggan target
       await tx
         .update(pelanggan)
         .set({
           ruteKode: cleanRuteBaru,
           noUrutRute: urutBaru,
+          ...(pwBaru ? { wilayahPelayananKode: pwBaru } : {}),
           updatedAt: new Date(),
         })
         .where(eq(pelanggan.nolg, noPel.trim()));
 
-      await sinkronkanRuteDpmSemuaPeriode(tx, targetPelanggan.nolg, cleanRuteBaru, urutBaru);
+      await sinkronkanRuteDpmSemuaPeriode(
+        tx,
+        targetPelanggan.nolg,
+        cleanRuteBaru,
+        urutBaru,
+        pwBaru ?? undefined
+      );
+
+      if (isCrossPw || (pwBaru && targetPelanggan.wilayahPelayananKode !== pwBaru)) {
+        await recordMutasiWilayahAudit(
+          {
+            entityType: 'PELANGGAN',
+            entityId: targetPelanggan.nolg,
+            wilayahLama: pwLama,
+            wilayahBaru: pwBaru,
+            ruteLama: ruteLama === '-' ? null : ruteLama,
+            ruteBaru: cleanRuteBaru,
+            alasan: `Mutasi rute pelanggan (${ruteLama} -> ${cleanRuteBaru})`,
+            actorUserId: scope?.userId ?? user.id ?? null,
+          },
+          tx
+        );
+      }
 
       const tglInputStr = new Date().toISOString().slice(0, 10);
       const tglPasangStr = targetPelanggan.tglPasangMeter
         ? new Date(targetPelanggan.tglPasangMeter).toISOString().slice(0, 10)
         : tglInputStr;
 
-      // Insert ke tabel audit log mutasi_rute
       const [insertedLog] = await tx
         .insert(mutasiRute)
         .values({
@@ -464,7 +607,8 @@ export class MutasiRuteService {
    */
   async penggabunganRute(
     input: PenggabunganRuteInput,
-    user: { id: string; name?: string }
+    user: { id: string; name?: string },
+    scope?: WilayahScopeContext
   ): Promise<{
     success: boolean;
     totalDipindahkan: number;
@@ -486,7 +630,6 @@ export class MutasiRuteService {
     const operatorName = user.name || user.id || 'SUPERVISOR';
     const batchId = crypto.randomUUID();
 
-    // 2. Jalankan transaksi penggabungan
     return await db.transaction(async (tx) => {
       const [targetRute] = await tx
         .select()
@@ -498,7 +641,6 @@ export class MutasiRuteService {
         throw { status: 404, message: `Rute tujuan ${cleanRuteTujuan} tidak ditemukan atau sudah diarsipkan.` };
       }
 
-      // Lock semua baris pelanggan yang dipilih
       const listPelanggan = await tx
         .select()
         .from(pelanggan)
@@ -509,7 +651,6 @@ export class MutasiRuteService {
         throw { status: 404, message: 'Tidak ada data pelanggan yang cocok dengan daftar nomor pelanggan.' };
       }
 
-      // Validasi semua pelanggan berasal dari rute asal yang sama
       const ruteAsalSet = new Set(listPelanggan.map((p) => p.ruteKode));
       if (ruteAsalSet.size > 1) {
         throw {
@@ -526,21 +667,47 @@ export class MutasiRuteService {
         };
       }
 
-      // Ambil wilayah asal
-      let wilayahAsal = 'Wilayah Asal';
+      let rAsalObj:
+        | {
+            wilayahPelayananKode: string | null;
+            seksiNama: string | null;
+            seksiKode: string | null;
+          }
+        | undefined;
       if (ruteAsal) {
         const [rAsal] = await tx
-          .select({ seksiNama: ruteCater.seksiNama, seksiKode: ruteCater.seksiKode })
+          .select({
+            wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+            seksiNama: ruteCater.seksiNama,
+            seksiKode: ruteCater.seksiKode,
+          })
           .from(ruteCater)
           .where(eq(ruteCater.kode, ruteAsal));
-        if (rAsal) {
-          wilayahAsal = rAsal.seksiNama || rAsal.seksiKode || 'Wilayah Asal';
-        }
+        rAsalObj = rAsal;
       }
 
-      const wilayahTujuan = targetRute.seksiNama || targetRute.seksiKode || 'Wilayah Tujuan';
+      const pwTujuan = normalizeWilayahPelayananKode(targetRute.wilayahPelayananKode);
 
-      // Cari nomor urut maksimum di rute tujuan
+      // Validasi otorisasi wilayah untuk setiap pelanggan asal -> rute tujuan
+      for (const p of listPelanggan) {
+        const pwAsalPel = p.wilayahPelayananKode ?? rAsalObj?.wilayahPelayananKode ?? null;
+        assertCrossWilayahMutationAllowed(
+          scope,
+          pwAsalPel,
+          pwTujuan ?? pwAsalPel,
+          'rute.penggabungan'
+        );
+      }
+
+      const pwAsalDominan =
+        normalizeWilayahPelayananKode(listPelanggan[0]?.wilayahPelayananKode) ??
+        normalizeWilayahPelayananKode(rAsalObj?.wilayahPelayananKode);
+
+      const wilayahAsal =
+        pwAsalDominan || rAsalObj?.seksiNama || rAsalObj?.seksiKode || 'Wilayah Asal';
+      const wilayahTujuan =
+        pwTujuan || targetRute.seksiNama || targetRute.seksiKode || 'Wilayah Tujuan';
+
       const [maxUrutRow] = await tx
         .select({
           maxUrut: sql<number>`COALESCE(MAX(${pelanggan.noUrutRute}), 0)::int`,
@@ -550,7 +717,6 @@ export class MutasiRuteService {
 
       let currentUrut = maxUrutRow?.maxUrut ?? 0;
 
-      // Urutkan pelanggan sesuai urutan lama mereka agar sekuensial tetap terjaga
       const sortedPelanggan = [...listPelanggan].sort(
         (a, b) => (a.noUrutRute ?? 0) - (b.noUrutRute ?? 0)
       );
@@ -573,16 +739,43 @@ export class MutasiRuteService {
           removedFromSource += 1;
         }
 
-        // Update pelanggan ke rute dan nomor urut baru
+        const pwLamaPel =
+          normalizeWilayahPelayananKode(p.wilayahPelayananKode) ?? pwAsalDominan ?? null;
+        const effectivePwBaru: WilayahPelayananKode | null = pwTujuan ?? pwLamaPel;
+
         await tx
           .update(pelanggan)
           .set({
             ruteKode: cleanRuteTujuan,
             noUrutRute: currentUrut,
+            ...(effectivePwBaru ? { wilayahPelayananKode: effectivePwBaru } : {}),
             updatedAt: new Date(),
           })
           .where(eq(pelanggan.nolg, p.nolg));
-        await sinkronkanRuteDpmSemuaPeriode(tx, p.nolg, cleanRuteTujuan, currentUrut);
+        await sinkronkanRuteDpmSemuaPeriode(
+          tx,
+          p.nolg,
+          cleanRuteTujuan,
+          currentUrut,
+          effectivePwBaru ?? undefined
+        );
+
+        if (effectivePwBaru && pwLamaPel !== effectivePwBaru) {
+          await recordMutasiWilayahAudit(
+            {
+              entityType: 'PELANGGAN',
+              entityId: p.nolg,
+              wilayahLama: pwLamaPel,
+              wilayahBaru: effectivePwBaru,
+              ruteLama: ruteAsal || null,
+              ruteBaru: cleanRuteTujuan,
+              alasan: `Penggabungan rute pelanggan (${ruteAsal || '-'} -> ${cleanRuteTujuan})`,
+              actorUserId: scope?.userId ?? user.id ?? null,
+              metadata: { batchId },
+            },
+            tx
+          );
+        }
 
         const tglPasangStr = p.tglPasangMeter
           ? new Date(p.tglPasangMeter).toISOString().slice(0, 10)
@@ -594,10 +787,10 @@ export class MutasiRuteService {
           nolg: p.nolg,
           namaPelanggan: p.nama,
           tglPasang: tglPasangStr,
-          wilayahLama: wilayahAsal,
+          wilayahLama: pwLamaPel || wilayahAsal,
           ruteLama: ruteAsal || cleanRuteTujuan,
           urutLama: p.noUrutRute ?? 1,
-          wilayahBaru: wilayahTujuan,
+          wilayahBaru: effectivePwBaru || wilayahTujuan,
           ruteBaru: cleanRuteTujuan,
           urutBaru: currentUrut,
           zonaBaru: null,
@@ -605,7 +798,6 @@ export class MutasiRuteService {
         });
       }
 
-      // Batch insert ke mutasi_rute
       if (logsToInsert.length > 0) {
         await tx.insert(mutasiRute).values(logsToInsert);
       }
@@ -620,16 +812,48 @@ export class MutasiRuteService {
   }
 
   /**
-   * Mengambil riwayat mutasi dan penggabungan rute terbaru
+   * Mengambil riwayat mutasi dan penggabungan rute terbaru (terfilter sesuai scope wilayah pengguna)
    */
-  async getRiwayat(limit = 50, cursor?: string): Promise<RiwayatMutasiItem[]> {
-    const list = await db
-      .select()
+  async getRiwayat(
+    limit = 50,
+    _cursor?: string,
+    scope?: WilayahScopeContext,
+    pw?: string
+  ): Promise<RiwayatMutasiItem[]> {
+    const effectivePws = resolveScopedWilayahList(scope, pw, 'rute.riwayat');
+
+    if (effectivePws !== null && effectivePws.length === 0) {
+      return [];
+    }
+
+    // Jika dibatasi oleh scope wilayah atau filter PW, join ke pelanggan/rute agar tidak membocorkan log PW lain
+    const pwFilterSql =
+      effectivePws === null
+        ? undefined
+        : sql`(
+            ${pelanggan.wilayahPelayananKode} IN (${sql.join(
+              effectivePws.map((code) => sql`${code}`),
+              sql`, `
+            )})
+            OR ${mutasiRute.wilayahBaru} IN (${sql.join(
+              effectivePws.map((code) => sql`${code}`),
+              sql`, `
+            )})
+            OR ${mutasiRute.wilayahLama} IN (${sql.join(
+              effectivePws.map((code) => sql`${code}`),
+              sql`, `
+            )})
+          )`;
+
+    const rows = await db
+      .select({ item: mutasiRute })
       .from(mutasiRute)
+      .leftJoin(pelanggan, eq(mutasiRute.nolg, pelanggan.nolg))
+      .where(pwFilterSql)
       .orderBy(desc(mutasiRute.createdAt))
       .limit(limit);
 
-    return list.map((item) => ({
+    return rows.map(({ item }) => ({
       id: item.id,
       tglInput: item.createdAt ? new Date(item.createdAt).toISOString().slice(0, 10) : '',
       noPel: item.nolg,

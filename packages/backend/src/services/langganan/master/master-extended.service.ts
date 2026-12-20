@@ -3,7 +3,7 @@
  * Lapisan: 2. Service Layer (Drizzle ORM)
  */
 
-import { eq, and, sql, asc, desc } from 'drizzle-orm';
+import { eq, and, sql, asc, gt, isNull, lte, or } from 'drizzle-orm';
 import {
   db,
   pelanggan,
@@ -12,6 +12,7 @@ import {
   user,
   account,
   userRoles,
+  userWilayahPelayananScope,
   pegawai,
   petugasCater,
   rolePermissions,
@@ -19,10 +20,70 @@ import {
   type AppRole,
 } from '@cater/db';
 import { hashPassword } from 'better-auth/crypto';
-import type { UserEffectivePermission } from '@cater/types';
+import {
+  WilayahValidationError,
+  normalizeWilayahPelayananKode,
+  parseWilayahPelayananKodeOrThrow,
+  wilayahPelayananToWilayahKerja,
+  type UserEffectivePermission,
+  type WilayahKerjaPegawai,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
 import type { ModeHitungKondisi } from '@cater/db';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  recordMutasiWilayahAudit,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 import { aturanAnomaliService } from '../../pencatat-meter/cater/aturan-anomali.service';
 import { sinkronkanRuteDpmSemuaPeriode } from '../../pencatat-meter/rute/rute-dpm-sync.service';
+
+function parseValidWilayahKerjaOrThrow(
+  raw: unknown,
+  fieldName = 'wilayahKerja'
+): WilayahKerjaPegawai {
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    throw new WilayahValidationError(
+      `Parameter ${fieldName} wajib diisi dengan kode wilayah aktif atau KANTOR_PUSAT.`,
+      'INVALID_WILAYAH_KODE',
+      400
+    );
+  }
+  const cleaned = String(raw).trim().toUpperCase();
+  if (cleaned === 'KANTOR_PUSAT') return cleaned;
+  const normalizedPw = normalizeWilayahPelayananKode(cleaned);
+  if (normalizedPw) {
+    return wilayahPelayananToWilayahKerja(normalizedPw);
+  }
+  throw new WilayahValidationError(
+    `Parameter ${fieldName} tidak valid: "${String(raw)}". Gunakan kode wilayah aktif atau KANTOR_PUSAT.`,
+    'INVALID_WILAYAH_KODE',
+    400
+  );
+}
+
+function resolveUserScopePws(
+  wilayahKerja: WilayahKerjaPegawai,
+  rawScopes?: string[]
+): { targetPws: WilayahPelayananKode[]; primaryPw: WilayahPelayananKode | null } {
+  const fromWk = normalizeWilayahPelayananKode(wilayahKerja);
+  if (rawScopes !== undefined) {
+    const parsed = Array.from(
+      new Set(rawScopes.map((s) => parseWilayahPelayananKodeOrThrow(s, 'wilayahScopes')))
+    );
+    if (fromWk && !parsed.includes(fromWk)) {
+      parsed.unshift(fromWk);
+    }
+    const primaryPw = fromWk ?? parsed[0] ?? null;
+    return { targetPws: parsed, primaryPw };
+  }
+  if (fromWk) {
+    return { targetPws: [fromWk], primaryPw: fromWk };
+  }
+  return { targetPws: [], primaryPw: null };
+}
 
 export interface PelangganUrutanItem {
   nolg: string;
@@ -55,6 +116,7 @@ export interface UserManagementItem {
   unitKerja: string | null;
   bagian?: string | null;
   wilayahKerja?: string | null;
+  wilayahScopes?: WilayahPelayananKode[];
   level?: string | null;
   nip?: string | null;
   noHp?: string | null;
@@ -72,6 +134,7 @@ export interface CreateUserInput {
   level?: 'DIREKSI' | 'SENIOR_MANAGER' | 'MANAGER' | 'SUPERVISOR' | 'STAFF_PENYELIA' | 'PELAKSANA';
   bagian?: 'PENCATAT_METER' | 'LANGGANAN' | 'PENAGIHAN' | 'RPM' | 'DISTRIBUSI' | 'UMUM' | string;
   wilayahKerja?: string;
+  wilayahScopes?: string[];
   jabatanNama?: string;
   unitKerja?: string;
   noHp?: string;
@@ -476,7 +539,86 @@ export class MasterExtendedService {
   /**
    * 1. Mengambil urutan jalan pembacaan meter pelanggan dalam satu rute
    */
-  async getUrutanRute(ruteKode: string): Promise<{ ruteKode: string; items: PelangganUrutanItem[] }> {
+  async getUrutanRute(
+    ruteKode?: string | null,
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<{ ruteKode: string; items: PelangganUrutanItem[] }> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'master.urut.get'
+    );
+    if (effectivePws !== null && effectivePws.length === 0) {
+      return { ruteKode: '', items: [] };
+    }
+
+    let targetRuteKode = ruteKode?.trim() || '';
+
+    if (!targetRuteKode) {
+      const rutePwCond = buildDrizzleWilayahCondition(
+        ruteCater.wilayahPelayananKode,
+        effectivePws
+      );
+      const [firstRoute] = await db
+        .select({
+          kode: ruteCater.kode,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+        })
+        .from(ruteCater)
+        .where(and(eq(ruteCater.aktif, true), rutePwCond))
+        .orderBy(asc(ruteCater.noUrut), asc(ruteCater.kode))
+        .limit(1);
+
+      if (!firstRoute) {
+        return { ruteKode: '', items: [] };
+      }
+
+      assertScopedRecordAccess(
+        options?.scope,
+        firstRoute.wilayahPelayananKode,
+        `Rute ${firstRoute.kode}`,
+        'master.urut.get'
+      );
+      targetRuteKode = firstRoute.kode;
+    } else {
+      const [routeRow] = await db
+        .select({
+          kode: ruteCater.kode,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+        })
+        .from(ruteCater)
+        .where(eq(ruteCater.kode, targetRuteKode))
+        .limit(1);
+
+      if (routeRow) {
+        assertScopedRecordAccess(
+          options?.scope,
+          routeRow.wilayahPelayananKode,
+          `Rute ${routeRow.kode}`,
+          'master.urut.get'
+        );
+        if (
+          effectivePws !== null &&
+          (!routeRow.wilayahPelayananKode ||
+            !effectivePws.includes(routeRow.wilayahPelayananKode as WilayahPelayananKode))
+        ) {
+          return { ruteKode: targetRuteKode, items: [] };
+        }
+      } else if (options?.scope && !options.scope.isCrossWilayah) {
+        assertScopedRecordAccess(
+          options.scope,
+          null,
+          `Rute ${targetRuteKode}`,
+          'master.urut.get'
+        );
+      }
+    }
+
+    const pelPwCond = buildDrizzleWilayahCondition(
+      pelanggan.wilayahPelayananKode,
+      effectivePws
+    );
+
     const rows = await db
       .select({
         nolg: pelanggan.nolg,
@@ -488,7 +630,7 @@ export class MasterExtendedService {
         noMeter: pelanggan.noMeter,
       })
       .from(pelanggan)
-      .where(eq(pelanggan.ruteKode, ruteKode))
+      .where(and(eq(pelanggan.ruteKode, targetRuteKode), pelPwCond))
       .orderBy(asc(pelanggan.noUrutRute), asc(pelanggan.nolg))
       .limit(500);
 
@@ -505,7 +647,7 @@ export class MasterExtendedService {
     items.sort((a, b) => a.urutan - b.urutan);
 
     return {
-      ruteKode,
+      ruteKode: targetRuteKode,
       items,
     };
   }
@@ -516,17 +658,32 @@ export class MasterExtendedService {
   async simpanUrutanRute(
     ruteKode: string,
     items: { nolg: string; urutan: number }[],
-    _periode?: string
+    _periode?: string,
+    scope?: WilayahScopeContext
   ): Promise<{ success: boolean; totalUpdated: number }> {
     await db.transaction(async (tx) => {
       const [ruteAktif] = await tx
-        .select({ kode: ruteCater.kode })
+        .select({
+          kode: ruteCater.kode,
+          wilayahPelayananKode: ruteCater.wilayahPelayananKode,
+        })
         .from(ruteCater)
         .where(and(eq(ruteCater.kode, ruteKode), eq(ruteCater.aktif, true)))
         .for('share');
       if (!ruteAktif) {
         throw new Error(`Rute ${ruteKode} tidak ditemukan atau sudah diarsipkan.`);
       }
+
+      assertScopedRecordAccess(
+        scope,
+        ruteAktif.wilayahPelayananKode,
+        `Rute ${ruteKode}`,
+        'master.urut.save'
+      );
+
+      const pelPwCond = scope && !scope.isCrossWilayah
+        ? buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, scope.allowedWilayah)
+        : undefined;
 
       for (const item of items) {
         // 1. Simpan permanen di master pelanggan.no_urut_rute
@@ -537,7 +694,7 @@ export class MasterExtendedService {
             ruteKode,
             updatedAt: new Date(),
           })
-          .where(eq(pelanggan.nolg, item.nolg));
+          .where(and(eq(pelanggan.nolg, item.nolg), pelPwCond));
 
         await sinkronkanRuteDpmSemuaPeriode(tx, item.nolg, ruteKode, item.urutan);
       }
@@ -671,18 +828,80 @@ export class MasterExtendedService {
   }
 
   /**
-   * 5. Ambil daftar users & pegawai
+   * 5. Ambil daftar users & pegawai dengan penegakan scope wilayah pelayanan (tanpa silent fallback WILAYAH_5)
    */
-  async getDaftarUsers(): Promise<UserManagementItem[]> {
-    const userList = await db
-      .select({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        createdAt: user.createdAt,
-      })
-      .from(user)
-      .orderBy(user.name);
+  async getDaftarUsers(options?: {
+    scope?: WilayahScopeContext;
+    pw?: string;
+    wilayahKerja?: string;
+  }): Promise<UserManagementItem[]> {
+    let effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'master.users.list'
+    );
+
+    let filterKantorPusatOnly = false;
+    if (options?.wilayahKerja && options.wilayahKerja.trim()) {
+      const rawWk = options.wilayahKerja.trim().toUpperCase();
+      if (rawWk === 'KANTOR_PUSAT') {
+        if (options?.scope && !options.scope.isCrossWilayah) {
+          throw new WilayahValidationError(
+            'Akses ditolak: akun wilayah tidak diizinkan mengakses pengguna Kantor Pusat.',
+            'FORBIDDEN_WILAYAH_SCOPE',
+            403
+          );
+        }
+        filterKantorPusatOnly = true;
+      } else if (rawWk !== 'ALL' && rawWk !== 'SEMUA') {
+        const wkPw = parseWilayahPelayananKodeOrThrow(rawWk, 'wilayahKerja');
+        const wkScoped = resolveScopedWilayahList(
+          options?.scope,
+          wkPw,
+          'master.users.list'
+        );
+        if (effectivePws === null) {
+          effectivePws = wkScoped;
+        } else if (wkScoped !== null) {
+          effectivePws = effectivePws.filter((p) => wkScoped.includes(p));
+        }
+      }
+    }
+
+    if (effectivePws !== null && effectivePws.length === 0) {
+      return [];
+    }
+
+    const now = new Date();
+    const [userList, rolesList, pegawaiList, scopeRows] = await Promise.all([
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          createdAt: user.createdAt,
+        })
+        .from(user)
+        .orderBy(user.name),
+      db.select().from(userRoles),
+      db.select().from(pegawai),
+      db
+        .select({
+          userId: userWilayahPelayananScope.userId,
+          kode: userWilayahPelayananScope.wilayahPelayananKode,
+          isPrimary: userWilayahPelayananScope.isPrimary,
+        })
+        .from(userWilayahPelayananScope)
+        .where(
+          and(
+            lte(userWilayahPelayananScope.validFrom, now),
+            or(
+              isNull(userWilayahPelayananScope.validTo),
+              gt(userWilayahPelayananScope.validTo, now)
+            )
+          )
+        ),
+    ]);
 
     const ROLE_PRIORITY: Record<string, number> = {
       SUPERADMIN: 100,
@@ -701,9 +920,6 @@ export class MasterExtendedService {
       USER: 10,
     };
 
-    const rolesList = await db.select().from(userRoles);
-    const pegawaiList = await db.select().from(pegawai);
-
     const userRolesMap = new Map<string, string[]>();
     for (const r of rolesList) {
       const list = userRolesMap.get(r.userId) ?? [];
@@ -717,6 +933,21 @@ export class MasterExtendedService {
         (a, b) => (ROLE_PRIORITY[b] ?? 0) - (ROLE_PRIORITY[a] ?? 0)
       );
       roleMap.set(userId, sorted[0] ?? 'USER');
+    }
+
+    const userScopeMap = new Map<string, WilayahPelayananKode[]>();
+    for (const s of scopeRows) {
+      const pw = normalizeWilayahPelayananKode(s.kode);
+      if (!pw) continue;
+      const list = userScopeMap.get(s.userId) ?? [];
+      if (!list.includes(pw)) {
+        if (s.isPrimary) {
+          list.unshift(pw);
+        } else {
+          list.push(pw);
+        }
+        userScopeMap.set(s.userId, list);
+      }
     }
 
     const pegMap = new Map<
@@ -737,8 +968,8 @@ export class MasterExtendedService {
         pegMap.set(p.userId, {
           jabatan: p.jabatanNama,
           unit: p.unitKerja,
-          bagian: (p as any).bagian ?? 'UMUM',
-          wilayahKerja: (p as any).wilayahKerja ?? 'WILAYAH_5',
+          bagian: p.bagian ?? 'UMUM',
+          wilayahKerja: p.wilayahKerja ?? null,
           level: p.level,
           aktif: p.aktif,
           nip: p.nip,
@@ -747,10 +978,16 @@ export class MasterExtendedService {
       }
     }
 
-    return userList.map((u) => {
+    const mapped: UserManagementItem[] = userList.map((u) => {
       const p = pegMap.get(u.id);
       const assignedRoles = userRolesMap.get(u.id) ?? ['USER'];
       const primaryRole = roleMap.get(u.id) ?? 'USER';
+      const rawWilayahKerja = p?.wilayahKerja ?? null;
+      const explicitPws = userScopeMap.get(u.id) ?? [];
+      const derivedPw = normalizeWilayahPelayananKode(rawWilayahKerja);
+      const wilayahScopes =
+        explicitPws.length > 0 ? explicitPws : derivedPw ? [derivedPw] : [];
+
       return {
         id: u.id,
         name: u.name,
@@ -760,7 +997,8 @@ export class MasterExtendedService {
         jabatan: p?.jabatan ?? 'Staf Operasional',
         unitKerja: p?.unit ?? 'Divisi Hubungan Langganan',
         bagian: p?.bagian ?? 'UMUM',
-        wilayahKerja: p?.wilayahKerja ?? 'WILAYAH_5',
+        wilayahKerja: rawWilayahKerja,
+        wilayahScopes,
         level: p?.level ?? 'STAFF_PENYELIA',
         nip: p?.nip ?? null,
         noHp: p?.noHp ?? null,
@@ -768,10 +1006,21 @@ export class MasterExtendedService {
         createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : new Date().toISOString(),
       };
     });
+
+    return mapped.filter((item) => {
+      if (filterKantorPusatOnly) {
+        return item.wilayahKerja?.toUpperCase() === 'KANTOR_PUSAT';
+      }
+      if (effectivePws !== null) {
+        const pws = item.wilayahScopes ?? [];
+        return pws.some((pw) => effectivePws!.includes(pw));
+      }
+      return true;
+    });
   }
 
   /**
-   * 5b. Perbarui Peran Sistem (Role RBAC) dan Status Akun Pengguna
+   * 5b. Perbarui Peran Sistem (Role RBAC), Status, dan Scope Wilayah Pelayanan Pengguna
    */
   async updateUserRoleAndStatus(
     userId: string,
@@ -780,11 +1029,134 @@ export class MasterExtendedService {
     details?: {
       bagian?: string;
       wilayahKerja?: string;
+      wilayahScopes?: string[];
       jabatanNama?: string;
       unitKerja?: string;
       level?: any;
+      alasanMutasiWilayah?: string;
+    },
+    options?: {
+      scope?: WilayahScopeContext;
+      actorUserId?: string | null;
     }
   ) {
+    const now = new Date();
+    const [existingPegRows, existingScopeRows] = await Promise.all([
+      db
+        .select({
+          id: pegawai.id,
+          wilayahKerja: pegawai.wilayahKerja,
+        })
+        .from(pegawai)
+        .where(eq(pegawai.userId, userId))
+        .limit(1),
+      db
+        .select({
+          kode: userWilayahPelayananScope.wilayahPelayananKode,
+          isPrimary: userWilayahPelayananScope.isPrimary,
+        })
+        .from(userWilayahPelayananScope)
+        .where(
+          and(
+            eq(userWilayahPelayananScope.userId, userId),
+            lte(userWilayahPelayananScope.validFrom, now),
+            or(
+              isNull(userWilayahPelayananScope.validTo),
+              gt(userWilayahPelayananScope.validTo, now)
+            )
+          )
+        ),
+    ]);
+
+    const existingPeg = existingPegRows[0] ?? null;
+    const oldWilayahKerja = existingPeg?.wilayahKerja ?? null;
+    const oldExplicitPws: WilayahPelayananKode[] = [];
+    let oldPrimaryPw: WilayahPelayananKode | null = null;
+    for (const s of existingScopeRows) {
+      const pw = normalizeWilayahPelayananKode(s.kode);
+      if (pw && !oldExplicitPws.includes(pw)) {
+        oldExplicitPws.push(pw);
+        if (s.isPrimary && !oldPrimaryPw) oldPrimaryPw = pw;
+      }
+    }
+    const derivedOldPw = normalizeWilayahPelayananKode(oldWilayahKerja);
+    const oldPws =
+      oldExplicitPws.length > 0 ? oldExplicitPws : derivedOldPw ? [derivedOldPw] : [];
+    oldPrimaryPw = oldPrimaryPw ?? oldPws[0] ?? null;
+
+    if (options?.scope && !options.scope.isCrossWilayah) {
+      if (oldWilayahKerja?.toUpperCase() === 'KANTOR_PUSAT') {
+        throw new WilayahValidationError(
+          'Akses ditolak: akun wilayah tidak diizinkan mengubah pengguna Kantor Pusat.',
+          'FORBIDDEN_WILAYAH_SCOPE',
+          403
+        );
+      }
+      if (oldPws.length === 0 || !oldPws.some((pw) => options.scope!.allowedWilayah.includes(pw))) {
+        assertScopedRecordAccess(
+          options.scope,
+          oldPrimaryPw,
+          'Pengguna target',
+          'master.users.update'
+        );
+      }
+    }
+
+    const shouldSyncWilayah =
+      details?.wilayahKerja !== undefined || details?.wilayahScopes !== undefined;
+    let validatedWilayahKerja: WilayahKerjaPegawai | undefined = undefined;
+    let nextTargetPws: WilayahPelayananKode[] = oldPws;
+    let nextPrimaryPw: WilayahPelayananKode | null = oldPrimaryPw;
+
+    if (shouldSyncWilayah) {
+      if (details?.wilayahKerja !== undefined) {
+        validatedWilayahKerja = parseValidWilayahKerjaOrThrow(
+          details.wilayahKerja,
+          'wilayahKerja'
+        );
+      } else if (oldWilayahKerja) {
+        validatedWilayahKerja = parseValidWilayahKerjaOrThrow(
+          oldWilayahKerja,
+          'wilayahKerja'
+        );
+      } else if (details?.wilayahScopes && details.wilayahScopes.length > 0) {
+        const firstPw = parseWilayahPelayananKodeOrThrow(
+          details.wilayahScopes[0],
+          'wilayahScopes'
+        );
+        validatedWilayahKerja = wilayahPelayananToWilayahKerja(firstPw);
+      } else {
+        throw new WilayahValidationError(
+          'Parameter wilayahKerja wajib diisi dengan kode wilayah aktif atau KANTOR_PUSAT.',
+          'INVALID_WILAYAH_KODE',
+          400
+        );
+      }
+
+      if (options?.scope && !options.scope.isCrossWilayah) {
+        if (validatedWilayahKerja === 'KANTOR_PUSAT') {
+          throw new WilayahValidationError(
+            'Akses ditolak: hanya otoritas lintas-wilayah yang dapat menetapkan wilayah kerja KANTOR_PUSAT.',
+            'FORBIDDEN_WILAYAH_SCOPE',
+            403
+          );
+        }
+      }
+
+      const resolved = resolveUserScopePws(validatedWilayahKerja, details?.wilayahScopes);
+      nextTargetPws = resolved.targetPws;
+      nextPrimaryPw = resolved.primaryPw;
+
+      for (const pw of nextTargetPws) {
+        assertScopedRecordAccess(
+          options?.scope,
+          pw,
+          'Scope wilayah pengguna',
+          'master.users.update'
+        );
+      }
+    }
+
     // 1. Perbarui peran pada user_roles dengan bridging otomatis
     const rolesToAssign = new Set<string>();
     rolesToAssign.add(newRole);
@@ -800,45 +1172,130 @@ export class MasterExtendedService {
     else if (newRole === 'EXECUTIVE') rolesToAssign.add('DIREKSI');
     else if (newRole === 'STAFF_ADMIN_BILLING') rolesToAssign.add('STAFF');
 
-    await db.delete(userRoles).where(eq(userRoles.userId, userId));
-    for (const r of rolesToAssign) {
-      await db.insert(userRoles).values({
-        userId,
-        role: r as any,
-        createdAt: new Date(),
-      }).onConflictDoNothing();
-    }
+    const rawActorId = options?.actorUserId ?? options?.scope?.userId ?? null;
 
-    // 2. Sinkronkan status dan data pegawai jika akun tertaut profil pegawai
-    const updatePayload: Record<string, any> = { updatedAt: new Date() };
-    if (status) {
-      updatePayload.aktif = status === 'AKTIF';
-    }
-    if (details?.bagian) updatePayload.bagian = details.bagian;
-    if (details?.wilayahKerja) updatePayload.wilayahKerja = details.wilayahKerja;
-    if (details?.jabatanNama) updatePayload.jabatanNama = details.jabatanNama;
-    if (details?.unitKerja) updatePayload.unitKerja = details.unitKerja;
-    if (details?.level) updatePayload.level = details.level;
+    await db.transaction(async (tx) => {
+      let validActorId: string | null = null;
+      if (rawActorId) {
+        const [actorRow] = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.id, rawActorId))
+          .limit(1);
+        if (actorRow) validActorId = actorRow.id;
+      }
 
-    await db
-      .update(pegawai)
-      .set(updatePayload)
-      .where(eq(pegawai.userId, userId));
+      await tx.delete(userRoles).where(eq(userRoles.userId, userId));
+      for (const r of rolesToAssign) {
+        await tx
+          .insert(userRoles)
+          .values({
+            userId,
+            role: r as any,
+            createdAt: now,
+          })
+          .onConflictDoNothing();
+      }
+
+      // 2. Sinkronkan status dan data pegawai jika akun tertaut profil pegawai
+      const updatePayload: Record<string, any> = { updatedAt: now };
+      if (status) {
+        updatePayload.aktif = status === 'AKTIF';
+      }
+      if (details?.bagian) updatePayload.bagian = details.bagian;
+      if (validatedWilayahKerja) updatePayload.wilayahKerja = validatedWilayahKerja;
+      if (details?.jabatanNama) updatePayload.jabatanNama = details.jabatanNama;
+      if (details?.unitKerja) updatePayload.unitKerja = details.unitKerja;
+      if (details?.level) updatePayload.level = details.level;
+
+      await tx.update(pegawai).set(updatePayload).where(eq(pegawai.userId, userId));
+
+      // 3. Sinkronkan user_wilayah_pelayanan_scope & catat audit bila ada perubahan wilayah
+      if (shouldSyncWilayah) {
+        await tx
+          .delete(userWilayahPelayananScope)
+          .where(eq(userWilayahPelayananScope.userId, userId));
+
+        for (const pw of nextTargetPws) {
+          await tx.insert(userWilayahPelayananScope).values({
+            userId,
+            wilayahPelayananKode: pw,
+            isPrimary: pw === nextPrimaryPw,
+            validFrom: now,
+            validTo: null,
+            assignedBy: validActorId,
+            catatan: details?.alasanMutasiWilayah ?? null,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        const oldKey = `${oldWilayahKerja ?? ''}|${[...oldPws].sort().join(',')}`;
+        const newKey = `${validatedWilayahKerja ?? ''}|${[...nextTargetPws].sort().join(',')}`;
+        if (oldKey !== newKey) {
+          await recordMutasiWilayahAudit(
+            {
+              entityType: 'USER_SCOPE',
+              entityId: userId,
+              wilayahLama: oldPrimaryPw,
+              wilayahBaru: nextPrimaryPw,
+              effectiveAt: now,
+              alasan:
+                details?.alasanMutasiWilayah?.trim() ||
+                'Perubahan wilayah kerja / scope wilayah pelayanan pengguna',
+              actorUserId: validActorId,
+              metadata: {
+                wilayahKerjaLama: oldWilayahKerja,
+                wilayahKerjaBaru: validatedWilayahKerja ?? null,
+                scopesLama: oldPws,
+                scopesBaru: nextTargetPws,
+              },
+            },
+            tx
+          );
+        }
+      }
+    });
 
     return {
       success: true,
       userId,
       role: newRole,
       status: status ?? 'AKTIF',
-      updatedAt: new Date().toISOString(),
+      wilayahKerja: validatedWilayahKerja ?? oldWilayahKerja,
+      wilayahScopes: nextTargetPws,
+      updatedAt: now.toISOString(),
     };
   }
 
   /**
    * 5c. Pembuatan Akun Baru (User, Credential Account, Role, Profil Pegawai & Wilayah Scope)
    */
-  async createUser(input: CreateUserInput) {
+  async createUser(
+    input: CreateUserInput,
+    options?: { scope?: WilayahScopeContext; actorUserId?: string | null }
+  ) {
     const emailNorm = input.email.toLowerCase().trim();
+
+    // 0. Validasi ketat wilayahKerja & wilayahScopes (tanpa silent default WILAYAH_5)
+    const wilayahKerja = parseValidWilayahKerjaOrThrow(input.wilayahKerja, 'wilayahKerja');
+    if (options?.scope && !options.scope.isCrossWilayah && wilayahKerja === 'KANTOR_PUSAT') {
+      throw new WilayahValidationError(
+        'Akses ditolak: hanya otoritas lintas-wilayah yang dapat membuat akun KANTOR_PUSAT.',
+        'FORBIDDEN_WILAYAH_SCOPE',
+        403
+      );
+    }
+
+    const { targetPws, primaryPw } = resolveUserScopePws(wilayahKerja, input.wilayahScopes);
+    for (const pw of targetPws) {
+      assertScopedRecordAccess(
+        options?.scope,
+        pw,
+        'Scope wilayah pengguna baru',
+        'master.users.create'
+      );
+    }
 
     // 1. Validasi Keunikan Email
     const [existingUser] = await db
@@ -871,9 +1328,20 @@ export class MasterExtendedService {
     const passwordHash = await hashPassword(input.password);
     const userId = crypto.randomUUID();
     const now = new Date();
+    const rawActorId = options?.actorUserId ?? options?.scope?.userId ?? null;
 
     // 3. Eksekusi Atomic Transaction
     await db.transaction(async (tx) => {
+      let validActorId: string | null = null;
+      if (rawActorId) {
+        const [actorRow] = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.id, rawActorId))
+          .limit(1);
+        if (actorRow) validActorId = actorRow.id;
+      }
+
       // a. Insert User
       await tx.insert(user).values({
         id: userId,
@@ -936,7 +1404,6 @@ export class MasterExtendedService {
       }
 
       const bagian = input.bagian || 'UMUM';
-      const wilayahKerja = input.wilayahKerja || 'WILAYAH_5';
       const nip = input.nip?.trim() || `PEG-${Date.now().toString().slice(-6)}`;
       const jabatanNama = input.jabatanNama || `${level} Bagian ${bagian} (${wilayahKerja})`;
       const unitKerja = input.unitKerja || `Pelayanan ${wilayahKerja} - Bagian ${bagian}`;
@@ -958,6 +1425,38 @@ export class MasterExtendedService {
         updatedAt: now,
       });
 
+      // e2. Sinkronkan user_wilayah_pelayanan_scope & audit mutasi wilayah
+      for (const pw of targetPws) {
+        await tx.insert(userWilayahPelayananScope).values({
+          userId,
+          wilayahPelayananKode: pw,
+          isPrimary: pw === primaryPw,
+          validFrom: now,
+          validTo: null,
+          assignedBy: validActorId,
+          catatan: 'Penetapan scope wilayah awal pengguna baru',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      await recordMutasiWilayahAudit(
+        {
+          entityType: 'USER_SCOPE',
+          entityId: userId,
+          wilayahLama: null,
+          wilayahBaru: primaryPw,
+          effectiveAt: now,
+          alasan: 'Penetapan scope wilayah pelayanan pengguna baru',
+          actorUserId: validActorId,
+          metadata: {
+            wilayahKerja,
+            wilayahScopes: targetPws,
+          },
+        },
+        tx
+      );
+
       // f. Hubungkan ke Petugas Cater jika bertugas sebagai Pencatat Lapangan
       if (rolesToAssign.has('PENCATAT') || level === 'PELAKSANA') {
         const petugasId = input.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 50);
@@ -966,6 +1465,7 @@ export class MasterExtendedService {
             .insert(petugasCater)
             .values({
               id: petugasId,
+              wilayahPelayananKode: primaryPw,
               nama: input.name.trim(),
               noHp: input.noHp?.trim() || null,
               aktif: true,
@@ -981,6 +1481,8 @@ export class MasterExtendedService {
       userId,
       email: emailNorm,
       name: input.name.trim(),
+      wilayahKerja,
+      wilayahScopes: targetPws,
       message: 'Pengguna baru dan profil pegawai berhasil dibuat.',
     };
   }

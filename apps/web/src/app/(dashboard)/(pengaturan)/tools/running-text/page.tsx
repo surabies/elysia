@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Running Text" }
 
 export default function TeksBerjalanPage() {
-  return <MenuPage href="/tools/running-text" />
+  redirect("/broadcast")
 }

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { PageContainer } from "@/components/layout";
+import { applyWilayahSelection } from "@cater/backend/lib/auth/wilayah-scope";
 import { auth } from "@/lib/auth/index";
 import { dashboardService } from "@/server/services/dashboard/dashboard.service";
 import {
@@ -22,10 +24,14 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ periode?: string }>;
 }) {
-  const session = await auth();
+  const [session, cookieStore] = await Promise.all([auth(), cookies()]);
   if (!session?.user) {
     redirect("/login");
   }
+  const scope = applyWilayahSelection(
+    session.user.wilayahScope,
+    cookieStore.get("cater_pw")?.value,
+  );
 
   const { periode: requestedPeriode } = await searchParams;
 
@@ -45,7 +51,7 @@ export default async function DashboardPage({
     tarif,
     antrean,
     kesiapanBilling,
-  } = await dashboardService.getDashboardData(requestedPeriode);
+  } = await dashboardService.getDashboardData(requestedPeriode, { scope });
 
   return (
     <PageContainer className="space-y-6">

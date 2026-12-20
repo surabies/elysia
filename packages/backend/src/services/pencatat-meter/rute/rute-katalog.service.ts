@@ -7,9 +7,20 @@ import {
   petugasCater,
   ruteCater,
 } from '@cater/db';
+import {
+  parseWilayahPelayananKodeOrThrow,
+  type WilayahPelayananKode,
+  type WilayahScopeContext,
+} from '@cater/types';
+import {
+  assertScopedRecordAccess,
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface RuteKatalogItem {
   kode: string;
+  wilayahPelayananKode: string | null;
   seksiKode: string | null;
   seksiNama: string | null;
   pencatatDefault: string | null;
@@ -37,11 +48,17 @@ export interface DpmRuteDetail {
 
 export interface BuatRuteInput {
   kode: string;
+  wilayahPelayananKode?: string;
   seksiKode?: string;
   seksiNama?: string;
   pencatatDefault?: string;
   statusSementara?: boolean;
   noUrut?: number;
+}
+
+export interface RuteScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
 }
 
 export class RuteKatalogError extends Error {
@@ -55,11 +72,16 @@ export class RuteKatalogError extends Error {
 }
 
 export class RuteKatalogService {
-  async getDaftarRute(): Promise<RuteKatalogItem[]> {
-    const periodeAktif = await getActivePeriode();
+  async getDaftarRute(options?: RuteScopeOptions): Promise<RuteKatalogItem[]> {
+    const effectivePws = resolveScopedWilayahList(options?.scope, options?.pw, 'rute.katalog.list');
+    const activePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const periodeAktif = await getActivePeriode(db, activePw);
+    const pwCond = buildDrizzleWilayahCondition(ruteCater.wilayahPelayananKode, effectivePws);
+
     const rows = await db
       .select({
         kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         seksiKode: ruteCater.seksiKode,
         seksiNama: ruteCater.seksiNama,
         pencatatDefault: ruteCater.pencatatDefault,
@@ -83,12 +105,13 @@ export class RuteKatalogService {
       })
       .from(ruteCater)
       .leftJoin(petugasCater, eq(ruteCater.pencatatDefault, petugasCater.id))
-      .orderBy(ruteCater.seksiKode, ruteCater.noUrut, ruteCater.kode);
+      .where(pwCond)
+      .orderBy(ruteCater.wilayahPelayananKode, ruteCater.seksiKode, ruteCater.noUrut, ruteCater.kode);
 
     return rows;
   }
 
-  async buatRute(input: BuatRuteInput): Promise<RuteKatalogItem> {
+  async buatRute(input: BuatRuteInput, options?: RuteScopeOptions): Promise<RuteKatalogItem> {
     const kode = input.kode.trim().toUpperCase();
     const seksiKode = input.seksiKode?.trim() || null;
     const seksiNama = input.seksiNama?.trim() || null;
@@ -103,12 +126,28 @@ export class RuteKatalogService {
       throw new RuteKatalogError('Nomor urut rute minimal 1.', 422);
     }
 
-    const periodeAktif = await getActivePeriode();
+    let resolvedPw: WilayahPelayananKode | null = null;
+    if (input.wilayahPelayananKode) {
+      resolvedPw = parseWilayahPelayananKodeOrThrow(
+        input.wilayahPelayananKode,
+        'wilayahPelayananKode'
+      );
+    } else if (
+      options?.scope &&
+      !options.scope.isCrossWilayah &&
+      options.scope.allowedWilayah.length === 1
+    ) {
+      resolvedPw = options.scope.allowedWilayah[0]!;
+    }
 
     let namaPetugas: string | null = null;
     if (pencatatDefault) {
       const [petugas] = await db
-        .select({ id: petugasCater.id, nama: petugasCater.nama })
+        .select({
+          id: petugasCater.id,
+          nama: petugasCater.nama,
+          wilayahPelayananKode: petugasCater.wilayahPelayananKode,
+        })
         .from(petugasCater)
         .where(and(eq(petugasCater.id, pencatatDefault), eq(petugasCater.aktif, true)))
         .limit(1);
@@ -117,13 +156,43 @@ export class RuteKatalogService {
         throw new RuteKatalogError('Petugas default tidak ditemukan atau tidak aktif.', 422);
       }
 
+      if (!resolvedPw && petugas.wilayahPelayananKode) {
+        resolvedPw = parseWilayahPelayananKodeOrThrow(
+          petugas.wilayahPelayananKode,
+          'petugasCater.wilayahPelayananKode'
+        );
+      } else if (
+        resolvedPw &&
+        petugas.wilayahPelayananKode &&
+        petugas.wilayahPelayananKode !== resolvedPw
+      ) {
+        throw new RuteKatalogError(
+          `Petugas ${petugas.nama} terdaftar di ${petugas.wilayahPelayananKode}, tidak cocok dengan wilayah rute ${resolvedPw}.`,
+          422
+        );
+      }
+
       namaPetugas = petugas.nama;
     }
+
+    if (!resolvedPw) {
+      throw new RuteKatalogError(
+        'Wilayah pelayanan rute wajib dipilih saat membuat rute baru.',
+        422
+      );
+    }
+
+    assertScopedRecordAccess(options?.scope, resolvedPw, 'Pembuatan rute', 'rute.katalog.create');
+
+    const periodeAktif = await getActivePeriode(db, resolvedPw);
 
     if (noUrut === undefined) {
       const filterPetugas = pencatatDefault
         ? eq(ruteCater.pencatatDefault, pencatatDefault)
-        : isNull(ruteCater.pencatatDefault);
+        : and(
+            isNull(ruteCater.pencatatDefault),
+            eq(ruteCater.wilayahPelayananKode, resolvedPw)
+          );
       const [urutanTerakhir] = await db
         .select({
           noUrut: sql<number>`coalesce(max(${ruteCater.noUrut}), 0)::int`,
@@ -137,6 +206,7 @@ export class RuteKatalogService {
       .insert(ruteCater)
       .values({
         kode,
+        wilayahPelayananKode: resolvedPw,
         seksiKode,
         seksiNama,
         pencatatDefault,
@@ -146,6 +216,7 @@ export class RuteKatalogService {
       .onConflictDoNothing({ target: ruteCater.kode })
       .returning({
         kode: ruteCater.kode,
+        wilayahPelayananKode: ruteCater.wilayahPelayananKode,
         seksiKode: ruteCater.seksiKode,
         seksiNama: ruteCater.seksiNama,
         pencatatDefault: ruteCater.pencatatDefault,
@@ -167,9 +238,8 @@ export class RuteKatalogService {
     };
   }
 
-  async arsipkanRute(kodeInput: string): Promise<RuteKatalogItem> {
+  async arsipkanRute(kodeInput: string, options?: RuteScopeOptions): Promise<RuteKatalogItem> {
     const kode = kodeInput.trim().toUpperCase();
-    const periodeAktif = await getActivePeriode();
 
     return db.transaction(async (tx) => {
       const [rute] = await tx
@@ -181,6 +251,18 @@ export class RuteKatalogService {
       if (!rute) {
         throw new RuteKatalogError(`Rute ${kode} tidak ditemukan.`, 404);
       }
+
+      assertScopedRecordAccess(
+        options?.scope,
+        rute.wilayahPelayananKode,
+        `Rute ${kode}`,
+        'rute.katalog.archive'
+      );
+
+      const periodeAktif = await getActivePeriode(
+        db,
+        (rute.wilayahPelayananKode as WilayahPelayananKode | null) ?? undefined
+      );
 
       const [pelangganCount] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -255,9 +337,28 @@ export class RuteKatalogService {
     });
   }
 
-  async pulihkanRute(kodeInput: string): Promise<RuteKatalogItem> {
+  async pulihkanRute(kodeInput: string, options?: RuteScopeOptions): Promise<RuteKatalogItem> {
     const kode = kodeInput.trim().toUpperCase();
-    const periodeAktif = await getActivePeriode();
+    const [existing] = await db
+      .select()
+      .from(ruteCater)
+      .where(eq(ruteCater.kode, kode));
+
+    if (!existing) {
+      throw new RuteKatalogError(`Rute ${kode} tidak ditemukan.`, 404);
+    }
+
+    assertScopedRecordAccess(
+      options?.scope,
+      existing.wilayahPelayananKode,
+      `Rute ${kode}`,
+      'rute.katalog.restore'
+    );
+
+    const periodeAktif = await getActivePeriode(
+      db,
+      (existing.wilayahPelayananKode as WilayahPelayananKode | null) ?? undefined
+    );
     const [restored] = await db
       .update(ruteCater)
       .set({ aktif: true })
@@ -300,17 +401,28 @@ export class RuteKatalogService {
     };
   }
 
-  async getAlamatDpm(kodeInput: string): Promise<DpmRuteDetail> {
+  async getAlamatDpm(kodeInput: string, options?: RuteScopeOptions): Promise<DpmRuteDetail> {
     const kode = kodeInput.trim().toUpperCase();
-    const periode = await getActivePeriode();
     const [rute] = await db
-      .select({ kode: ruteCater.kode })
+      .select({ kode: ruteCater.kode, wilayahPelayananKode: ruteCater.wilayahPelayananKode })
       .from(ruteCater)
       .where(eq(ruteCater.kode, kode));
 
     if (!rute) {
       throw new RuteKatalogError(`Rute ${kode} tidak ditemukan.`, 404);
     }
+
+    assertScopedRecordAccess(
+      options?.scope,
+      rute.wilayahPelayananKode,
+      `DPM rute ${kode}`,
+      'rute.katalog.dpm'
+    );
+
+    const periode = await getActivePeriode(
+      db,
+      (rute.wilayahPelayananKode as WilayahPelayananKode | null) ?? undefined
+    );
 
     const items = await db
       .select({

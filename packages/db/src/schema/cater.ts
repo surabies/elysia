@@ -1,6 +1,6 @@
 import { pgTable, text, varchar, numeric, integer, boolean, timestamp, index, unique, geometry } from 'drizzle-orm/pg-core';
 import { pelanggan } from './pelanggan';
-import { ruteCater, petugasCater } from './wilayah';
+import { wilayahPelayanan, ruteCater, petugasCater } from './wilayah';
 import { masterKondisiCatat } from './kondisi';
 import { caterMandiriPelanggan } from './mandiri';
 import { waterMeterMutasi } from './gwm';
@@ -17,6 +17,10 @@ export const caterBacaMeter = pgTable(
     nolg: varchar('nolg', { length: 20 })
       .notNull()
       .references(() => pelanggan.nolg, { onDelete: 'cascade' }),
+    wilayahPelayananKode: varchar('wilayah_pelayanan_kode', { length: 10 }).references(
+      () => wilayahPelayanan.kode,
+      { onDelete: 'set null' }
+    ),
     ruteKode: varchar('rute_kode', { length: 20 }).references(() => ruteCater.kode),
     petugasId: varchar('petugas_id', { length: 50 }).references(() => petugasCater.id),
     stml: numeric('stml', { precision: 10, scale: 2 }).notNull(), // Stand Meter Lalu
@@ -68,6 +72,7 @@ export const caterBacaMeter = pgTable(
   (table) => [
     unique('cater_thbl_nolg_unique').on(table.thbl, table.nolg),
     index('cater_thbl_nolg_idx').on(table.thbl, table.nolg),
+    index('cater_thbl_wilayah_idx').on(table.thbl, table.wilayahPelayananKode),
     index('cater_rute_kode_idx').on(table.ruteKode),
     index('cater_petugas_idx').on(table.petugasId),
     index('cater_lokasi_gps_idx').using('gist', table.lokasiGps),

@@ -25,9 +25,11 @@ export const drdRouter = new Elysia({ prefix: "/v1/drd" })
   .use(authPlugin)
   .get(
     "/console",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const data = await drdService.getPageData({
+          pw: query.pw,
+          scope: wilayahScope,
           thbl: query.periode,
           tab: query.tab,
           page: query.page,
@@ -40,6 +42,9 @@ export const drdRouter = new Elysia({ prefix: "/v1/drd" })
         });
         return { success: true, data };
       } catch (err: unknown) {
+        if ((err as { name?: string })?.name === "WilayahValidationError") {
+          throw err;
+        }
         set.status = 500;
         return {
           success: false,
@@ -60,14 +65,18 @@ export const drdRouter = new Elysia({ prefix: "/v1/drd" })
   )
   .get(
     "/rekening/:thbl/:nolg",
-    async ({ params, set }) => {
+    async ({ params, wilayahScope, set }) => {
       try {
         const detail = await drdService.getRekeningDetail(
           params.thbl,
           params.nolg,
+          { scope: wilayahScope },
         );
         return { success: true, data: detail };
       } catch (err: unknown) {
+        if ((err as { name?: string })?.name === "WilayahValidationError") {
+          throw err;
+        }
         const message =
           err instanceof Error
             ? err.message
@@ -89,9 +98,11 @@ export const drdRouter = new Elysia({ prefix: "/v1/drd" })
   )
   .get(
     "/export",
-    async ({ query, set }) => {
+    async ({ query, wilayahScope, set }) => {
       try {
         const result = await drdService.getExportData({
+          pw: query.pw,
+          scope: wilayahScope,
           thbl: query.periode,
           mode: query.mode,
           tab: query.tab,
@@ -103,6 +114,9 @@ export const drdRouter = new Elysia({ prefix: "/v1/drd" })
         });
         return { success: true, data: result };
       } catch (err: unknown) {
+        if ((err as { name?: string })?.name === "WilayahValidationError") {
+          throw err;
+        }
         set.status = 500;
         return {
           success: false,

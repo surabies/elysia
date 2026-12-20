@@ -3,8 +3,13 @@
  * Lapisan: 2. Service Layer (Drizzle ORM)
  */
 
-import { eq, and, sql, desc, isNotNull, ne } from 'drizzle-orm';
+import { eq, and, desc, isNotNull, ne } from 'drizzle-orm';
 import { db, caterBacaMeter, pelanggan, kelurahan, petugasCater, masterKondisiCatat } from '@cater/db';
+import type { WilayahScopeContext } from '@cater/types';
+import {
+  buildDrizzleWilayahCondition,
+  resolveScopedWilayahList,
+} from '@cater/backend/lib/auth/wilayah-scope';
 
 export interface KelainanSummaryItem {
   kategori: string;
@@ -43,7 +48,20 @@ export interface LaporanKelainanResult {
 }
 
 export class LaporanKelainanService {
-  async getLaporanKelainan(thbl: string = '202610'): Promise<LaporanKelainanResult> {
+  async getLaporanKelainan(
+    thbl: string = '202610',
+    options?: { scope?: WilayahScopeContext; pw?: string }
+  ): Promise<LaporanKelainanResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      'laporan.kelainan'
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     // 1. Ambil seluruh catatan meter di mana ketCatat bukan 'Normal' dan tidak kosong
     const rows = await db
       .select({
@@ -71,6 +89,7 @@ export class LaporanKelainanService {
       .where(
         and(
           eq(caterBacaMeter.thbl, thbl),
+          caterCond,
           isNotNull(caterBacaMeter.ketCatat),
           ne(caterBacaMeter.ketCatat, 'Normal'),
           ne(caterBacaMeter.ketCatat, '')

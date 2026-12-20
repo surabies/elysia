@@ -159,18 +159,30 @@ export async function fetchClosingBundle(
         );
       }
 
+      if (!resStages.success || !Array.isArray(resStages.data?.stages)) {
+        throw new Error(
+          resStages.error ||
+            `Gagal memuat status workflow tutup bulan periode ${periode}.`,
+        );
+      }
+      if (!resStandAngkat.success || !Array.isArray(resStandAngkat.data)) {
+        throw new Error(
+          resStandAngkat.error ||
+            `Gagal memuat daftar stand angkat periode ${periode}.`,
+        );
+      }
+      if (!resPerbandingan.success || !resPerbandingan.data) {
+        throw new Error(
+          resPerbandingan.error ||
+            `Gagal memuat perbandingan periode ${periode}.`,
+        );
+      }
+
       const bundle: ClosingBundleResponse = {
-        stages:
-          resStages.success && resStages.data ? resStages.data.stages : [],
+        stages: resStages.data.stages,
         pratinjau: resPratinjau.data,
-        standAngkatList:
-          resStandAngkat.success && Array.isArray(resStandAngkat.data)
-            ? resStandAngkat.data
-            : [],
-        perbandingan:
-          resPerbandingan.success && resPerbandingan.data
-            ? resPerbandingan.data
-            : null,
+        standAngkatList: resStandAngkat.data,
+        perbandingan: resPerbandingan.data,
       };
       setCachedClosingBundle(periode, bundle);
       return bundle;
@@ -510,6 +522,47 @@ export async function executeSyncPelangganBaru(
       json.data?.message ??
       'Pelanggan baru berhasil disinkronkan ke DPM.',
   };
+}
+
+async function executeReadingDpmReconciliation(
+  path: string,
+  periode: string,
+  fallback: string,
+): Promise<{ message: string }> {
+  const json = await safeFetchJson<{ message?: string }>(
+    path,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periode, konfirmasi: true }),
+    },
+    fallback,
+  );
+  if (!json.success || !json.data) {
+    throw new Error(json.error || fallback);
+  }
+  invalidateClosingCaches(periode);
+  return { message: json.message ?? json.data.message ?? fallback };
+}
+
+export function executePbpkReadingReconciliation(
+  periode: string,
+): Promise<{ message: string }> {
+  return executeReadingDpmReconciliation(
+    '/api/closing/pbpk/reconcile-readings',
+    periode,
+    'Gagal merekonsiliasi bacaan PBPK ke DPM.',
+  );
+}
+
+export function executeClosingPreviewReadingReconciliation(
+  periode: string,
+): Promise<{ message: string }> {
+  return executeReadingDpmReconciliation(
+    '/api/closing/pratinjau/reconcile-readings',
+    periode,
+    'Gagal merekonsiliasi bacaan pratinjau ke DPM.',
+  );
 }
 
 export async function executeUpdateDataPelanggan(

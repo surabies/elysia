@@ -266,7 +266,7 @@ export function RingkasanCater({
       },
       footer: {
         label: "Manajemen Rute Cater",
-        href: "/cater/rute",
+        href: "/rute/daftar",
       },
     },
   ];

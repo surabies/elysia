@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Import Data GWM" }
 
 export default function ImporDataGWMPage() {
-  return <MenuPage href="/tools/import-data" />
+  redirect("/import/data")
 }

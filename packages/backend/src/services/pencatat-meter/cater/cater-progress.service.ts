@@ -14,8 +14,20 @@ import {
   kecamatan,
   daftarCatat,
   periodePenagihan,
+  periodePenagihanWilayah,
   getActivePeriode,
 } from "@cater/db";
+import type { WilayahScopeContext } from "@cater/types";
+import {
+  buildDrizzleWilayahCondition,
+  buildRawSqlWilayahCondition,
+  resolveScopedWilayahList,
+} from "@cater/backend/lib/auth/wilayah-scope";
+
+export interface CaterProgressScopeOptions {
+  scope?: WilayahScopeContext;
+  pw?: string;
+}
 
 export interface WilayahProgresItem {
   kelurahanKode: string;
@@ -167,15 +179,48 @@ export class CaterProgressService {
    */
   async getProgressPerWilayah(
     thblParam?: string,
+    options?: CaterProgressScopeOptions
   ): Promise<WilayahProgresResult> {
-    const thbl = thblParam || (await getActivePeriode());
-    // 0. Cek status siklus penagihan
-    const [periodeInfo] = await db
-      .select({ status: periodePenagihan.status })
-      .from(periodePenagihan)
-      .where(eq(periodePenagihan.periode, thbl));
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.progress.wilayah"
+    );
+    const singlePw = effectivePws && effectivePws.length === 1 ? effectivePws[0] : undefined;
+    const thbl = thblParam || (await getActivePeriode(db, singlePw));
+    const pelCond = buildDrizzleWilayahCondition(pelanggan.wilayahPelayananKode, effectivePws);
+    const dpmCond = buildDrizzleWilayahCondition(daftarCatat.wilayahPelayananKode, effectivePws);
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
 
-    const isLocked = periodeInfo?.status === "TERKUNCI";
+    let isLocked = false;
+    if (effectivePws === null) {
+      const [periodeInfo] = await db
+        .select({ status: periodePenagihan.status })
+        .from(periodePenagihan)
+        .where(eq(periodePenagihan.periode, thbl));
+      isLocked = periodeInfo?.status === "TERKUNCI";
+    } else if (effectivePws.length > 0) {
+      const pwPeriodeCond = buildDrizzleWilayahCondition(
+        periodePenagihanWilayah.wilayahPelayananKode,
+        effectivePws
+      );
+      const pwRows = await db
+        .select({ status: periodePenagihanWilayah.status })
+        .from(periodePenagihanWilayah)
+        .where(and(eq(periodePenagihanWilayah.periode, thbl), pwPeriodeCond));
+      if (pwRows.length > 0) {
+        isLocked = pwRows.every((r) => r.status === "TERKUNCI");
+      } else {
+        const [periodeInfo] = await db
+          .select({ status: periodePenagihan.status })
+          .from(periodePenagihan)
+          .where(eq(periodePenagihan.periode, thbl));
+        isLocked = periodeInfo?.status === "TERKUNCI";
+      }
+    }
 
     const [dpmCount] = await db
       .select({ count: sql<number>`count(*)::int` })
@@ -184,6 +229,7 @@ export class CaterProgressService {
         and(
           eq(daftarCatat.periode, thbl),
           sql`${daftarCatat.status} != 'DICABUT'`,
+          dpmCond
         ),
       );
 
@@ -210,6 +256,7 @@ export class CaterProgressService {
           sql`${daftarCatat.status} != 'DICABUT'`,
         ),
       )
+      .where(pelCond)
       .groupBy(
         kelurahan.kode,
         kelurahan.nama,
@@ -240,7 +287,7 @@ export class CaterProgressService {
       })
       .from(caterBacaMeter)
       .innerJoin(pelanggan, eq(caterBacaMeter.nolg, pelanggan.nolg))
-      .where(eq(caterBacaMeter.thbl, thbl))
+      .where(and(eq(caterBacaMeter.thbl, thbl), caterCond))
       .groupBy(
         pelanggan.kelurahanKode,
         caterBacaMeter.ruteKode
@@ -340,8 +387,18 @@ export class CaterProgressService {
     jenis?: "all" | "ekstrim" | "nol" | "turun" | "kendala",
     limit: number = 100,
     search?: string,
+    options?: CaterProgressScopeOptions
   ): Promise<AnomaliKubikasiResult> {
-    const condition = eq(caterBacaMeter.thbl, thbl);
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.progress.anomali"
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    const condition = and(eq(caterBacaMeter.thbl, thbl), caterCond);
 
     // 1. Logika filter kondisi SQL berbasis SSOT is_anomali & aturan deviasi kubikasi
     const nolSql = sql`(${caterBacaMeter.pakaiM3} = 0 or ${caterBacaMeter.kodeAnomaliUtama} in ('ANOM_PEMAKAIAN_NOL', 'ANOM_TIDAK_ADA_AIR_MENDADAK', 'ANOM_TIDAK_ADA_AIR_BERKEPANJANGAN'))`;
@@ -510,7 +567,22 @@ export class CaterProgressService {
     limit: number = 50,
     offset: number = 0,
     search?: string,
+    options?: CaterProgressScopeOptions
   ): Promise<AuditAnomaliResult> {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.progress.audit_anomali"
+    );
+    const rawCaterCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     // 1. Ambil ringkasan KPI tingkat tinggi (Pilar 1 vs Pilar 2 vs Normal)
     const rawKpi = await db.execute<any>(sql`
       SELECT
@@ -519,7 +591,7 @@ export class CaterProgressService {
         count(CASE WHEN is_anomali = false AND kode_anomali_utama LIKE 'WARN_%' THEN 1 END)::int as total_warning,
         count(CASE WHEN is_anomali = false AND (kode_anomali_utama IS NULL OR kode_anomali_utama NOT LIKE 'WARN_%') THEN 1 END)::int as total_normal
       FROM cater_baca_meter
-      WHERE thbl = ${thbl}
+      WHERE thbl = ${thbl} AND ${rawCaterCond}
     `);
 
     const kpiRow = rawKpi[0] as any;
@@ -547,7 +619,7 @@ export class CaterProgressService {
       LEFT JOIN (
         SELECT kode_anomali_utama, count(*)::int as count
         FROM cater_baca_meter
-        WHERE thbl = ${thbl}
+        WHERE thbl = ${thbl} AND ${rawCaterCond}
         GROUP BY kode_anomali_utama
       ) c ON c.kode_anomali_utama = a.kode
       ORDER BY a.urutan ASC
@@ -570,7 +642,7 @@ export class CaterProgressService {
     });
 
     // 3. Query drill-down baris pelanggan dengan filter dinamis
-    const baseWhere = [eq(caterBacaMeter.thbl, thbl)];
+    const baseWhere = [eq(caterBacaMeter.thbl, thbl), ...(caterCond ? [caterCond] : [])];
 
     if (filterKode && filterKode !== 'all') {
       baseWhere.push(eq(caterBacaMeter.kodeAnomaliUtama, filterKode));
@@ -670,8 +742,21 @@ export class CaterProgressService {
     limit: number = 30,
     offset: number = 0,
     search?: string,
+    options?: CaterProgressScopeOptions
   ): Promise<CekFotoResult> {
-    const baseConditions = [eq(caterBacaMeter.thbl, thbl)];
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.meter.cek_foto"
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+    const baseConditions = [
+      eq(caterBacaMeter.thbl, thbl),
+      ...(caterCond ? [caterCond] : []),
+    ];
 
     if (ruteKode && ruteKode !== "all") {
       baseConditions.push(eq(caterBacaMeter.ruteKode, ruteKode));
@@ -783,26 +868,53 @@ export class CaterProgressService {
   }
 
   // Legacy compatibility methods
-  async getIkhtisarEkstrim(thbl: string, limit: number = 50) {
-    const res = await this.getAnomaliKubikasi(thbl, "ekstrim", limit);
+  async getIkhtisarEkstrim(
+    thbl: string,
+    limit: number = 50,
+    options?: CaterProgressScopeOptions
+  ) {
+    const res = await this.getAnomaliKubikasi(thbl, "ekstrim", limit, undefined, options);
     return res.items;
   }
 
-  async getIkhtisarPemakaianNol(thbl: string, limit: number = 50) {
-    const res = await this.getAnomaliKubikasi(thbl, "nol", limit);
+  async getIkhtisarPemakaianNol(
+    thbl: string,
+    limit: number = 50,
+    options?: CaterProgressScopeOptions
+  ) {
+    const res = await this.getAnomaliKubikasi(thbl, "nol", limit, undefined, options);
     return res.items;
   }
 
-  async getIkhtisarTurun(thbl: string, limit: number = 50) {
-    const res = await this.getAnomaliKubikasi(thbl, "turun", limit);
+  async getIkhtisarTurun(
+    thbl: string,
+    limit: number = 50,
+    options?: CaterProgressScopeOptions
+  ) {
+    const res = await this.getAnomaliKubikasi(thbl, "turun", limit, undefined, options);
     return res.items;
   }
 
-  async getProgressPerCater(thbl: string) {
+  async getProgressPerCater(thbl: string, options?: CaterProgressScopeOptions) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.progress.cater"
+    );
+    const petugasCond = buildDrizzleWilayahCondition(
+      petugasCater.wilayahPelayananKode,
+      effectivePws
+    );
+    const caterCond = buildDrizzleWilayahCondition(
+      caterBacaMeter.wilayahPelayananKode,
+      effectivePws
+    );
+
     return db
       .select({
         petugasId: petugasCater.id,
         petugasNama: petugasCater.nama,
+        wilayahPelayananKode: petugasCater.wilayahPelayananKode,
         totalTercatat: sql<number>`count(${caterBacaMeter.id})::int`,
         totalPakaiM3: sql<number>`coalesce(sum(${caterBacaMeter.pakaiM3}::float), 0)::float`,
         totalNormal: sql<number>`count(case when ${caterBacaMeter.ketCatat} = 'Normal' then 1 end)::int`,
@@ -814,23 +926,55 @@ export class CaterProgressService {
         and(
           eq(petugasCater.id, caterBacaMeter.petugasId),
           eq(caterBacaMeter.thbl, thbl),
+          caterCond
         ),
       )
-      .groupBy(petugasCater.id, petugasCater.nama);
+      .where(petugasCond)
+      .groupBy(petugasCater.id, petugasCater.nama, petugasCater.wilayahPelayananKode);
   }
 
   /**
    * Mengambil riwayat seluruh sesi harian siklus pembacaan petugas dari database nyata
    */
-  async getRiwayatSesiPetugas(thbl: string = "202611") {
+  async getRiwayatSesiPetugas(
+    thbl: string = "202611",
+    options?: CaterProgressScopeOptions
+  ) {
+    const effectivePws = resolveScopedWilayahList(
+      options?.scope,
+      options?.pw,
+      "cater.progress.riwayat_sesi"
+    );
+    const rawCaterCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const rawCaterAliasCond = buildRawSqlWilayahCondition(
+      sql`c.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const rawPetugasCond = buildRawSqlWilayahCondition(
+      sql`wilayah_pelayanan_kode`,
+      effectivePws
+    );
+    const rawRuteCond = buildRawSqlWilayahCondition(
+      sql`r.wilayah_pelayanan_kode`,
+      effectivePws
+    );
+
     // 0. Cek apakah ada data di thbl yang diminta. Jika thbl tidak memiliki data, fallback ke periode riil yang tersedia
     let activeThbl = thbl;
     const [checkData] = await db.execute<{ count: number }>(sql`
-      SELECT count(id)::int as count FROM cater_baca_meter WHERE thbl = ${thbl}
+      SELECT count(id)::int as count
+      FROM cater_baca_meter
+      WHERE thbl = ${thbl} AND ${rawCaterCond}
     `);
     if (!checkData || checkData.count === 0) {
       const [latest] = await db.execute<{ thbl: string }>(sql`
-        SELECT thbl FROM cater_baca_meter ORDER BY thbl DESC LIMIT 1
+        SELECT thbl
+        FROM cater_baca_meter
+        WHERE ${rawCaterCond}
+        ORDER BY thbl DESC LIMIT 1
       `);
       if (latest?.thbl) {
         activeThbl = latest.thbl;
@@ -843,7 +987,7 @@ export class CaterProgressService {
         to_char(min(tgl_catat), 'YYYY-MM-DD') as min_tgl,
         to_char(max(tgl_catat), 'YYYY-MM-DD') as max_tgl
       FROM cater_baca_meter
-      WHERE thbl = ${activeThbl}
+      WHERE thbl = ${activeThbl} AND ${rawCaterCond}
     `);
 
     const yr = activeThbl.slice(0, 4);
@@ -851,16 +995,17 @@ export class CaterProgressService {
     const maxDayDb = rangeRow?.max_tgl ? parseInt(rangeRow.max_tgl.slice(8, 10), 10) : 20;
     const totalHariSiklus = Math.max(20, maxDayDb);
 
-    // Bangun deret kalender utuh lengkap dari tanggal 1 s.d. totalHariSiklus (tidak ada tanggal yang di-skip)
     const dates: string[] = [];
     for (let day = 1; day <= totalHariSiklus; day++) {
       dates.push(`${yr}-${mo}-${String(day).padStart(2, "0")}`);
     }
 
-    // 2. Ambil data ringkasan tiap petugas & sesi harian secara paralel (tanpa cartesian join pelanggan x daftar_catat)
     const [officersList, ruteRows, bacaRows, sessionRows] = await Promise.all([
       db.execute<{ id: string; nama: string }>(sql`
-        SELECT id, nama FROM petugas_cater WHERE id != '-' ORDER BY nama ASC
+        SELECT id, nama
+        FROM petugas_cater
+        WHERE id != '-' AND ${rawPetugasCond}
+        ORDER BY nama ASC
       `),
       db.execute<{
         petugas_id: string;
@@ -894,7 +1039,7 @@ export class CaterProgressService {
         FROM rute_cater r
         LEFT JOIN pel_per_rute p ON r.kode = p.rute_kode
         LEFT JOIN dpm_per_rute d ON r.kode = d.rute_kode
-        WHERE r.pencatat_default IS NOT NULL
+        WHERE r.pencatat_default IS NOT NULL AND ${rawRuteCond}
         GROUP BY r.pencatat_default
       `),
       db.execute<{ petugas_id: string; total_baca: number }>(sql`
@@ -902,7 +1047,7 @@ export class CaterProgressService {
           petugas_id,
           count(id)::int as total_baca
         FROM cater_baca_meter
-        WHERE thbl = ${activeThbl}
+        WHERE thbl = ${activeThbl} AND ${rawCaterCond}
         GROUP BY petugas_id
       `),
       db.execute<{
@@ -921,7 +1066,7 @@ export class CaterProgressService {
           round(coalesce(extract(epoch from (max(c.tgl_catat) - min(c.tgl_catat))) / 60, 0))::int as rentang_menit,
           count(case when c.is_anomali = true then 1 end)::int as anomali
         FROM cater_baca_meter c
-        WHERE c.thbl = ${activeThbl}
+        WHERE c.thbl = ${activeThbl} AND ${rawCaterAliasCond}
         GROUP BY c.petugas_id, to_char(c.tgl_catat, 'YYYY-MM-DD')
       `),
     ]);

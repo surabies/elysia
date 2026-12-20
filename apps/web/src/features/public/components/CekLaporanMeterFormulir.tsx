@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -42,6 +43,7 @@ export function CekLaporanMeterForm({
   nomorAwal,
 }: { nomorAwal?: string } = {}) {
   const [nomor, setNomor] = React.useState(nomorAwal ?? "")
+  const [empatDigitKontak, setEmpatDigitKontak] = React.useState("")
   const [pratinjau, setPratinjau] = React.useState<PelangganPratinjau | null>(
     null
   )
@@ -76,15 +78,27 @@ export function CekLaporanMeterForm({
     }
   }, [])
 
-  async function cari(nomorLangganan: string, periode?: number) {
+  async function cari(
+    nomorLangganan: string,
+    periode?: number,
+    kodeKontak = empatDigitKontak,
+  ) {
     const id = ++pencarianTerbaru.current
     setError(null)
     setPratinjau(null)
+    if (kodeKontak.length !== 4) {
+      setError("Masukkan 4 digit terakhir nomor HP yang terdaftar.")
+      return
+    }
     setPending(true)
     try {
       const targetPeriode =
         periode ?? (Number(pilihanPeriode) || Number(getPeriodeDefault()))
-      const hasil = await cariPelanggan(nomorLangganan, targetPeriode)
+      const hasil = await cariPelanggan(
+        nomorLangganan,
+        targetPeriode,
+        kodeKontak,
+      )
       if (id === pencarianTerbaru.current) {
         setPratinjau(hasil)
         simpanSambunganPerangkat({
@@ -108,13 +122,17 @@ export function CekLaporanMeterForm({
 
   function ubahPeriode(nilai: string) {
     setPilihanPeriode(nilai)
-    if (nomor.length === 11) {
-      void cari(nomor, Number(nilai) || Number(getPeriodeDefault()))
+    if (nomor.length === 11 && empatDigitKontak.length === 4) {
+      void cari(
+        nomor,
+        Number(nilai) || Number(getPeriodeDefault()),
+        empatDigitKontak,
+      )
     }
   }
 
   const cariNomorAwal = React.useEffectEvent(() => {
-    if (!nomorAwal?.trim()) return
+    if (!nomorAwal?.trim() || empatDigitKontak.length !== 4) return
     void cari(
       nomorAwal.trim(),
       Number(pilihanPeriode) || Number(getPeriodeDefault())
@@ -127,10 +145,29 @@ export function CekLaporanMeterForm({
 
   function onNomorChange(digitBaru: string) {
     setNomor(digitBaru)
-    if (digitBaru.length === 11) {
+    if (digitBaru.length === 11 && empatDigitKontak.length === 4) {
       void cari(
         digitBaru,
-        Number(pilihanPeriode) || Number(getPeriodeDefault())
+        Number(pilihanPeriode) || Number(getPeriodeDefault()),
+        empatDigitKontak,
+      )
+    } else {
+      pencarianTerbaru.current++
+      setPratinjau(null)
+      setError(null)
+      setPending(false)
+      setEmpatDigitKontak("")
+    }
+  }
+
+  function onEmpatDigitKontakChange(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 4)
+    setEmpatDigitKontak(digits)
+    if (digits.length === 4 && nomor.length === 11) {
+      void cari(
+        nomor,
+        Number(pilihanPeriode) || Number(getPeriodeDefault()),
+        digits,
       )
     } else {
       pencarianTerbaru.current++
@@ -139,9 +176,9 @@ export function CekLaporanMeterForm({
       setPending(false)
     }
   }
-
   function cekNomorLain() {
     setNomor("")
+    setEmpatDigitKontak("")
     setPratinjau(null)
     setError(null)
   }
@@ -262,6 +299,22 @@ export function CekLaporanMeterForm({
         pending={pending}
         tampilkanTersimpan
       />
+      <div className="space-y-1.5">
+        <Label htmlFor="verifikasi-kontak-laporan">
+          4 digit terakhir nomor HP terdaftar
+        </Label>
+        <Input
+          id="verifikasi-kontak-laporan"
+          value={empatDigitKontak}
+          onChange={(event) => onEmpatDigitKontakChange(event.target.value)}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={4}
+          disabled={pending}
+          placeholder="••••"
+          className="h-11 max-w-40 rounded-xl font-mono tracking-[0.3em]"
+        />
+      </div>
 
       {error && (
         <Alert variant="destructive" className="rounded-2xl">

@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Pindah Rute" }
 
 export default function PindahRutePage() {
-  return <MenuPage href="/master/pindah" />
+  redirect("/pelanggan/mutasi")
 }

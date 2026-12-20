@@ -1,7 +1,7 @@
-import { MenuPage } from "@/components/layout/index"
+import { redirect } from "next/navigation"
 
 export const metadata = { title: "Lap. Selisih Hari" }
 
 export default function Page() {
-  return <MenuPage href="/laporan/selisih-hari" />
+  redirect("/laporan/stand-awal-akhir")
 }

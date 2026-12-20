@@ -12,6 +12,16 @@ interface PercobaanRecord {
 
 const percobaanMap = new Map<string, PercobaanRecord>();
 
+export class PublicLookupError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number
+  ) {
+    super(message);
+    this.name = 'PublicLookupError';
+  }
+}
+
 /**
  * Memeriksa apakah IP + nomorTiket melebihi batas 5 percobaan gagal per 15 menit.
  */

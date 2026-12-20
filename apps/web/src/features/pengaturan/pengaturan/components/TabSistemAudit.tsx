@@ -4,7 +4,7 @@
 'use client';
 
 import * as React from 'react';
-import { Sliders, Volume2, Database, CheckCircle2 } from 'lucide-react';
+import { Sliders, Volume2 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { SistemAuditConfig } from '../types';
+import { DatabaseStatusPanel } from './DatabaseStatusPanel';
 
 interface TabSistemAuditProps {
   config: SistemAuditConfig;
@@ -115,42 +116,9 @@ export function TabSistemAudit({ config, onChange }: TabSistemAuditProps) {
               onCheckedChange={(val) => onChange('suaraAlertAnomali', val)}
             />
           </div>
-
-          {/* Arsitektur Stack Status Telemetry */}
-          <div className="pt-2 border-t border-border/80">
-            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-2.5">
-              <Database className="size-3.5 text-primary" />
-              Telemetri Status Stack Produksi
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
-              <div className="p-3 rounded-md border border-border/80 bg-muted/40">
-                <span className="text-[10px] text-muted-foreground block">Basis Data</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 mt-0.5">
-                  <CheckCircle2 className="size-3" /> PostgreSQL Neon
-                </span>
-              </div>
-              <div className="p-3 rounded-md border border-border/80 bg-muted/40">
-                <span className="text-[10px] text-muted-foreground block">Spasial GIS</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 mt-0.5">
-                  <CheckCircle2 className="size-3" /> PostGIS Active
-                </span>
-              </div>
-              <div className="p-3 rounded-md border border-border/80 bg-muted/40">
-                <span className="text-[10px] text-muted-foreground block">Mesin Tarif</span>
-                <span className="text-foreground font-semibold block mt-0.5">
-                  TagihanEngine 4-Tier
-                </span>
-              </div>
-              <div className="p-3 rounded-md border border-border/80 bg-muted/40">
-                <span className="text-[10px] text-muted-foreground block">Keamanan</span>
-                <span className="text-foreground font-semibold block mt-0.5">
-                  Better-Auth RBAC
-                </span>
-              </div>
-            </div>
-          </div>
         </CardContent>
       </Card>
+      <DatabaseStatusPanel />
     </div>
   );
 }

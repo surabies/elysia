@@ -80,7 +80,7 @@ export function PengaturanView() {
     emailPetugas: 'admin.billing@tirtawening.co.id',
     rolePengguna: 'SUPERADMIN',
     jabatanDinas: 'Administrator Billing & Verifikasi Utama',
-    wilayahDinas: 'WILAYAH_1',
+    wilayahDinas: 'KANTOR_PUSAT',
   };
   const [profilOverrides, setProfilOverrides] = React.useState<
     Partial<ProfilPenggunaConfig>
@@ -180,7 +180,7 @@ export function PengaturanView() {
 
   // Reset Default SOP
   const handleResetDefault = () => {
-    setProfilField('wilayahDinas', 'WILAYAH_1');
+    setProfilField('wilayahDinas', 'KANTOR_PUSAT');
     setCaterConfig({
       radiusGeofence: '50',
       minDurasiPerSL: '15',
