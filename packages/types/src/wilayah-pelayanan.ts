@@ -74,7 +74,10 @@ export interface WilayahScopeContext {
 export function isWilayahPelayananKode(value: unknown): value is WilayahPelayananKode {
   if (typeof value !== 'string') return false;
   const code = value.trim().toUpperCase();
-  return /^[A-Z][A-Z0-9_-]{1,19}$/.test(code) && !['ALL', 'SEMUA', 'KANTOR_PUSAT', 'NONE', 'MULTI_WILAYAH'].includes(code);
+  return (
+    /^[A-Z][A-Z0-9_-]{1,19}$/.test(code) &&
+    !['ALL', 'SEMUA', 'KANTOR_PUSAT', 'NONE', 'MULTI_WILAYAH', 'PW'].includes(code)
+  );
 }
 
 /**
@@ -136,6 +139,13 @@ export function parseWilayahPelayananKodeOrThrow(
 ): WilayahPelayananKode {
   const normalized = normalizeWilayahPelayananKode(raw);
   if (!normalized) {
+    if (String(raw ?? '').trim().toUpperCase() === 'PW') {
+      throw new WilayahValidationError(
+        'Kode PW belum lengkap. Tambahkan nomor, misalnya PW2 atau PW12.',
+        'INVALID_WILAYAH_KODE',
+        400,
+      );
+    }
     throw new WilayahValidationError(
       `Parameter ${fieldName} tidak valid: "${String(raw ?? '')}". Gunakan kode wilayah aktif dari master, mis. PW1 atau PW12.`,
       'INVALID_WILAYAH_KODE',

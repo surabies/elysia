@@ -1012,23 +1012,29 @@ function CustomerMasterImport() {
                     setTargetPw(value as WilayahPelayananKode);
                     resetPreview();
                   }}
-                  placeholder="Contoh: KA, TB, CA, atau PW12"
+                  placeholder="Contoh: PW2, PW12, KA, atau TB"
                   className="max-w-64 font-mono"
                   disabled={isBusy}
                 />
               </div>
+              {targetPw === 'PW' && (
+                <p role="alert" className="text-xs text-(--ds-red-900)">
+                  Kode PW belum lengkap. Tambahkan nomor, misalnya PW2 atau PW12.
+                </p>
+              )}
               {wilayahOptionsError ? (
                 <p role="alert" className="text-xs text-(--ds-red-900)">
                   {wilayahOptionsError}
                 </p>
               ) : wilayahOptionsLoading ? null : wilayahOptions.length === 0 ? (
                 <p role="status" className="text-xs text-muted-foreground">
-                  Tidak ada PW yang tersedia untuk akun ini.
+                  Belum ada PW aktif. Masukkan kode lengkap di atas, misalnya PW2.
                 </p>
               ) : (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  CSV ini hanya untuk satu PW. Kode di isi berkas harus cocok dengan
-                  target; CSV campuran atau PW yang sudah memiliki berkas di batch ditolak.
+                  Daftar hanya menampilkan PW aktif. Untuk PW baru, masukkan kode lengkap:
+                  PW harus diikuti nomor (PW2, PW12); kode PW saja tidak valid. Kode seperti
+                  KA atau TB juga boleh jika itu kode resmi. Target harus cocok dengan CSV.
                 </p>
               )}
               {customerCsv && (

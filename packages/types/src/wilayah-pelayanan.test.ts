@@ -23,6 +23,15 @@ describe('wilayah-pelayanan canonical domain helpers', () => {
     expect(isWilayahPelayananKode('PW12')).toBe(true);
   });
 
+  it('rejects the incomplete PW prefix while accepting complete PW codes', () => {
+    expect(isWilayahPelayananKode('PW')).toBe(false);
+    expect(normalizeWilayahPelayananKode('PW')).toBeNull();
+    expect(() => parseWilayahPelayananKodeOrThrow('PW')).toThrow(
+      'Kode PW belum lengkap',
+    );
+    expect(normalizeWilayahPelayananKode('PW2')).toBe('PW2');
+  });
+
   it('preserves arbitrary region names without converting them to PW codes', () => {
     expect(normalizeWilayahPelayananKode('KA')).toBe('KA');
     expect(normalizeWilayahPelayananKode('TB')).toBe('TB');
