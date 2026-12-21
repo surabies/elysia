@@ -11,17 +11,20 @@ import {
   resolveScopedWilayahList,
 } from '@cater/backend/lib/auth/wilayah-scope';
 import { DAFTAR_BROADCAST_AWAL } from '@/data/broadcast';
-import { ticketingContent, benefitsContent, featureSections } from '@/data/home';
 import type { BroadcastGangguanItem } from '@/types/broadcast';
-import type { LandingSectionsCMS } from '@/types/home';
+import type {
+  LandingImageOverrides,
+  LandingSectionsCMS,
+} from '@/types/home';
+import {
+  applyLandingImageOverrides,
+  DEFAULT_LANDING_CMS,
+  mergeLandingCMSContent,
+} from '@/lib/landing-cms-content';
 
 const KUNCI_LANDING_CMS = 'landing_sections_cms';
 
-export const DEFAULT_LANDING_CMS: LandingSectionsCMS = {
-  ticketing: ticketingContent,
-  benefits: benefitsContent,
-  features: featureSections,
-};
+export { DEFAULT_LANDING_CMS } from '@/lib/landing-cms-content';
 
 function mapDbToItem(row: BroadcastModel): BroadcastGangguanItem {
   const wilayahPelayananKode = normalizeWilayahPelayananKode(
@@ -359,61 +362,74 @@ class BroadcastService {
 
   async getLandingCMS(): Promise<LandingSectionsCMS> {
     try {
-      const [row] = await db
-        .select()
-        .from(pengaturanKonten)
-        .where(eq(pengaturanKonten.kunci, KUNCI_LANDING_CMS))
-        .limit(1);
-
-      if (row && row.nilai && typeof row.nilai === 'object') {
-        const val = row.nilai as Partial<LandingSectionsCMS>;
-        return {
-          ticketing: val.ticketing || DEFAULT_LANDING_CMS.ticketing,
-          benefits: val.benefits || DEFAULT_LANDING_CMS.benefits,
-          features: Array.isArray(val.features) && val.features.length > 0
-            ? val.features
-            : DEFAULT_LANDING_CMS.features,
-        };
-      }
-
-      return DEFAULT_LANDING_CMS;
+      return await this.readLandingCMS();
     } catch (err) {
       console.warn('[LANDING_CMS_GET_WARN]', err);
       return DEFAULT_LANDING_CMS;
     }
   }
 
-  async updateLandingCMS(payload: Partial<LandingSectionsCMS>): Promise<LandingSectionsCMS> {
-    const current = await this.getLandingCMS();
-    const merged: LandingSectionsCMS = {
-      ticketing: payload.ticketing ?? current.ticketing,
-      benefits: payload.benefits ?? current.benefits,
-      features: payload.features ?? current.features,
-    };
+  private async readLandingCMS(): Promise<LandingSectionsCMS> {
+    const [row] = await db
+      .select()
+      .from(pengaturanKonten)
+      .where(eq(pengaturanKonten.kunci, KUNCI_LANDING_CMS))
+      .limit(1);
 
-    try {
-      await db
-        .insert(pengaturanKonten)
-        .values({
-          kunci: KUNCI_LANDING_CMS,
-          nilai: merged,
-          kategori: 'landing_cms',
-          keterangan: 'Konten dinamis seksi Kemudahan Layanan, Keunggulan, dan Fitur Utama Landing Page',
+    return row ? mergeLandingCMSContent(row.nilai) : DEFAULT_LANDING_CMS;
+  }
+
+  async getLandingCMSStrict(): Promise<LandingSectionsCMS> {
+    return this.readLandingCMS();
+  }
+
+  private async persistLandingCMS(value: LandingSectionsCMS): Promise<void> {
+    await db
+      .insert(pengaturanKonten)
+      .values({
+        kunci: KUNCI_LANDING_CMS,
+        nilai: value,
+        kategori: 'landing_cms',
+        keterangan: 'Konten dinamis seksi Kemudahan Layanan, Keunggulan, dan Fitur Utama Landing Page',
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: pengaturanKonten.kunci,
+        set: {
+          nilai: value,
           updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: pengaturanKonten.kunci,
-          set: {
-            nilai: merged,
-            updatedAt: new Date(),
-          },
-        });
+        },
+      });
+  }
+
+  async updateLandingCMS(payload: Partial<LandingSectionsCMS>): Promise<LandingSectionsCMS> {
+    try {
+      const current = await this.readLandingCMS();
+      const merged: LandingSectionsCMS = {
+        ticketing: payload.ticketing ?? current.ticketing,
+        benefits: payload.benefits ?? current.benefits,
+        features: payload.features ?? current.features,
+      };
+      await this.persistLandingCMS(merged);
+      return merged;
     } catch (err) {
       console.error('[LANDING_CMS_UPDATE_ERR]', err);
       throw err;
     }
+  }
 
-    return merged;
+  async updateLandingImages(
+    updates: LandingImageOverrides
+  ): Promise<LandingSectionsCMS> {
+    try {
+      const current = await this.readLandingCMS();
+      const updated = applyLandingImageOverrides(current, updates);
+      await this.persistLandingCMS(updated);
+      return updated;
+    } catch (err) {
+      console.error('[LANDING_CMS_IMAGES_UPDATE_ERR]', err);
+      throw err;
+    }
   }
 
   async resetLandingCMS(): Promise<LandingSectionsCMS> {

@@ -8,11 +8,19 @@ import {
   type ModulFoto,
   type JenisFoto,
 } from "@cater/backend/lib/cloudinary";
+import type { AppRole } from "@cater/db";
 
 const INTERNAL_ONLY_MEDIA_MODULS: ReadonlySet<string> = new Set([
   'cater',
   'gwm',
   'broadcast',
+  'landing',
+]);
+
+const LANDING_MEDIA_UPLOAD_ROLES: ReadonlySet<AppRole> = new Set([
+  'SUPERADMIN',
+  'EXECUTIVE',
+  'STAFF_ADMIN_BILLING',
 ]);
 
 /**
@@ -58,6 +66,16 @@ export const mediaRouter = new Elysia({ prefix: '/media' })
         return {
           success: false,
           error: 'Forbidden: modul media ini khusus petugas internal.',
+        };
+      }
+      if (
+        body.modul === 'landing' &&
+        !userRoles.some((role) => LANDING_MEDIA_UPLOAD_ROLES.has(role))
+      ) {
+        set.status = 403;
+        return {
+          success: false,
+          error: 'Forbidden: unggah gambar landing khusus administrator.',
         };
       }
 
@@ -111,6 +129,7 @@ export const mediaRouter = new Elysia({ prefix: '/media' })
           t.Literal('pengaduan'),
           t.Literal('avatars'),
           t.Literal('broadcast'),
+          t.Literal('landing'),
         ]),
         jenis: t.Union([
           t.Literal('stand'),
@@ -125,6 +144,7 @@ export const mediaRouter = new Elysia({ prefix: '/media' })
           t.Literal('brosur'),
           t.Literal('kegiatan'),
           t.Literal('peta'),
+          t.Literal('konten'),
         ]),
         identifier: t.String({ description: 'NOLG / Nomor Tiket / User ID' }),
         thbl: t.Optional(t.String({ description: 'THBL 6 digit, contoh: 202610' })),

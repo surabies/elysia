@@ -7,3 +7,4 @@ export { PasangBaruView } from './components/PasangBaruView';
 export { CaraBayarView } from './components/CaraBayarView';
 export { TarifAirView } from './components/TarifAirView';
 export { BeritaPengumumanView } from './components/BeritaPengumumanView';
+export { LandingImagesSettingsView } from './components/LandingImagesSettingsView';

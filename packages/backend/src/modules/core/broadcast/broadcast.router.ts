@@ -6,12 +6,27 @@ import {
   assertBroadcastGlobalMutationAllowed,
   assertBroadcastReadableInScope,
 } from "@/server/services/broadcast/broadcast-scope";
+import { InvalidLandingImageOverridesError } from "@/lib/landing-cms-content";
 
 const BROADCAST_ADMIN_ROLES: AppRole[] = [
   'SUPERADMIN',
   'EXECUTIVE',
   'STAFF_ADMIN_BILLING',
 ];
+
+const LandingImageOverrideSchema = t.Union([
+  t.Object({
+    src: t.String({ minLength: 1, maxLength: 2048 }),
+    alt: t.String({ minLength: 1, maxLength: 300 }),
+    publicId: t.String({ minLength: 1, maxLength: 512 }),
+  }),
+  t.Null(),
+]);
+
+const LandingImageOverridesSchema = t.Object({
+  benefits: t.Record(t.String(), LandingImageOverrideSchema),
+  features: t.Record(t.String(), LandingImageOverrideSchema),
+});
 
 export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   .use(authPlugin)
@@ -42,6 +57,62 @@ export const broadcastRouter = new Elysia({ prefix: '/broadcast' })
   .guard({
     requireRole: BROADCAST_ADMIN_ROLES,
   })
+
+  .get('/landing-sections/images', async ({ set }) => {
+    try {
+      const data = await broadcastService.getLandingCMSStrict();
+      return { success: true, data };
+    } catch (err: unknown) {
+      console.error('[LANDING_CMS_IMAGES_GET_ERR]', err);
+      set.status = 500;
+      return {
+        success: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Gagal memuat data gambar landing page.',
+      };
+    }
+  })
+
+  .put(
+    '/landing-sections/images',
+    async ({ body, set, wilayahScope }) => {
+      try {
+        assertBroadcastGlobalMutationAllowed(
+          wilayahScope,
+          'broadcast.landing.images.update'
+        );
+        const data = await broadcastService.updateLandingImages(body);
+        return {
+          success: true,
+          message: 'Gambar landing page berhasil disimpan.',
+          data,
+        };
+      } catch (err: unknown) {
+        const statusCode =
+          err instanceof InvalidLandingImageOverridesError
+            ? 400
+            : typeof err === 'object' &&
+                err !== null &&
+                'statusCode' in err &&
+                typeof err.statusCode === 'number'
+              ? err.statusCode
+              : 500;
+        set.status = statusCode;
+        return {
+          success: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Gagal menyimpan gambar landing page.',
+        };
+      }
+    },
+    {
+      body: LandingImageOverridesSchema,
+    }
+  )
 
   // 3. Ambil semua siaran (Dashboard Admin)
   .get('/', async ({ query, wilayahScope }) => {

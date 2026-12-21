@@ -127,6 +127,7 @@ export const benefitsContent: BenefitsContent = {
     "Dirancang dengan standar keterbukaan informasi publik, verifikasi berjenjang, dan kecepatan respons lapangan.",
   items: [
     {
+      id: "transparansi-tarif",
       title: "Transparansi perhitungan kubikasi pemakaian air tanpa biaya tersembunyi",
       description:
         "Setiap blok progresif pemakaian air (m³), beban tetap, dan pemeliharaan meter dirinci secara terbuka sesuai golongan tarif resmi.",
@@ -141,6 +142,7 @@ export const benefitsContent: BenefitsContent = {
       },
     },
     {
+      id: "lapor-meter",
       title: "Kemudahan lapor mandiri dengan verifikasi foto meteran oleh staf resmi",
       description:
         "Setiap foto stand meter yang dikirim warga diperiksa secara berjenjang oleh verifikator sebelum disahkan menjadi dasar tagihan.",
@@ -155,6 +157,7 @@ export const benefitsContent: BenefitsContent = {
       },
     },
     {
+      id: "reaksi-cepat",
       title: "Tindak lanjut pengaduan kebocoran pipa oleh Tim Reaksi Cepat di lapangan",
       description:
         "Koordinat GPS laporan Anda diteruskan langsung ke regu teknisi terdekat lengkap dengan estimasi SLA dan bukti foto penyelesaian.",

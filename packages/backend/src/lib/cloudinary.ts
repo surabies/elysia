@@ -67,7 +67,8 @@ export type JenisFoto =
   | "banner" // Foto / banner siaran & promo
   | "brosur" // Brosur promosi gebyar
   | "kegiatan" // Dokumentasi tim perbaikan pipa lapangan
-  | "peta"; // Skematik peta zona terdampak
+  | "peta" // Skematik peta zona terdampak
+  | "konten"; // Gambar konten portal landing page
 
 export type ModulFoto =
   | "cater"
@@ -75,7 +76,8 @@ export type ModulFoto =
   | "gwm"
   | "pengaduan"
   | "avatars"
-  | "broadcast";
+  | "broadcast"
+  | "landing";
 
 /**
  * Standarisasi Penamaan File Sesuai Format:

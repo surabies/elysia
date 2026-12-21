@@ -1,6 +1,7 @@
 export interface ImageAsset {
   src: string
   alt: string
+  publicId?: string
 }
 
 export interface CtaLink {
@@ -49,11 +50,13 @@ export interface TicketingContent {
 }
 
 export interface BenefitItem {
+  id: string
   title: string
   description?: string
   metric?: string
   icon: ImageAsset
   image?: ImageAsset
+  imageOverride?: ImageAsset
 }
 
 export interface BenefitsContent {
@@ -75,8 +78,14 @@ export interface FeatureSectionContent {
   highlights?: string[]
   stats?: { label: string; value: string }[]
   media: FeatureMedia
+  imageOverride?: ImageAsset
   mediaPosition: "left" | "right"
   cta?: CtaLink
+}
+
+export interface LandingImageOverrides {
+  benefits: Record<string, ImageAsset | null>
+  features: Record<string, ImageAsset | null>
 }
 
 export interface LandingSectionsCMS {

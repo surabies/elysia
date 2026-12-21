@@ -131,7 +131,7 @@ export function BenefitsSection({ content: initialContent }: BenefitsSectionProp
                       )}
                     >
                       <ImageFrame
-                        image={item.image}
+                        image={item.imageOverride ?? item.image}
                         sizes="(min-width: 1280px) 480px, 100vw"
                         className="h-full w-full object-cover"
                       />

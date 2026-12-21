@@ -24,9 +24,13 @@ interface CloudinaryImageUploaderProps {
   value: string
   publicId?: string
   onChange: (url: string, publicId?: string) => void
-  jenis?: 'banner' | 'brosur' | 'kegiatan' | 'peta'
+  jenis?: 'banner' | 'brosur' | 'kegiatan' | 'peta' | 'konten'
+  modul?: 'broadcast' | 'landing'
   identifier?: string
   rasio?: '16/9' | '4/3' | '1/1' | 'auto'
+  allowManualUrl?: boolean
+  disabled?: boolean
+  onUploadingChange?: (isUploading: boolean) => void
 }
 
 export function CloudinaryImageUploader({
@@ -36,7 +40,11 @@ export function CloudinaryImageUploader({
   publicId,
   onChange,
   jenis = 'banner',
+  modul = 'broadcast',
   identifier = 'broadcast-banner',
+  allowManualUrl = true,
+  disabled = false,
+  onUploadingChange,
 }: CloudinaryImageUploaderProps) {
   const [isUploading, setIsUploading] = React.useState(false)
   const [isDragOver, setIsDragOver] = React.useState(false)
@@ -66,6 +74,7 @@ export function CloudinaryImageUploader({
 
     setErrorMsg(null)
     setIsUploading(true)
+    onUploadingChange?.(true)
 
     try {
       // 1. Baca sebagai Base64 Data URL
@@ -84,7 +93,7 @@ export function CloudinaryImageUploader({
         },
         body: JSON.stringify({
           file: base64Data,
-          modul: 'broadcast',
+          modul,
           jenis,
           identifier: `${identifier}-${Date.now().toString().slice(-4)}`,
         }),
@@ -98,6 +107,14 @@ export function CloudinaryImageUploader({
 
       const uploadedUrl = json.data?.secureUrl || json.data?.url
       const uploadedPublicId = json.data?.publicId
+      if (
+        typeof uploadedUrl !== 'string' ||
+        !uploadedUrl.trim() ||
+        typeof uploadedPublicId !== 'string' ||
+        !uploadedPublicId.trim()
+      ) {
+        throw new Error('Respons upload tidak berisi URL dan ID gambar yang valid.')
+      }
 
       onChange(uploadedUrl, uploadedPublicId)
       toast.success('Foto berhasil diunggah ke Cloudinary CDN!', {
@@ -111,6 +128,7 @@ export function CloudinaryImageUploader({
       })
     } finally {
       setIsUploading(false)
+      onUploadingChange?.(false)
       if (fileInputRef.current) {
         fileInputRef.current.value = ''
       }
@@ -155,15 +173,18 @@ export function CloudinaryImageUploader({
             </p>
           )}
         </div>
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          onClick={() => setModeUrlManual(!modeUrlManual)}
-          className="text-primary h-auto p-0"
-        >
-          {modeUrlManual ? 'Unggah via File Cloudinary' : 'Input URL Manual'}
-        </Button>
+        {allowManualUrl && (
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            onClick={() => setModeUrlManual(!modeUrlManual)}
+            disabled={disabled || isUploading}
+            className="text-primary h-auto p-0"
+          >
+            {modeUrlManual ? 'Unggah via File Cloudinary' : 'Input URL Manual'}
+          </Button>
+        )}
       </div>
 
       {modeUrlManual ? (
@@ -177,6 +198,7 @@ export function CloudinaryImageUploader({
           <Button
             type="button"
             size="sm"
+            disabled={disabled}
             onClick={() => {
               onChange(manualUrlInput.trim())
               toast.success('URL foto diterapkan!')
@@ -233,7 +255,7 @@ export function CloudinaryImageUploader({
                     variant="outline"
                     size="xs"
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploading}
+                    disabled={disabled || isUploading}
                   >
                     <RefreshCw className="size-3" />
                     Ganti
@@ -254,7 +276,7 @@ export function CloudinaryImageUploader({
                     variant="destructive"
                     size="xs"
                     onClick={handleHapusFoto}
-                    disabled={isUploading}
+                    disabled={disabled || isUploading}
                     className="ml-auto"
                   >
                     <Trash2 className="size-3" />
@@ -273,7 +295,7 @@ export function CloudinaryImageUploader({
           }}
           onDragLeave={() => setIsDragOver(false)}
           onDrop={handleDrop}
-          onClick={() => !isUploading && fileInputRef.current?.click()}
+          onClick={() => !disabled && !isUploading && fileInputRef.current?.click()}
           className={`relative cursor-pointer rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
             isDragOver
               ? 'border-primary bg-accent'
@@ -285,6 +307,7 @@ export function CloudinaryImageUploader({
             type="file"
             accept="image/jpeg,image/png,image/webp,image/svg+xml"
             onChange={handleFileChange}
+            disabled={disabled || isUploading}
             className="hidden"
           />
 

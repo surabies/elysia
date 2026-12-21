@@ -18,7 +18,28 @@ interface FeatureSectionProps {
   section: FeatureSectionContent
 }
 
-function FeatureMediaView({ media }: { media: FeatureMedia }) {
+function FeatureMediaView({
+  media,
+  imageOverride,
+}: {
+  media: FeatureMedia
+  imageOverride?: FeatureSectionContent["imageOverride"]
+}) {
+  if (imageOverride) {
+    return (
+      <div className="group relative aspect-16/10 sm:aspect-4/5 overflow-hidden rounded-lg border border-border/80 bg-neutral-950 shadow-none">
+        <Image
+          src={imageOverride.src}
+          alt={imageOverride.alt}
+          fill
+          unoptimized
+          sizes="(min-width: 1280px) 516px, (min-width: 768px) 50vw, 100vw"
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-103"
+        />
+      </div>
+    )
+  }
+
   if (media.type === "mockup") {
     if (media.name === "lapor-meter") {
       return <MockupLaporMeter />
@@ -75,7 +96,7 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
     function applyFromData(featuresList?: FeatureSectionContent[]) {
       if (!Array.isArray(featuresList)) return
       const found = featuresList.find((f) => f.id === initialSection.id)
-      if (found) setSection((prev) => ({ ...prev, ...found }))
+      if (found) setSection(found)
     }
 
     try {
@@ -139,7 +160,7 @@ export function FeatureSection({ section: initialSection }: FeatureSectionProps)
           {/* Kolom Media */}
           <div className="w-full md:w-5/12 lg:w-5/12 shrink-0 overflow-hidden rounded-xl lg:rounded-lg">
             <SwipeRevealMedia>
-              <FeatureMediaView media={media} />
+              <FeatureMediaView media={media} imageOverride={section.imageOverride} />
             </SwipeRevealMedia>
           </div>
 

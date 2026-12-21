@@ -7,7 +7,7 @@
 // 2. PENCATATAN METER (Monitoring, Simulasi, Verifikasi CHN, Foto Meter, Radar Anomali, Rute)
 // 3. TAGIHAN (Laporan DRD, Koreksi Stand, Manual ADD, Tutup Bulan, PBPK)
 // 4. LANGGANAN (Info Pelanggan, Lapor Mandiri, Pengaduan, Mutasi, Tarif, Kontak)
-// 5. SETTING LANDING (Profil & Kontak, Pasang Baru, Cara Bayar, Tarif Air, Berita, Siaran)
+// 5. SETTING LANDING (Profil & Kontak, Konten, Gambar, Pasang Baru, Cara Bayar, Tarif Air, Berita, Siaran)
 // 6. PENGATURAN (Profil Akun, Catat Meter, Verifikasi, Billing, Pengaduan, Sistem, Pengguna, RBAC)
 // ============================================================================
 
@@ -845,6 +845,14 @@ export const navGroups: NavGroup[] = [
           "STAFF_ADMIN_BILLING",
           "VERIFIKATOR_1",
         ],
+      },
+      {
+        title: "Gambar Landing",
+        href: "/setting-landing/gambar",
+        description:
+          "Atur gambar bagian manfaat dan fitur utama halaman landing dengan fallback ke aset bawaan.",
+        keywords: ["gambar landing", "upload gambar", "konten visual", "cloudinary"],
+        roles: ["SUPERADMIN", "EXECUTIVE", "STAFF_ADMIN_BILLING"],
       },
       {
         title: "Pasang Baru",

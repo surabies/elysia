@@ -33,6 +33,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  experimental: {
+    cpus: 2,
+    webpackMemoryOptimizations: true,
+  },
   turbopack: {
     resolveAlias: {
       cn: './src/lib/utils.ts',
