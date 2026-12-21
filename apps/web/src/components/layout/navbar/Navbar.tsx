@@ -5,7 +5,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen } from "lucide-react";
 import { GeistPanelLeft } from "../navigation/sidebar/lib/GeistIcons";
 import { NavbarBreadcrumb } from "./NavbarBreadcrumb";
 import { WilayahPelayananSwitcher } from "./WilayahPelayananSwitcher";
@@ -108,32 +107,18 @@ export function Navbar() {
             <NavbarBreadcrumb />
           </nav>
 
-          <div className="flex min-w-0 items-center justify-self-end gap-1.5">
+          <div className="flex min-w-0 items-center justify-self-end gap-2">
             <WilayahPelayananSwitcher allowAll={!isCapaianPage} />
             <Link
               href="/docs"
               className={cn(
-                "group relative inline-flex h-7 items-center gap-1.5 rounded-full border border-border/80 bg-gradient-to-b from-card to-muted/20 px-2.5 text-xs text-foreground/90 shadow-2xs backdrop-blur-md transition-all duration-200",
-                "hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground hover:shadow-xs",
+                "inline-flex h-8 items-center rounded-md border border-ds-gray-alpha-400 bg-ds-background-100 px-2.5 text-[13px] font-medium leading-none text-ds-gray-1000 transition-colors duration-150",
+                "hover:border-ds-gray-alpha-500 hover:bg-ds-gray-alpha-200",
                 "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               )}
               title="Pusat Dokumentasi & Panduan Aplikasi (Docs)"
             >
-              <span className="relative flex size-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)]" />
-              </span>
-              <BookOpen
-                size={13}
-                strokeWidth={1.75}
-                className="text-muted-foreground transition-colors group-hover:text-foreground"
-              />
-              <span className="font-medium text-[11px] tracking-tight">
-                Dokumentasi
-              </span>
-              <span className="hidden sm:inline-flex items-center rounded border border-border/70 bg-muted/50 px-1 text-[9px] font-mono text-muted-foreground transition-colors group-hover:border-foreground/20 group-hover:text-foreground">
-                Docs
-              </span>
+              Dokumentasi
             </Link>
           </div>
         </div>

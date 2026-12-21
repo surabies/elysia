@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useState, startTransition } from "react";
-import { MapPin } from "lucide-react";
-import {
-  Select,
+import { Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -192,12 +190,8 @@ export function WilayahPelayananSwitcher({
               id="wilayah-pelayanan-switcher"
               size="sm"
               aria-label="Wilayah pelayanan"
-              className="h-8 min-w-24 max-w-36 rounded-md border-border bg-card px-2.5 text-xs text-foreground shadow-none"
+              className="h-8 data-[size=sm]:h-8 w-auto min-w-0 max-w-40 gap-1.5 rounded-md border border-ds-gray-alpha-400 bg-ds-background-100 pl-2.5 pr-2 text-[13px] font-medium leading-none text-ds-gray-1000 shadow-none transition-colors duration-150 hover:border-ds-gray-alpha-500 hover:bg-ds-gray-alpha-200 focus-visible:ring-1 focus-visible:ring-ring [&>svg:last-child]:size-3.5 [&>svg:last-child]:opacity-50"
             >
-              <MapPin
-                aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
-              />
               <SelectValue
                 placeholder={
                   options.length === 0
@@ -208,7 +202,11 @@ export function WilayahPelayananSwitcher({
                 }
               />
             </SelectTrigger>
-            <SelectContent position="popper" align="end">
+            <SelectContent
+              position="popper"
+              align="end"
+              className="min-w-40 rounded-xl border-ds-gray-alpha-400 p-1 shadow-lg [&_[role=option]]:h-8 [&_[role=option]]:rounded-md [&_[role=option]]:text-[13px] [&_[role=option]]:font-normal"
+            >
               {canSelectAll && (
                 <SelectItem value="ALL">Semua PW</SelectItem>
               )}
