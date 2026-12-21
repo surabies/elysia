@@ -257,7 +257,7 @@ export function LandingImagesSettingsView() {
         )}
 
         {cms && !loadError && (
-          <div className="grid items-start gap-4 xl:grid-cols-2">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
             <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
@@ -268,18 +268,20 @@ export function LandingImagesSettingsView() {
                   tiap slide di dalam kartu fitur yang sama.
                 </p>
               </div>
-              <div className="space-y-4">
+              <div className="grid gap-3 md:grid-cols-3">
                 {cms.benefits.items.map((item, index) => {
                   const fallbackSrc = item.image?.src ?? '';
                   return (
                     <div
                       key={item.id}
-                      className="space-y-2 border-t border-border/70 pt-4 first:border-0 first:pt-0"
+                      className="min-w-0 space-y-2 rounded-lg border border-border/70 bg-muted/10 p-3"
                     >
                       <h3 className="text-xs font-semibold text-foreground">
                         Gambar {index + 1}
                       </h3>
-                      <p className="text-xs text-muted-foreground">{item.title}</p>
+                      <p className="line-clamp-2 min-h-8 text-xs text-muted-foreground">
+                        {item.title}
+                      </p>
                       <CloudinaryImageUploader
                         label={`Gambar slide ${index + 1}`}
                         keterangan="Gambar bawaan tetap tampil sampai gambar kustom disimpan."
@@ -289,6 +291,7 @@ export function LandingImagesSettingsView() {
                         jenis="konten"
                         identifier={`benefit-${item.id}`}
                         allowManualUrl={false}
+                        compact
                         hideRemove={!item.imageOverride}
                         removeLabel="Kembali ke bawaan"
                         disabled={isSaving}

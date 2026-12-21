@@ -164,7 +164,7 @@ export async function resolveUserWilayahScope(
   }
 
   const now = new Date();
-  const [scopeRows, pegawaiRows, masterRows, evidenceRows] = await Promise.all([
+  const [scopeRows, pegawaiRows, masterRows] = await Promise.all([
     database
       .select({
         kode: userWilayahPelayananScope.wilayahPelayananKode,
@@ -189,32 +189,14 @@ export async function resolveUserWilayahScope(
       .where(eq(pegawai.userId, userId))
       .limit(1),
     database
-      .select({ kode: wilayahPelayanan.kode, nama: wilayahPelayanan.nama })
+      .select({ kode: wilayahPelayanan.kode })
       .from(wilayahPelayanan)
       .where(eq(wilayahPelayanan.aktif, true)),
-    Promise.all([
-      database.select({ kode: pelanggan.wilayahPelayananKode }).from(pelanggan).limit(5000),
-      database.select({ kode: ruteCater.wilayahPelayananKode }).from(ruteCater).limit(5000),
-      database.select({ kode: wilayahPelayananKelurahan.wilayahPelayananKode }).from(wilayahPelayananKelurahan).limit(5000),
-      database.select({ kode: userWilayahPelayananScope.wilayahPelayananKode }).from(userWilayahPelayananScope).limit(5000),
-    ]),
   ]);
 
   const rawWilayahKerja = pegawaiRows[0]?.wilayahKerja?.trim() ?? null;
-  const evidencedCodes = new Set<string>();
-  for (const evidenceSet of evidenceRows) {
-    for (const row of evidenceSet) {
-      if (row.kode) evidencedCodes.add(row.kode);
-    }
-  }
   const activeMasterPws = new Set(
     masterRows
-      .filter((row) => {
-        const isDefaultSeed =
-          /^PW[1-6]$/.test(row.kode) &&
-          row.nama === `Pelayanan Wilayah ${row.kode.slice(2)}`;
-        return !isDefaultSeed || evidencedCodes.has(row.kode);
-      })
       .map((row) => normalizeWilayahPelayananKode(row.kode))
       .filter((kode): kode is WilayahPelayananKode => Boolean(kode)),
   );
@@ -447,7 +429,7 @@ export async function recordMutasiWilayahAudit(
 }
 
 /**
- * Mengambil daftar master Wilayah Pelayanan dinamis beserta ringkasan statistik riil dari database.
+ * Mengambil wilayah aktif dari master database beserta ringkasan statistik riil.
  * Jika `scope` disertakan dan pengguna bukan lintas-wilayah (`!scope.isCrossWilayah`),
  * daftar opsi otomatis dibatasi hanya ke wilayah dalam `scope.allowedWilayah`.
  */
@@ -465,39 +447,6 @@ export async function listMasterWilayahPelayanan(
     .where(eq(wilayahPelayanan.aktif, true))
     .orderBy(asc(wilayahPelayanan.urutan));
 
-  const [pelCsvEvidence, ruteEvidence, kelEvidence, scopeEvidence] =
-    await Promise.all([
-      database
-        .select({ kode: pelanggan.wilayahPelayananKode })
-        .from(pelanggan)
-        .where(sql`${pelanggan.wilayahPelayananKode} IS NOT NULL`)
-        .limit(5000),
-      database
-        .select({ kode: ruteCater.wilayahPelayananKode })
-        .from(ruteCater)
-        .where(sql`${ruteCater.wilayahPelayananKode} IS NOT NULL`)
-        .limit(5000),
-      database
-        .select({ kode: wilayahPelayananKelurahan.wilayahPelayananKode })
-        .from(wilayahPelayananKelurahan)
-        .limit(5000),
-      database
-        .select({ kode: userWilayahPelayananScope.wilayahPelayananKode })
-        .from(userWilayahPelayananScope)
-        .limit(5000),
-    ]);
-  const evidencedCodes = new Set<string>();
-  for (const row of [...pelCsvEvidence, ...ruteEvidence, ...kelEvidence, ...scopeEvidence]) {
-    if (row.kode) evidencedCodes.add(row.kode);
-  }
-
-  const operationalRows = rows.filter((row) => {
-    const isDefaultSeed =
-      /^PW[1-6]$/.test(row.kode) &&
-      row.nama === `Pelayanan Wilayah ${row.kode.slice(2)}`;
-    return !isDefaultSeed || evidencedCodes.has(row.kode);
-  });
-
   const filteredRows =
     options.onlyAllowedForScope &&
     options.scope &&
@@ -505,7 +454,7 @@ export async function listMasterWilayahPelayanan(
       ? rows.filter((r) =>
           options.scope!.allowedWilayah.includes(r.kode as WilayahPelayananKode)
         )
-      : operationalRows;
+      : rows;
 
   if (!options.includeStats) {
     return filteredRows.map((r) => ({

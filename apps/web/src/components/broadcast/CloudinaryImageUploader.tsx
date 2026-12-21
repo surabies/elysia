@@ -29,6 +29,7 @@ interface CloudinaryImageUploaderProps {
   identifier?: string
   rasio?: '16/9' | '4/3' | '1/1' | 'auto'
   allowManualUrl?: boolean
+  compact?: boolean
   hideRemove?: boolean
   removeLabel?: string
   disabled?: boolean
@@ -45,6 +46,7 @@ export function CloudinaryImageUploader({
   modul = 'broadcast',
   identifier = 'broadcast-banner',
   allowManualUrl = true,
+  compact = false,
   hideRemove = false,
   removeLabel = 'Hapus',
   disabled = false,
@@ -228,8 +230,16 @@ export function CloudinaryImageUploader({
       ) : value ? (
         <Card className="overflow-hidden border-border bg-card">
           <CardContent className="p-3">
-            <div className="flex flex-col sm:flex-row items-center gap-3">
-              <div className="relative w-full sm:w-40 h-28 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
+            <div
+              className={`flex ${
+                compact ? 'flex-col' : 'flex-col sm:flex-row'
+              } items-center gap-3`}
+            >
+              <div
+                className={`relative w-full ${
+                  compact ? 'h-24' : 'sm:w-40 h-28'
+                } shrink-0 overflow-hidden rounded-md border border-border bg-muted`}
+              >
                 <Image
                   src={value}
                   alt="Pratinjau Foto"
@@ -267,7 +277,7 @@ export function CloudinaryImageUploader({
                   {value}
                 </p>
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button
                     type="button"
                     variant="outline"

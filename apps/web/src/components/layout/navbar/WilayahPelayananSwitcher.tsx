@@ -124,16 +124,26 @@ export function WilayahPelayananSwitcher({
     };
   }, []);
 
-  const resolvedWilayah =
-    scope?.selectedWilayah ??
-    (scope?.isCrossWilayah
-      ? "ALL"
-      : scope?.primaryWilayah ?? options[0]?.kode ?? "");
-  const selectedWilayah =
-    !allowAll && resolvedWilayah === "ALL" ? "" : resolvedWilayah;
   const canSelectAll =
     allowAll &&
+    options.length > 1 &&
     (Boolean(scope?.isCrossWilayah) || (scope?.allowedWilayah.length ?? 0) > 1);
+  const defaultWilayah =
+    options.length === 0
+      ? ""
+      : scope?.isCrossWilayah
+        ? allowAll && options.length === 1
+          ? options[0]!.kode
+          : "ALL"
+        : scope?.primaryWilayah ?? options[0]?.kode ?? "";
+  const resolvedWilayah =
+    scope?.selectedWilayah === "ALL" && !canSelectAll
+      ? allowAll
+        ? defaultWilayah
+        : "ALL"
+      : scope?.selectedWilayah ?? defaultWilayah;
+  const selectedWilayah =
+    !allowAll && resolvedWilayah === "ALL" ? "" : resolvedWilayah;
 
   function handleChange(value: string) {
     if (value === "ALL" && !allowAll) return;
@@ -188,7 +198,15 @@ export function WilayahPelayananSwitcher({
                 aria-hidden="true"
                 className="size-3.5 text-muted-foreground"
               />
-              <SelectValue placeholder={allowAll ? "Wilayah" : "Pilih PW"} />
+              <SelectValue
+                placeholder={
+                  options.length === 0
+                    ? "Tidak ada wilayah"
+                    : allowAll
+                      ? "Wilayah"
+                      : "Pilih PW"
+                }
+              />
             </SelectTrigger>
             <SelectContent position="popper" align="end">
               {canSelectAll && (
