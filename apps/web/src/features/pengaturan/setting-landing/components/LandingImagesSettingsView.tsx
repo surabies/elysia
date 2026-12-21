@@ -193,14 +193,16 @@ export function LandingImagesSettingsView() {
       <div className="space-y-6">
         <SettingLandingHeader
           title="Gambar Konten Landing Page"
-          description="Atur gambar yang tampil pada bagian manfaat dan fitur utama halaman depan. Gambar bawaan tetap digunakan sampai Anda mengunggah penggantinya."
+          description="Pengaturan internal untuk mengubah gambar pada section yang sudah tampil di landing page publik. Halaman atau section baru tidak dibuat dari sini."
           badge="CMS Gambar Landing"
         />
 
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">
-          Hapus gambar kustom untuk kembali ke aset bawaan. Pada fitur lapor meter
-          dan pengaduan, tampilan mockup interaktif tetap digunakan jika belum ada
-          gambar kustom.
+          Unggahan di sini hanya mengganti media visual pada section landing
+          publik yang judulnya sama; teks dan tombol section tidak berubah.
+          Gambar bawaan tetap tampil sebelum gambar kustom disimpan. Untuk
+          Pelaporan Stand Meter dan Pengaduan, mockup publik tetap tampil jika
+          belum ada gambar pengganti.
         </div>
 
         {isLoading && (
@@ -279,11 +281,11 @@ export function LandingImagesSettingsView() {
             <section className="space-y-4">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
-                  Gambar Fitur Utama
+                  Media Section Landing Publik
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Gambar kustom menggantikan gambar atau mockup bawaan hanya pada
-                  section yang dipilih.
+                  Pilih gambar untuk mengganti media visual pada section publik
+                  yang sudah ada. Konten section tidak diduplikasi.
                 </p>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
@@ -302,8 +304,16 @@ export function LandingImagesSettingsView() {
                           : 'Mockup interaktif bawaan tetap tampil selama belum ada gambar kustom.'}
                       </p>
                       <CloudinaryImageUploader
-                        label="Gambar fitur"
-                        keterangan="Menghapus gambar kustom akan mengembalikan tampilan bawaan."
+                        label={
+                          fallbackSrc
+                            ? 'Gambar pengganti (opsional)'
+                            : 'Gambar pengganti mockup (opsional)'
+                        }
+                        keterangan={
+                          fallbackSrc
+                            ? 'Hapus gambar kustom untuk kembali ke gambar bawaan landing.'
+                            : 'Tanpa gambar kustom, mockup interaktif di landing publik tetap tampil.'
+                        }
                         value={section.imageOverride?.src ?? fallbackSrc}
                         publicId={section.imageOverride?.publicId}
                         modul="landing"
