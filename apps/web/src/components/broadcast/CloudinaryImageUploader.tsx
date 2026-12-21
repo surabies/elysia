@@ -162,6 +162,16 @@ export function CloudinaryImageUploader({
 
   return (
     <div className="space-y-2">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/svg+xml"
+        onChange={handleFileChange}
+        disabled={disabled || isUploading}
+        aria-label={`Pilih gambar untuk ${label}`}
+        className="hidden"
+      />
+
       <div className="flex items-center justify-between">
         <div>
           <label className="text-xs font-medium text-foreground">
@@ -302,15 +312,6 @@ export function CloudinaryImageUploader({
               : 'border-border hover:border-primary/60 hover:bg-muted/50'
           } ${isUploading ? 'opacity-70 pointer-events-none' : ''}`}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/svg+xml"
-            onChange={handleFileChange}
-            disabled={disabled || isUploading}
-            className="hidden"
-          />
-
           <div className="flex flex-col items-center justify-center gap-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               {isUploading ? (
