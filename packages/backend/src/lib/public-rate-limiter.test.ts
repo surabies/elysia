@@ -39,4 +39,18 @@ describe("public lookup attempt limit", () => {
     expect(cekBatasPercobaan(ip, nolg).boleh).toBe(false);
     resetPercobaan(ip, nolg);
   });
+
+  it("limits attempts for a ticket even when the source IP changes", () => {
+    const ticket = `TEST-${crypto.randomUUID()}`;
+
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const ip = `rotated-${attempt}`;
+      expect(cekBatasPercobaan(ip, ticket).boleh).toBe(true);
+      catatKegagalanPercobaan(ip, ticket);
+    }
+
+    expect(cekBatasPercobaan("another-ip", ticket).boleh).toBe(false);
+    resetPercobaan("another-ip", ticket);
+    expect(cekBatasPercobaan("another-ip", ticket).boleh).toBe(true);
+  });
 });

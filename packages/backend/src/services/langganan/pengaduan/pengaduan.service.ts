@@ -89,6 +89,8 @@ export interface UbahStatusPengaduanInput {
   pengaduanId: string;
   statusKe: StatusPengaduan;
   catatan?: string;
+  ratingKepuasan?: number;
+  komentarKepuasan?: string;
   fotoPenyelesaianUrl?: string;
   petugasId?: string | null;
   sumberAksi?: 'STAF' | 'PELAPOR' | 'OTOMATIS';
@@ -186,7 +188,6 @@ export class PengaduanService {
     scope: WilayahScopeContext | undefined,
     contextLabel: string
   ) {
-    if (!scope) return;
     const pw = await this.resolveTicketWilayah(row);
     assertScopedRecordAccess(
       scope,
@@ -733,6 +734,21 @@ export class PengaduanService {
     const statusKe = input.statusKe;
     const sumberAksi = input.sumberAksi ?? 'STAF';
 
+    if (input.ratingKepuasan !== undefined) {
+      if (
+        statusKe !== 'DITUTUP' ||
+        sumberAksi !== 'PELAPOR' ||
+        !Number.isInteger(input.ratingKepuasan) ||
+        input.ratingKepuasan < 1 ||
+        input.ratingKepuasan > 5
+      ) {
+        throw new ValidationError('Rating hanya dapat dikirim bersama konfirmasi pelapor dan harus bernilai 1 hingga 5.');
+      }
+      if (row.ratingKepuasan !== null && row.ratingKepuasan > 0) {
+        throw new ValidationError('Pengaduan ini sudah pernah dinilai sebelumnya.');
+      }
+    }
+
     // B6: Verifikasi wewenang role internal
     if (sumberAksi === 'STAF' && input.aktor?.role) {
       const aksi = tentukanAksiDariStatus(statusKe);
@@ -817,6 +833,12 @@ export class PengaduanService {
         ...transisi.patch,
       };
 
+      if (input.ratingKepuasan !== undefined) {
+        updateData.ratingKepuasan = input.ratingKepuasan;
+        updateData.komentarKepuasan = input.komentarKepuasan ?? null;
+        updateData.ratingAt = new Date();
+      }
+
       if (statusKe === 'SELESAI') {
         updateData.catatanPenyelesaian = input.catatan;
         updateData.fotoPenyelesaianUrl = processedFotoPenyelesaian;
@@ -828,7 +850,15 @@ export class PengaduanService {
       const [updated] = await tx
         .update(pengaduan)
         .set(updateData)
-        .where(and(eq(pengaduan.id, row.id), eq(pengaduan.status, statusDari)))
+        .where(
+          and(
+            eq(pengaduan.id, row.id),
+            eq(pengaduan.status, statusDari),
+            ...(input.ratingKepuasan !== undefined
+              ? [isNull(pengaduan.ratingKepuasan)]
+              : [])
+          )
+        )
         .returning();
 
       if (!updated) {
@@ -847,6 +877,20 @@ export class PengaduanService {
         fotoUrl: processedFotoPenyelesaian,
         isPublik: true,
       });
+
+      if (input.ratingKepuasan !== undefined) {
+        await tx.insert(riwayatPengaduan).values({
+          pengaduanId: row.id,
+          aksi: 'DINILAI',
+          statusDari: statusKe,
+          statusKe,
+          petugasId: validPetugasId,
+          catatan: input.komentarKepuasan
+            ? `Penilaian bintang ${input.ratingKepuasan}: ${input.komentarKepuasan}`
+            : `Penilaian kepuasan bintang ${input.ratingKepuasan}.`,
+          isPublik: true,
+        });
+      }
 
       return updated;
     });
@@ -878,7 +922,7 @@ export class PengaduanService {
     }
 
     return db.transaction(async (tx) => {
-      await tx
+      const [updated] = await tx
         .update(pengaduan)
         .set({
           ratingKepuasan: rating,
@@ -886,7 +930,18 @@ export class PengaduanService {
           ratingAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(pengaduan.id, row.id));
+        .where(
+          and(
+            eq(pengaduan.id, row.id),
+            isNull(pengaduan.ratingKepuasan),
+            inArray(pengaduan.status, ['SELESAI', 'DITUTUP'])
+          )
+        )
+        .returning({ id: pengaduan.id });
+
+      if (!updated) {
+        throw new ConflictError('Rating sudah tercatat atau tiket tidak lagi dapat dinilai.');
+      }
 
       await tx.insert(riwayatPengaduan).values({
         pengaduanId: row.id,

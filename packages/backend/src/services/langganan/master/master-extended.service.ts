@@ -21,6 +21,7 @@ import {
 } from '@cater/db';
 import { hashPassword } from 'better-auth/crypto';
 import {
+  DEFAULT_CROSS_WILAYAH_ROLES,
   WilayahValidationError,
   normalizeWilayahPelayananKode,
   parseWilayahPelayananKodeOrThrow,
@@ -83,6 +84,37 @@ function resolveUserScopePws(
     return { targetPws: [fromWk], primaryPw: fromWk };
   }
   return { targetPws: [], primaryPw: null };
+}
+
+function assertTargetUserScopeAccessible(
+  scope: WilayahScopeContext | undefined,
+  wilayahKerja: string | null | undefined,
+  targetPws: WilayahPelayananKode[],
+  contextLabel: string,
+  targetRoles: readonly string[] = []
+): void {
+  if (!scope) {
+    assertScopedRecordAccess(scope, null, 'Pengguna target', contextLabel);
+    return;
+  }
+  if (scope.isCrossWilayah) return;
+  if (
+    targetRoles.some((role) =>
+      (DEFAULT_CROSS_WILAYAH_ROLES as readonly string[]).includes(role)
+    )
+  ) {
+    throw new WilayahValidationError(
+      'Akses ditolak: pengguna dengan wewenang lintas-wilayah hanya dapat dikelola oleh akun lintas-wilayah.',
+      'FORBIDDEN_WILAYAH_SCOPE',
+      403
+    );
+  }
+  if (wilayahKerja?.toUpperCase() === 'KANTOR_PUSAT' || targetPws.length === 0) {
+    assertScopedRecordAccess(scope, null, 'Pengguna target', contextLabel);
+  }
+  for (const pw of targetPws) {
+    assertScopedRecordAccess(scope, pw, 'Pengguna target', contextLabel);
+  }
 }
 
 export interface PelangganUrutanItem {
@@ -536,6 +568,55 @@ const DEFAULT_MATRIKS_RBAC: Omit<MatriksHakAksesItem, 'id' | 'updatedAt'>[] = [
 ];
 
 export class MasterExtendedService {
+  async assertUserManagementScope(
+    userId: string,
+    scope: WilayahScopeContext | undefined,
+    contextLabel = 'master.users.permissions'
+  ): Promise<void> {
+    const now = new Date();
+    const [pegawaiRows, scopeRows, targetRoleRows] = await Promise.all([
+      db
+        .select({ wilayahKerja: pegawai.wilayahKerja })
+        .from(pegawai)
+        .where(eq(pegawai.userId, userId))
+        .limit(1),
+      db
+        .select({ kode: userWilayahPelayananScope.wilayahPelayananKode })
+        .from(userWilayahPelayananScope)
+        .where(
+          and(
+            eq(userWilayahPelayananScope.userId, userId),
+            lte(userWilayahPelayananScope.validFrom, now),
+            or(
+              isNull(userWilayahPelayananScope.validTo),
+              gt(userWilayahPelayananScope.validTo, now)
+            )
+          )
+        ),
+      db
+        .select({ role: userRoles.role })
+        .from(userRoles)
+        .where(eq(userRoles.userId, userId)),
+    ]);
+    const wilayahKerja = pegawaiRows[0]?.wilayahKerja ?? null;
+    const explicitPws = Array.from(
+      new Set(
+        scopeRows
+          .map((row) => normalizeWilayahPelayananKode(row.kode))
+          .filter((pw): pw is WilayahPelayananKode => Boolean(pw))
+      )
+    );
+    const derivedPw = normalizeWilayahPelayananKode(wilayahKerja);
+    const targetPws = explicitPws.length > 0 ? explicitPws : derivedPw ? [derivedPw] : [];
+    assertTargetUserScopeAccessible(
+      scope,
+      wilayahKerja,
+      targetPws,
+      contextLabel,
+      targetRoleRows.map((row) => row.role)
+    );
+  }
+
   /**
    * 1. Mengambil urutan jalan pembacaan meter pelanggan dalam satu rute
    */
@@ -1008,12 +1089,26 @@ export class MasterExtendedService {
     });
 
     return mapped.filter((item) => {
+      if (
+        !options?.scope?.isCrossWilayah &&
+        item.wilayahKerja?.toUpperCase() === 'KANTOR_PUSAT'
+      ) {
+        return false;
+      }
+      if (
+        !options?.scope?.isCrossWilayah &&
+        (item.roles ?? []).some((role) =>
+          (DEFAULT_CROSS_WILAYAH_ROLES as readonly string[]).includes(role)
+        )
+      ) {
+        return false;
+      }
       if (filterKantorPusatOnly) {
         return item.wilayahKerja?.toUpperCase() === 'KANTOR_PUSAT';
       }
       if (effectivePws !== null) {
         const pws = item.wilayahScopes ?? [];
-        return pws.some((pw) => effectivePws!.includes(pw));
+        return pws.length > 0 && pws.every((pw) => effectivePws!.includes(pw));
       }
       return true;
     });
@@ -1041,7 +1136,7 @@ export class MasterExtendedService {
     }
   ) {
     const now = new Date();
-    const [existingPegRows, existingScopeRows] = await Promise.all([
+    const [existingPegRows, existingScopeRows, existingRoleRows] = await Promise.all([
       db
         .select({
           id: pegawai.id,
@@ -1066,6 +1161,10 @@ export class MasterExtendedService {
             )
           )
         ),
+      db
+        .select({ role: userRoles.role })
+        .from(userRoles)
+        .where(eq(userRoles.userId, userId)),
     ]);
 
     const existingPeg = existingPegRows[0] ?? null;
@@ -1084,22 +1183,22 @@ export class MasterExtendedService {
       oldExplicitPws.length > 0 ? oldExplicitPws : derivedOldPw ? [derivedOldPw] : [];
     oldPrimaryPw = oldPrimaryPw ?? oldPws[0] ?? null;
 
-    if (options?.scope && !options.scope.isCrossWilayah) {
-      if (oldWilayahKerja?.toUpperCase() === 'KANTOR_PUSAT') {
-        throw new WilayahValidationError(
-          'Akses ditolak: akun wilayah tidak diizinkan mengubah pengguna Kantor Pusat.',
-          'FORBIDDEN_WILAYAH_SCOPE',
-          403
-        );
-      }
-      if (oldPws.length === 0 || !oldPws.some((pw) => options.scope!.allowedWilayah.includes(pw))) {
-        assertScopedRecordAccess(
-          options.scope,
-          oldPrimaryPw,
-          'Pengguna target',
-          'master.users.update'
-        );
-      }
+    assertTargetUserScopeAccessible(
+      options?.scope,
+      oldWilayahKerja,
+      oldPws,
+      'master.users.update',
+      existingRoleRows.map((row) => row.role)
+    );
+    if (
+      !options?.scope?.isCrossWilayah &&
+      (DEFAULT_CROSS_WILAYAH_ROLES as readonly string[]).includes(newRole)
+    ) {
+      throw new WilayahValidationError(
+        'Akses ditolak: hanya akun lintas-wilayah yang dapat memberikan role lintas-wilayah.',
+        'FORBIDDEN_WILAYAH_SCOPE',
+        403
+      );
     }
 
     const shouldSyncWilayah =
@@ -1288,6 +1387,25 @@ export class MasterExtendedService {
     }
 
     const { targetPws, primaryPw } = resolveUserScopePws(wilayahKerja, input.wilayahScopes);
+    const requestedRoles = new Set([input.role, ...(input.roles ?? [])]);
+    if (
+      !options?.scope?.isCrossWilayah &&
+      Array.from(requestedRoles).some((role) =>
+        (DEFAULT_CROSS_WILAYAH_ROLES as readonly string[]).includes(role)
+      )
+    ) {
+      throw new WilayahValidationError(
+        'Akses ditolak: hanya akun lintas-wilayah yang dapat membuat pengguna dengan role lintas-wilayah.',
+        'FORBIDDEN_WILAYAH_SCOPE',
+        403
+      );
+    }
+    assertTargetUserScopeAccessible(
+      options?.scope,
+      wilayahKerja,
+      targetPws,
+      'master.users.create'
+    );
     for (const pw of targetPws) {
       assertScopedRecordAccess(
         options?.scope,

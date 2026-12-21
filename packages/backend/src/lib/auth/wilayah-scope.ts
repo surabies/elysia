@@ -277,8 +277,12 @@ export function resolveScopedWilayahList(
   try {
     if (!scope) {
       const parsed = parseWilayahFilterParam(requestedPw);
-      if (!parsed || parsed === 'ALL') return null;
-      return [parsed];
+      if (parsed === undefined) return [];
+      throw new WilayahValidationError(
+        'Akses ditolak: cakupan wilayah pengguna tidak tersedia.',
+        'FORBIDDEN_WILAYAH_SCOPE',
+        403
+      );
     }
     return resolveEffectiveWilayahFilter(scope, requestedPw);
   } catch (err) {
@@ -337,8 +341,14 @@ export function assertScopedRecordAccess(
   resourceLabel = 'Data',
   contextLabel = 'record_access'
 ): void {
-  if (!scope) return;
   try {
+    if (!scope) {
+      throw new WilayahValidationError(
+        'Akses ditolak: cakupan wilayah pengguna tidak tersedia.',
+        'FORBIDDEN_WILAYAH_SCOPE',
+        403
+      );
+    }
     assertRecordWilayahAccessible(scope, recordWilayahRaw, resourceLabel);
   } catch (err) {
     if (err instanceof WilayahValidationError) {
@@ -346,8 +356,8 @@ export function assertScopedRecordAccess(
       console.warn('[WILAYAH_RECORD_DENIED]', {
         context: contextLabel,
         resource: resourceLabel,
-        userId: scope.userId,
-        allowedWilayah: scope.allowedWilayah,
+        userId: scope?.userId ?? null,
+        allowedWilayah: scope?.allowedWilayah ?? [],
         recordWilayah: recordWilayahRaw ?? null,
       });
     }
@@ -369,7 +379,11 @@ export function assertCrossWilayahMutationAllowed(
   const isCrossPw = Boolean(pwLama && pwBaru && pwLama !== pwBaru);
 
   if (!scope) {
-    return { pwLama, pwBaru, isCrossPw };
+    throw new WilayahValidationError(
+      'Akses ditolak: cakupan wilayah pengguna tidak tersedia.',
+      'FORBIDDEN_WILAYAH_SCOPE',
+      403
+    );
   }
 
   if (pwLama) {

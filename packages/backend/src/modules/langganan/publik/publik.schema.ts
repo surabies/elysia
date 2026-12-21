@@ -38,15 +38,20 @@ export const publicCreatePengaduanBodySchema = t.Object({
 
 export const publicRatingPengaduanBodySchema = t.Object({
   rating: t.Number({ minimum: 1, maximum: 5 }),
-  komentar: t.Optional(t.String()),
+  komentar: t.Optional(t.String({ maxLength: 1000 })),
+  nomorTelepon: t.String({ minLength: 8, maxLength: 50 }),
 });
 
 export const publicKonfirmasiPengaduanBodySchema = t.Object({
-  catatan: t.Optional(t.String()),
+  catatan: t.Optional(t.String({ maxLength: 1000 })),
+  nomorTelepon: t.String({ minLength: 8, maxLength: 50 }),
+  rating: t.Optional(t.Number({ minimum: 1, maximum: 5 })),
+  komentar: t.Optional(t.String({ maxLength: 1000 })),
 });
 
 export const publicBukaKembaliPengaduanBodySchema = t.Object({
   alasan: t.String({ minLength: 5 }),
+  nomorTelepon: t.String({ minLength: 8, maxLength: 50 }),
 });
 
 export { detailPengaduanParamsSchema as publicDetailPengaduanParamsSchema };

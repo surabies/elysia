@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   MASTER_WILAYAH_PELAYANAN_SEED,
+  DEFAULT_CROSS_WILAYAH_ROLES,
   WilayahValidationError,
   normalizeWilayahPelayananKode,
   parseWilayahPelayananKodeOrThrow,
@@ -17,6 +18,12 @@ import {
 } from './wilayah-pelayanan';
 
 describe('wilayah-pelayanan canonical domain helpers', () => {
+  it('keeps Direksi and Executive in the cross-wilayah role set', () => {
+    expect(DEFAULT_CROSS_WILAYAH_ROLES).toContain('DIREKSI');
+    expect(DEFAULT_CROSS_WILAYAH_ROLES).toContain('EXECUTIVE');
+    expect(DEFAULT_CROSS_WILAYAH_ROLES).toContain('SUPERADMIN');
+  });
+
   it('supports region expansion beyond the initial PW1-PW6 seed', () => {
     expect(normalizeWilayahPelayananKode('PW7')).toBe('PW7');
     expect(normalizeWilayahPelayananKode('WP 12')).toBe('PW12');
@@ -187,5 +194,24 @@ describe('wilayah-pelayanan canonical domain helpers', () => {
     expect(() => assertRecordWilayahAccessible(pw1User, 'PW2')).toThrow(WilayahValidationError);
     expect(() => assertRecordWilayahAccessible(pw1User, null)).toThrow(WilayahValidationError);
     expect(() => assertRecordWilayahAccessible(hqUser, 'PW5')).not.toThrow();
+  });
+
+  it('denies access when a scoped user has no assigned wilayah', () => {
+    const unassignedUser: WilayahScopeContext = {
+      userId: 'u-unassigned',
+      roles: ['STAFF'],
+      wilayahKerja: null,
+      isCrossWilayah: false,
+      allowedWilayah: [],
+      primaryWilayah: null,
+    };
+
+    expect(resolveEffectiveWilayahFilter(unassignedUser, undefined)).toEqual([]);
+    expect(() => resolveEffectiveWilayahFilter(unassignedUser, 'PW1')).toThrow(
+      WilayahValidationError
+    );
+    expect(() => resolveEffectiveWilayahFilter(unassignedUser, 'ALL')).toThrow(
+      WilayahValidationError
+    );
   });
 });

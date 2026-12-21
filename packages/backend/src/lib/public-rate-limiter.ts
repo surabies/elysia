@@ -11,6 +11,8 @@ interface PercobaanRecord {
 }
 
 const percobaanMap = new Map<string, PercobaanRecord>();
+const percobaanTiketMap = new Map<string, PercobaanRecord>();
+const WINDOW_MS = 15 * 60 * 1000;
 
 export class PublicLookupError extends Error {
   constructor(
@@ -23,7 +25,8 @@ export class PublicLookupError extends Error {
 }
 
 /**
- * Memeriksa apakah IP + nomorTiket melebihi batas 5 percobaan gagal per 15 menit.
+ * Membatasi percobaan berdasarkan IP dan tiket, juga memberi batas gabungan per tiket
+ * agar rotasi atau pemalsuan X-Forwarded-For tidak membuka percobaan tanpa batas.
  */
 export function cekBatasPercobaan(
   ip: string,
@@ -31,23 +34,31 @@ export function cekBatasPercobaan(
 ): { boleh: boolean; sisaDetik?: number } {
   const key = `${ip}:${nomorTiket}`;
   const now = Date.now();
-  const record = percobaanMap.get(key);
+  const records = [
+    { record: percobaanMap.get(key), limit: 5 },
+    { record: percobaanTiketMap.get(nomorTiket), limit: 20 },
+  ];
 
-  if (!record) {
-    return { boleh: true };
-  }
-
-  if (now > record.resetAt) {
-    percobaanMap.delete(key);
-    return { boleh: true };
-  }
-
-  if (record.count >= 5) {
-    const sisaDetik = Math.ceil((record.resetAt - now) / 1000);
-    return { boleh: false, sisaDetik };
+  for (const { record, limit } of records) {
+    if (!record || now > record.resetAt) continue;
+    if (record.count >= limit) {
+      return {
+        boleh: false,
+        sisaDetik: Math.ceil((record.resetAt - now) / 1000),
+      };
+    }
   }
 
   return { boleh: true };
+}
+
+function catatPercobaan(map: Map<string, PercobaanRecord>, key: string, now: number): void {
+  const record = map.get(key);
+  if (!record || now > record.resetAt) {
+    map.set(key, { count: 1, resetAt: now + WINDOW_MS });
+  } else {
+    record.count++;
+  }
 }
 
 /**
@@ -56,14 +67,8 @@ export function cekBatasPercobaan(
 export function catatKegagalanPercobaan(ip: string, nomorTiket: string): void {
   const key = `${ip}:${nomorTiket}`;
   const now = Date.now();
-  const windowMs = 15 * 60 * 1000; // 15 menit
-  const record = percobaanMap.get(key);
-
-  if (!record || now > record.resetAt) {
-    percobaanMap.set(key, { count: 1, resetAt: now + windowMs });
-  } else {
-    record.count++;
-  }
+  catatPercobaan(percobaanMap, key, now);
+  catatPercobaan(percobaanTiketMap, nomorTiket, now);
 }
 
 /**
@@ -71,6 +76,7 @@ export function catatKegagalanPercobaan(ip: string, nomorTiket: string): void {
  */
 export function resetPercobaan(ip: string, nomorTiket: string): void {
   percobaanMap.delete(`${ip}:${nomorTiket}`);
+  percobaanTiketMap.delete(nomorTiket);
 }
 
 /**

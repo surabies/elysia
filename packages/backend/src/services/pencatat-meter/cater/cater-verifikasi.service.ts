@@ -670,7 +670,6 @@ export class CaterVerifikasiService {
     scope: WilayahScopeContext | undefined,
     contextLabel: string
   ) {
-    if (!scope) return;
     let pw = cater.wilayahPelayananKode;
     if (!pw) {
       const [pel] = await db

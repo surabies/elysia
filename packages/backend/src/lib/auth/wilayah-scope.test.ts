@@ -2,8 +2,10 @@ import { describe, expect, it } from 'bun:test';
 import type { DBExecutor } from '@cater/db';
 import {
   listMasterWilayahPelayanan,
+  resolveScopedWilayahList,
   resolveUserWilayahScope,
 } from './wilayah-scope';
+import { WilayahValidationError } from '@cater/types';
 
 function createDatabase(results: unknown[][]): DBExecutor {
   let resultIndex = 0;
@@ -28,6 +30,27 @@ function createDatabase(results: unknown[][]): DBExecutor {
 }
 
 describe('dynamic wilayah scope options', () => {
+  it('restores automatic cross-wilayah access for internal Kantor Pusat employees', async () => {
+    const scope = await resolveUserWilayahScope(
+      'user-hq',
+      ['STAFF'],
+      createDatabase([[], [{ wilayahKerja: 'KANTOR_PUSAT' }], [{ kode: 'PW1' }]])
+    );
+
+    expect(scope.isCrossWilayah).toBe(true);
+    expect(scope.allowedWilayah).toEqual(['PW1']);
+  });
+
+  it('fails closed when a service has no wilayah scope', () => {
+    expect(resolveScopedWilayahList(undefined)).toEqual([]);
+    expect(() => resolveScopedWilayahList(undefined, 'PW1')).toThrow(
+      WilayahValidationError
+    );
+    expect(() => resolveScopedWilayahList(undefined, 'ALL')).toThrow(
+      WilayahValidationError
+    );
+  });
+
   it('includes an active PW5 master row without requiring separate evidence rows', async () => {
     const pw5 = {
       kode: 'PW5',

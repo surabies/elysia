@@ -39,6 +39,7 @@ export function AksiPelapor({
   const [hoverRating, setHoverRating] = React.useState(0)
   const [komentar, setKomentar] = React.useState("")
   const [alasan, setAlasan] = React.useState("")
+  const [nomorTelepon, setNomorTelepon] = React.useState("")
   const [pending, setPending] = React.useState(false)
   const [pesanError, setPesanError] = React.useState<string | null>(null)
 
@@ -69,6 +70,20 @@ export function AksiPelapor({
   if (mode === "nilai") {
     return (
       <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Nomor HP yang digunakan saat melapor
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={50}
+            value={nomorTelepon}
+            onChange={(event) => setNomorTelepon(event.target.value)}
+            disabled={pending}
+            className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Nomor HP pelapor"
+          />
+        </label>
         <p className="text-sm font-medium">
           Seberapa puas Anda dengan penanganannya?
         </p>
@@ -118,10 +133,11 @@ export function AksiPelapor({
           <Button
             type="button"
             className="flex-1"
-            disabled={pending || rating === 0}
+            disabled={pending || rating === 0 || nomorTelepon.trim().length < 8}
             onClick={() =>
               jalankan(() =>
                 konfirmasiTiket(nomorTiket, {
+                  nomorTelepon: nomorTelepon.trim(),
                   rating,
                   komentar: komentar.trim() || undefined,
                 })
@@ -147,6 +163,20 @@ export function AksiPelapor({
   if (mode === "buka") {
     return (
       <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          Nomor HP yang digunakan saat melapor
+          <input
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={50}
+            value={nomorTelepon}
+            onChange={(event) => setNomorTelepon(event.target.value)}
+            disabled={pending}
+            className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Nomor HP pelapor"
+          />
+        </label>
         <p className="text-sm font-medium">Apa yang masih bermasalah?</p>
         <Textarea
           rows={3}
@@ -167,10 +197,17 @@ export function AksiPelapor({
             type="button"
             variant="destructive"
             className="flex-1"
-            disabled={pending || alasan.trim().length < 10}
+            disabled={
+              pending ||
+              alasan.trim().length < 10 ||
+              nomorTelepon.trim().length < 8
+            }
             onClick={() =>
               jalankan(() =>
-                bukaKembaliTiket(nomorTiket, { alasan: alasan.trim() })
+                bukaKembaliTiket(nomorTiket, {
+                  alasan: alasan.trim(),
+                  nomorTelepon: nomorTelepon.trim(),
+                })
               )
             }
           >

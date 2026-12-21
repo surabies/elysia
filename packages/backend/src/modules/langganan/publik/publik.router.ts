@@ -23,7 +23,47 @@ import {
 import {
   samarkanNama,
   PublicLookupError,
+  cekBatasPercobaan,
+  catatKegagalanPercobaan,
+  resetPercobaan,
+  verifikasiNomorTelepon,
 } from "@cater/backend/lib/public-rate-limiter";
+
+async function verifikasiPelaporTiket(
+  nomorTiket: string,
+  nomorTelepon: string,
+  request: Request
+) {
+  const ip = (request.headers.get('x-forwarded-for') ?? 'unknown')
+    .split(',')[0]
+    .trim() || 'unknown';
+  const batas = cekBatasPercobaan(ip, nomorTiket);
+  if (!batas.boleh) {
+    throw new PublicLookupError(
+      `Terlalu banyak percobaan verifikasi. Coba lagi dalam ${batas.sisaDetik} detik.`,
+      429
+    );
+  }
+
+  let detail;
+  try {
+    detail = await pengaduanService.getDetailPengaduan(nomorTiket, false);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('tidak ditemukan')) {
+      catatKegagalanPercobaan(ip, nomorTiket);
+      throw new PublicLookupError('Verifikasi pelapor gagal.', 403);
+    }
+    throw error;
+  }
+
+  if (!verifikasiNomorTelepon(detail.pengaduan.kontakPelapor, nomorTelepon)) {
+    catatKegagalanPercobaan(ip, nomorTiket);
+    throw new PublicLookupError('Verifikasi pelapor gagal.', 403);
+  }
+
+  resetPercobaan(ip, nomorTiket);
+  return detail;
+}
 
 /**
  * Publik Routes: Menangani endpoint portal publik warga
@@ -225,9 +265,9 @@ const publikRoutes = new Elysia()
   // 7. Rating Kepuasan Pelanggan oleh Pelapor
   .post(
     '/pengaduan/:nomorTiket/rating',
-    async ({ params: { nomorTiket }, body, set }) => {
+    async ({ params: { nomorTiket }, body, request, set }) => {
       try {
-        await pengaduanService.getDetailPengaduan(nomorTiket, false);
+        await verifikasiPelaporTiket(nomorTiket, body.nomorTelepon, request);
         const res = await pengaduanService.beriRating(
           nomorTiket,
           body.rating,
@@ -248,14 +288,20 @@ const publikRoutes = new Elysia()
   // 7b. Konfirmasi Penyelesaian Pengaduan oleh Pelapor (-> DITUTUP, aksi DIKONFIRMASI)
   .post(
     '/pengaduan/:nomorTiket/konfirmasi',
-    async ({ params: { nomorTiket }, body, set }) => {
+    async ({ params: { nomorTiket }, body, request, set }) => {
       try {
-        const result = await pengaduanService.getDetailPengaduan(nomorTiket, false);
+        const result = await verifikasiPelaporTiket(
+          nomorTiket,
+          body.nomorTelepon,
+          request
+        );
         const updated = await pengaduanService.ubahStatusPengaduan({
           pengaduanId: result.pengaduan.id,
           statusKe: 'DITUTUP',
           catatan: body.catatan ?? 'Pelapor mengonfirmasi hasil pekerjaan telah selesai.',
           sumberAksi: 'PELAPOR',
+          ratingKepuasan: body.rating,
+          komentarKepuasan: body.komentar,
         });
 
         return {
@@ -277,9 +323,13 @@ const publikRoutes = new Elysia()
   // 7c. Pembukaan Kembali Pengaduan oleh Pelapor (-> DIBUKA_KEMBALI)
   .post(
     '/pengaduan/:nomorTiket/buka-kembali',
-    async ({ params: { nomorTiket }, body, set }) => {
+    async ({ params: { nomorTiket }, body, request, set }) => {
       try {
-        const result = await pengaduanService.getDetailPengaduan(nomorTiket, false);
+        const result = await verifikasiPelaporTiket(
+          nomorTiket,
+          body.nomorTelepon,
+          request
+        );
         const updated = await pengaduanService.ubahStatusPengaduan({
           pengaduanId: result.pengaduan.id,
           statusKe: 'DIBUKA_KEMBALI',

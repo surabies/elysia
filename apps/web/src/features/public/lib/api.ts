@@ -370,9 +370,9 @@ export async function lacakTiket(nomorTiket: string): Promise<StatusTiket> {
 
 export async function konfirmasiTiket(
   nomorTiket: string,
-  input: { rating: number; komentar?: string }
+  input: { nomorTelepon: string; rating: number; komentar?: string }
 ) {
-  const res = await fetch(`/api/publik/pengaduan/${encodeURIComponent(nomorTiket)}/rating`, {
+  const res = await fetch(`/api/publik/pengaduan/${encodeURIComponent(nomorTiket)}/konfirmasi`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -382,7 +382,7 @@ export async function konfirmasiTiket(
 
 export async function bukaKembaliTiket(
   nomorTiket: string,
-  input: { alasan: string }
+  input: { alasan: string; nomorTelepon: string }
 ) {
   const res = await fetch(
     `/api/publik/pengaduan/${encodeURIComponent(nomorTiket)}/buka-kembali`,

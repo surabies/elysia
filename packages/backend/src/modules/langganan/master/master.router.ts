@@ -366,6 +366,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         const result = await masterExtendedService.tambahKelainan(body);
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -406,6 +407,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         const result = await masterExtendedService.updateKelainan(kode, body);
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -568,6 +570,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -606,11 +609,16 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 14. Ambil Izin Efektif Pengguna (Termasuk Custom Override Si A)
   .get(
     '/users/:id/hak-akses',
-    async ({ params, set }: any) => {
+    async ({ params, wilayahScope, set }: any) => {
       try {
+        await masterExtendedService.assertUserManagementScope(
+          params.id,
+          wilayahScope
+        );
         const data = await masterExtendedService.getUserEffectivePermissions(params.id);
         return { success: true, data };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -623,8 +631,12 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 15. Simpan / Perbarui Override Hak Akses Pengguna (Kustomisasi Si A)
   .put(
     '/users/:id/hak-akses',
-    async ({ params, body, user, set }: any) => {
+    async ({ params, body, user, wilayahScope, set }: any) => {
       try {
+        await masterExtendedService.assertUserManagementScope(
+          params.id,
+          wilayahScope
+        );
         const result = await masterExtendedService.setUserPermissionOverrides(
           params.id,
           body.overrides,
@@ -632,6 +644,7 @@ export const masterRouter = new Elysia({ prefix: '/master' })
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
@@ -658,14 +671,19 @@ export const masterRouter = new Elysia({ prefix: '/master' })
   // 16. Reset Override Hak Akses Pengguna ke Bawaan Role
   .delete(
     '/users/:id/hak-akses/:modulKey',
-    async ({ params, set }: any) => {
+    async ({ params, wilayahScope, set }: any) => {
       try {
+        await masterExtendedService.assertUserManagementScope(
+          params.id,
+          wilayahScope
+        );
         const result = await masterExtendedService.resetUserPermissionOverride(
           params.id,
           params.modulKey
         );
         return { success: true, data: result };
       } catch (err: any) {
+        rethrowIfWilayahError(err);
         set.status = 400;
         return { success: false, error: err.message };
       }
