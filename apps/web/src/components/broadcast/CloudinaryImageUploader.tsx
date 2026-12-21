@@ -29,6 +29,8 @@ interface CloudinaryImageUploaderProps {
   identifier?: string
   rasio?: '16/9' | '4/3' | '1/1' | 'auto'
   allowManualUrl?: boolean
+  hideRemove?: boolean
+  removeLabel?: string
   disabled?: boolean
   onUploadingChange?: (isUploading: boolean) => void
 }
@@ -43,6 +45,8 @@ export function CloudinaryImageUploader({
   modul = 'broadcast',
   identifier = 'broadcast-banner',
   allowManualUrl = true,
+  hideRemove = false,
+  removeLabel = 'Hapus',
   disabled = false,
   onUploadingChange,
 }: CloudinaryImageUploaderProps) {
@@ -155,7 +159,11 @@ export function CloudinaryImageUploader({
     onChange('', undefined)
     setManualUrlInput('')
     setErrorMsg(null)
-    toast.info('Foto dihapus')
+    toast.info(
+      removeLabel === 'Kembali ke bawaan'
+        ? 'Gambar bawaan dipulihkan'
+        : 'Foto dihapus'
+    )
   }
 
   const isCloudinary = value?.includes('cloudinary.com')
@@ -281,17 +289,23 @@ export function CloudinaryImageUploader({
                       Buka Asli
                     </a>
                   </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="xs"
-                    onClick={handleHapusFoto}
-                    disabled={disabled || isUploading}
-                    className="ml-auto"
-                  >
-                    <Trash2 className="size-3" />
-                    Hapus
-                  </Button>
+                  {!hideRemove && (
+                    <Button
+                      type="button"
+                      variant={
+                        removeLabel === 'Kembali ke bawaan'
+                          ? 'outline'
+                          : 'destructive'
+                      }
+                      size="xs"
+                      onClick={handleHapusFoto}
+                      disabled={disabled || isUploading}
+                      className="ml-auto"
+                    >
+                      <Trash2 className="size-3" />
+                      {removeLabel}
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

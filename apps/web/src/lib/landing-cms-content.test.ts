@@ -49,6 +49,38 @@ describe("landing CMS image overrides", () => {
     expect(cms.features[1].media).toEqual(DEFAULT_LANDING_CMS.features[1].media);
   });
 
+  it("preserves an optional image override for public interactive feature sections", () => {
+    const cms = mergeLandingCMSContent({
+      features: [
+        {
+          id: "lapor-meter-mandiri",
+          imageOverride: {
+            src: "https://res.cloudinary.com/demo/image/upload/old.webp",
+            alt: "Gambar pengganti lama",
+            publicId: "tirtawening/landing/old",
+          },
+        },
+        {
+          id: "pengaduan-warga",
+          imageOverride: {
+            src: "https://res.cloudinary.com/demo/image/upload/old-report.webp",
+            alt: "Gambar pengganti lama",
+            publicId: "tirtawening/landing/old-report",
+          },
+        },
+      ],
+    });
+
+    expect(cms.features[1].imageOverride?.publicId).toBe(
+      "tirtawening/landing/old"
+    );
+    expect(cms.features[2].imageOverride?.publicId).toBe(
+      "tirtawening/landing/old-report"
+    );
+    expect(cms.features[1].media).toEqual({ type: "mockup", name: "lapor-meter" });
+    expect(cms.features[2].media).toEqual({ type: "mockup", name: "pengaduan" });
+  });
+
   it("preserves existing custom CMS items while adding default image fallbacks", () => {
     const cms = mergeLandingCMSContent({
       ticketing: {
@@ -101,10 +133,10 @@ describe("landing CMS image overrides", () => {
         },
       },
       features: {
-        "lapor-meter-mandiri": {
+        "jaringan-cakupan": {
           src: "https://res.cloudinary.com/demo/image/upload/meter.webp",
-          alt: "Laporan stand meter",
-          publicId: "tirtawening/landing/meter",
+          alt: "Peta jaringan air",
+          publicId: "tirtawening/landing/jaringan",
         },
       },
     });
@@ -112,18 +144,18 @@ describe("landing CMS image overrides", () => {
     expect(updated.benefits.items[0].imageOverride?.src).toContain(
       "cloudinary.com"
     );
-    expect(updated.features[1].imageOverride?.src).toContain("cloudinary.com");
+    expect(updated.features[0].imageOverride?.src).toContain("cloudinary.com");
 
     const reset = applyLandingImageOverrides(updated, {
       benefits: { "transparansi-tarif": null },
-      features: { "lapor-meter-mandiri": null },
+      features: { "jaringan-cakupan": null },
     });
     expect(reset.benefits.items[0].imageOverride).toBeUndefined();
-    expect(reset.features[1].imageOverride).toBeUndefined();
+    expect(reset.features[0].imageOverride).toBeUndefined();
     expect(reset.features[1].media).toEqual({ type: "mockup", name: "lapor-meter" });
   });
 
-  it("rejects unknown sections and non-HTTPS uploaded image URLs", () => {
+  it("rejects unknown sections and non-HTTPS image URLs while allowing mockup replacement", () => {
     const cms = mergeLandingCMSContent(null);
 
     expect(() =>
@@ -132,6 +164,20 @@ describe("landing CMS image overrides", () => {
         features: {},
       })
     ).toThrow(/tidak dikenal/);
+
+    const withMockupImage = applyLandingImageOverrides(cms, {
+      benefits: {},
+      features: {
+        "lapor-meter-mandiri": {
+          src: "https://res.cloudinary.com/demo/image/upload/meter.webp",
+          alt: "Laporan stand meter",
+          publicId: "tirtawening/landing/meter",
+        },
+      },
+    });
+    expect(withMockupImage.features[1].imageOverride?.publicId).toBe(
+      "tirtawening/landing/meter"
+    );
 
     expect(() =>
       applyLandingImageOverrides(cms, {

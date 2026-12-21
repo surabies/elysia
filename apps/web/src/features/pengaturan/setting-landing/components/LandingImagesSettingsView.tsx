@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, CheckCircle2, Loader2, Save } from 'lucide-react';
+import { AlertCircle, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { PageContainer } from '@/components/layout/page/PageContainer';
@@ -188,22 +188,54 @@ export function LandingImagesSettingsView() {
     }
   };
 
+  const canSave =
+    !!cms &&
+    !loadError &&
+    !isLoading &&
+    !isSaving &&
+    isDirty &&
+    uploadCount === 0;
+
   return (
     <PageContainer>
       <div className="space-y-6">
         <SettingLandingHeader
-          title="Gambar Konten Landing Page"
-          description="Pengaturan internal untuk mengubah gambar pada section yang sudah tampil di landing page publik. Halaman atau section baru tidak dibuat dari sini."
+          title="Gambar Landing Page"
+          description="Kelola media visual untuk empat fitur yang sudah tampil pada landing page publik."
           badge="CMS Gambar Landing"
+          extraAction={
+            <Button
+              type="button"
+              onClick={() => void saveImages()}
+              disabled={!canSave}
+              className="cursor-pointer gap-1.5 text-xs bg-foreground text-background hover:bg-foreground/90 font-medium"
+            >
+              {isSaving || uploadCount > 0 ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
+              {uploadCount > 0
+                ? 'Menunggu upload selesai...'
+                : isSaving
+                  ? 'Menyimpan...'
+                  : 'Simpan Perubahan'}
+            </Button>
+          }
         />
 
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-muted-foreground">
-          Unggahan di sini hanya mengganti media visual pada section landing
-          publik yang judulnya sama; teks dan tombol section tidak berubah.
-          Gambar bawaan tetap tampil sebelum gambar kustom disimpan. Untuk
-          Pelaporan Stand Meter dan Pengaduan, mockup publik tetap tampil jika
-          belum ada gambar pengganti.
+          Setiap kartu di bawah mewakili satu fitur di landing publik. Upload
+          mengirim file ke Cloudinary; klik <strong>Simpan Perubahan</strong>{' '}
+          untuk menyimpan gambar terpilih ke pengaturan landing. Jika gambar
+          kustom belum dipilih, gambar atau mockup bawaan tetap digunakan.
         </div>
+
+        {isDirty && !loadError && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+            Ada perubahan gambar yang belum disimpan.
+          </p>
+        )}
 
         {isLoading && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -225,34 +257,40 @@ export function LandingImagesSettingsView() {
         )}
 
         {cms && !loadError && (
-          <>
-            <section className="space-y-4">
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
-                  {cms.benefits.title}
+                  1. {cms.benefits.title}
                 </h2>
-                <p className="text-sm text-muted-foreground">
-                  Atur setiap gambar pada carousel manfaat secara terpisah.
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Carousel ini berisi {cms.benefits.items.length} gambar. Atur
+                  tiap slide di dalam kartu fitur yang sama.
                 </p>
               </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-                {cms.benefits.items.map((item) => {
+              <div className="space-y-4">
+                {cms.benefits.items.map((item, index) => {
                   const fallbackSrc = item.image?.src ?? '';
                   return (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-border bg-card p-4"
+                      className="space-y-2 border-t border-border/70 pt-4 first:border-0 first:pt-0"
                     >
-                      <h3 className="mb-3 text-sm font-medium">{item.title}</h3>
+                      <h3 className="text-xs font-semibold text-foreground">
+                        Gambar {index + 1}
+                      </h3>
+                      <p className="text-xs text-muted-foreground">{item.title}</p>
                       <CloudinaryImageUploader
-                        label="Gambar kartu manfaat"
-                        keterangan="Menghapus gambar kustom akan mengembalikan gambar bawaan."
+                        label={`Gambar slide ${index + 1}`}
+                        keterangan="Gambar bawaan tetap tampil sampai gambar kustom disimpan."
                         value={item.imageOverride?.src ?? fallbackSrc}
                         publicId={item.imageOverride?.publicId}
                         modul="landing"
                         jenis="konten"
                         identifier={`benefit-${item.id}`}
                         allowManualUrl={false}
+                        hideRemove={!item.imageOverride}
+                        removeLabel="Kembali ke bawaan"
                         disabled={isSaving}
                         onUploadingChange={handleUploadingChange}
                         onChange={(src, publicId) => {
@@ -278,113 +316,63 @@ export function LandingImagesSettingsView() {
               </div>
             </section>
 
-            <section className="space-y-4">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  Media Section Landing Publik
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Pilih gambar untuk mengganti media visual pada section publik
-                  yang sudah ada. Konten section tidak diduplikasi.
-                </p>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-                {cms.features.map((section) => {
-                  const fallbackSrc =
-                    section.media.type === 'image' ? section.media.src : '';
-                  return (
-                    <div
-                      key={section.id}
-                      className="rounded-xl border border-border bg-card p-4"
-                    >
-                      <h3 className="mb-1 text-sm font-medium">{section.title}</h3>
-                      <p className="mb-3 text-xs text-muted-foreground">
-                        {fallbackSrc
-                          ? 'Gambar lokal bawaan digunakan selama belum ada gambar kustom.'
-                          : 'Mockup interaktif bawaan tetap tampil selama belum ada gambar kustom.'}
-                      </p>
-                      <CloudinaryImageUploader
-                        label={
-                          fallbackSrc
-                            ? 'Gambar pengganti (opsional)'
-                            : 'Gambar pengganti mockup (opsional)'
-                        }
-                        keterangan={
-                          fallbackSrc
-                            ? 'Hapus gambar kustom untuk kembali ke gambar bawaan landing.'
-                            : 'Tanpa gambar kustom, mockup interaktif di landing publik tetap tampil.'
-                        }
-                        value={section.imageOverride?.src ?? fallbackSrc}
-                        publicId={section.imageOverride?.publicId}
-                        modul="landing"
-                        jenis="konten"
-                        identifier={`feature-${section.id}`}
-                        allowManualUrl={false}
-                        disabled={isSaving}
-                        onUploadingChange={handleUploadingChange}
-                        onChange={(src, publicId) => {
-                          try {
-                            updateFeatureImage(
-                              section.id,
-                              src === fallbackSrc
-                                ? undefined
-                                : imageOverride(src, publicId, section.title)
-                            );
-                          } catch (error) {
-                            toast.error(
-                              error instanceof Error
-                                ? error.message
-                                : 'Gambar tidak valid.'
-                            );
-                          }
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          </>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {isDirty ? (
-              <>
-                <AlertCircle className="size-4 text-amber-600" />
-                Perubahan belum disimpan.
-              </>
-            ) : cms && !loadError ? (
-              <>
-                <CheckCircle2 className="size-4 text-emerald-600" />
-                Data tersimpan.
-              </>
-            ) : null}
+            {cms.features.map((section, index) => {
+              const fallbackSrc =
+                section.media.type === 'image' ? section.media.src : '';
+              return (
+                <section
+                  key={section.id}
+                  className="space-y-4 rounded-xl border border-border bg-card p-5"
+                >
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground">
+                      {index + 2}. {section.title}
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {section.media.type === 'mockup'
+                        ? 'Gambar kustom akan menggantikan mockup interaktif pada section publik ini.'
+                        : 'Gambar kustom akan menggantikan gambar bawaan pada section publik ini.'}
+                    </p>
+                  </div>
+                  <CloudinaryImageUploader
+                    label={
+                      section.media.type === 'mockup'
+                        ? 'Gambar pengganti mockup'
+                        : 'Gambar section'
+                    }
+                    keterangan="Tanpa gambar kustom, media bawaan landing tetap digunakan."
+                    value={section.imageOverride?.src ?? fallbackSrc}
+                    publicId={section.imageOverride?.publicId}
+                    modul="landing"
+                    jenis="konten"
+                    identifier={`feature-${section.id}`}
+                    allowManualUrl={false}
+                    hideRemove={!section.imageOverride}
+                    removeLabel="Kembali ke bawaan"
+                    disabled={isSaving}
+                    onUploadingChange={handleUploadingChange}
+                    onChange={(src, publicId) => {
+                      try {
+                        updateFeatureImage(
+                          section.id,
+                          src === fallbackSrc
+                            ? undefined
+                            : imageOverride(src, publicId, section.title)
+                        );
+                      } catch (error) {
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : 'Gambar tidak valid.'
+                        );
+                      }
+                    }}
+                  />
+                </section>
+              );
+            })}
           </div>
-          <Button
-            type="button"
-            onClick={() => void saveImages()}
-            disabled={
-              !cms ||
-              !!loadError ||
-              isLoading ||
-              isSaving ||
-              !isDirty ||
-              uploadCount > 0
-            }
-          >
-            {isSaving || uploadCount > 0 ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Save className="size-4" />
-            )}
-            {uploadCount > 0
-              ? 'Menunggu upload selesai...'
-              : isSaving
-                ? 'Menyimpan...'
-                : 'Simpan Gambar'}
-          </Button>
-        </div>
+        )}
       </div>
     </PageContainer>
   );
