@@ -1116,7 +1116,13 @@ export async function executeInitialMasterImport(
               aktif: true,
               urutan: Number(wpNomor),
             })
-            .onConflictDoNothing({ target: wilayahPelayanan.kode });
+            .onConflictDoUpdate({
+              target: wilayahPelayanan.kode,
+              set: {
+                aktif: true,
+                updatedAt: new Date(),
+              },
+            });
 
           const etlResult = await importProgresCater(
             {
