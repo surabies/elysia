@@ -257,7 +257,7 @@ export function LandingImagesSettingsView() {
         )}
 
         {cms && !loadError && (
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid items-stretch gap-4 md:grid-cols-2">
             <section className="space-y-4 rounded-xl border border-border bg-card p-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground">
