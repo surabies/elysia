@@ -42,7 +42,7 @@ export function LaporMeterSukses({
   async function bagikanBukti() {
     const teks = [
       "BUKTI LAPOR METER MANDIRI — PERUMDA TIRTAWENING",
-      `Nama: ${hasil.nama}`,
+      `Nama Pelapor: ${hasil.nama}`,
       `No. Langganan: ${hasil.nomorLangganan}`,
       `Periode: ${hasil.periodeLabel}`,
       `Stand Dilaporkan: ${hasil.stand.toLocaleString("id-ID")} m³`,
@@ -144,7 +144,7 @@ export function LaporMeterSukses({
 
         <div className="space-y-2.5 p-4 text-xs">
           {[
-            { label: "Nama Pelanggan", value: hasil.nama, mono: false },
+            { label: "Nama Pelapor", value: hasil.nama, mono: false },
             { label: "No. Langganan", value: hasil.nomorLangganan, mono: true },
             {
               label: "Periode Tagihan",

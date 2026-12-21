@@ -1,18 +1,14 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import {
   AlertCircle,
-  ArrowRight,
   CalendarClock,
   CheckCircle2,
-  MapPin,
   Phone,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Tag,
   Upload,
   User,
 } from "lucide-react"
@@ -32,24 +28,15 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   ambilJendelaLaporMandiri,
   ambilPeriodeUjiLaporMandiri,
-  cariPelanggan,
   laporMeter,
   ApiError,
-  type PelangganPratinjau,
   type PeriodeUjiLaporMeter,
 } from "../lib/api"
-import {
-  formatPeriode,
-  formatWaktu,
-  kodeStatusLaporanMandiri,
-  statusLaporanMandiriWarga,
-} from "../lib/format"
+import { formatPeriode } from "../lib/format"
 import {
   ambilKontakPelaporTersimpan,
   simpanKontakPelaporPerangkat,
-  simpanSambunganPerangkat,
 } from "../lib/perangkat-pelanggan"
-import { cn } from "@/lib/utils"
 import { PemilihFoto } from "./PemilihFoto"
 import {
   LaporMeterSukses,
@@ -76,13 +63,8 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   )
   const [pilihanPeriode, setPilihanPeriode] = React.useState(getPeriodeDefault)
   const [nomorLangganan, setNomorLangganan] = React.useState(nomorAwal ?? "")
-  const [empatDigitKontak, setEmpatDigitKontak] = React.useState("")
-  const [pratinjau, setPratinjau] = React.useState<PelangganPratinjau | null>(
-    null
-  )
-  const [cariPending, setCariPending] = React.useState(false)
+  const [nomorSiapLapor, setNomorSiapLapor] = React.useState<string | null>(null)
   const [cariError, setCariError] = React.useState<string | null>(null)
-  const pencarianTerbaru = React.useRef(0)
 
   const [standInput, setStandInput] = React.useState("")
   const [fotoFile, setFotoFile] = React.useState<File | null>(null)
@@ -174,55 +156,19 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
     ? Number(pilihanPeriode) || Number(getPeriodeDefault())
     : undefined
 
-  const cari = React.useCallback(
-    async (
-      nomor: string,
-      periode?: number,
-      kodeKontak = empatDigitKontak,
-    ) => {
-      const id = ++pencarianTerbaru.current
-      setCariError(null)
-      setPratinjau(null)
-      if (kodeKontak.length !== 4) {
-        setCariError("Masukkan 4 digit terakhir nomor HP yang terdaftar.")
-        return
-      }
-      setCariPending(true)
-      try {
-        const targetPeriode =
-          periode ?? (Number(pilihanPeriode) || Number(getPeriodeDefault()))
-        const dataPelanggan = await cariPelanggan(
-          nomor,
-          targetPeriode,
-          kodeKontak,
-        )
-        if (id === pencarianTerbaru.current) {
-          setPratinjau(dataPelanggan)
-          simpanSambunganPerangkat({
-            nomorLangganan: dataPelanggan.nomorLangganan,
-            nama: dataPelanggan.nama,
-            alamat: dataPelanggan.alamat,
-            kategoriTarif: dataPelanggan.tarifGolongan?.kategori,
-          })
-        }
-      } catch (err) {
-        if (id === pencarianTerbaru.current)
-          setCariError(
-            err instanceof ApiError
-              ? err.message
-              : "Gagal mencari nomor pelanggan."
-          )
-      } finally {
-        if (id === pencarianTerbaru.current) setCariPending(false)
-      }
-    },
-    [pilihanPeriode, empatDigitKontak]
-  )
+  function cari(nomor: string) {
+    const digits = nomor.replace(/\D/g, "").slice(0, 11)
+    if (digits.length !== 11) {
+      setCariError("Nomor langganan harus 11 digit.")
+      setNomorSiapLapor(null)
+      return
+    }
 
-  const cariNomorAwal = React.useEffectEvent((nomor: string) => {
-    if (empatDigitKontak.length !== 4) return
-    void cari(nomor, periodeOverride)
-  })
+    setCariError(null)
+    setNomorSiapLapor(digits)
+  }
+
+  const cariNomorAwal = React.useEffectEvent((nomor: string) => cari(nomor))
   React.useEffect(() => {
     const clean = (nomorAwal ?? "").replace(/\D/g, "")
     if (clean.length === 11) {
@@ -232,48 +178,14 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   function ubahPeriode(nilai: string) {
     setPilihanPeriode(nilai)
-    if (nomorLangganan.length === 11 && empatDigitKontak.length === 4) {
-      void cari(
-        nomorLangganan,
-        Number(nilai) || Number(getPeriodeDefault()),
-        empatDigitKontak,
-      )
-    }
   }
 
   function onNomorChange(value: string) {
     const digits = value.replace(/\D/g, "").slice(0, 11)
     setNomorLangganan(digits)
-    if (digits.length === 11 && empatDigitKontak.length === 4) {
-      void cari(
-        digits,
-        Number(pilihanPeriode) || Number(getPeriodeDefault()),
-        empatDigitKontak,
-      )
-    } else {
-      pencarianTerbaru.current++
-      setPratinjau(null)
-      setCariError(null)
-      setCariPending(false)
-      setEmpatDigitKontak("")
-    }
-  }
-
-  function onEmpatDigitKontakChange(value: string) {
-    const digits = value.replace(/\D/g, "").slice(0, 4)
-    setEmpatDigitKontak(digits)
-    if (digits.length === 4 && nomorLangganan.length === 11) {
-      void cari(
-        nomorLangganan,
-        Number(pilihanPeriode) || Number(getPeriodeDefault()),
-        digits,
-      )
-    } else {
-      pencarianTerbaru.current++
-      setPratinjau(null)
-      setCariError(null)
-      setCariPending(false)
-    }
+    setNomorSiapLapor(null)
+    setCariError(null)
+    setKirimError(null)
   }
 
   function pilihFoto(file: File, url: string) {
@@ -293,7 +205,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }
 
   async function kirim() {
-    if (!pratinjau) return
+    if (!nomorSiapLapor) return
     if (!standInput || Number.isNaN(Number(standInput)))
       return setKirimError("Angka stand meter wajib diisi dengan angka valid.")
     if (!fotoFile || !fotoPreviewUrl)
@@ -310,7 +222,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       const targetPeriode =
         Number(pilihanPeriode) || Number(getPeriodeDefault())
       const form = new FormData()
-      form.set("nomorLangganan", pratinjau.nomorLangganan)
+      form.set("nomorLangganan", nomorSiapLapor)
       form.set("standDilaporkan", standInput)
       form.set("standMeter", standInput)
       form.set("foto", fotoFile)
@@ -319,7 +231,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       form.set("thbl", String(targetPeriode))
       form.set("periodeUji", String(targetPeriode))
 
-      const respons = await laporMeter(form, empatDigitKontak)
+      const respons = await laporMeter(form)
 
       // Simpan kontak pelapor di perangkat untuk kemudahan bulan depan
       simpanKontakPelaporPerangkat({
@@ -329,8 +241,8 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
       setKontakDiingat(true)
 
       setHasil({
-        nomorLangganan: pratinjau.nomorLangganan,
-        nama: pratinjau.nama,
+        nomorLangganan: nomorSiapLapor,
+        nama: namaPelapor.trim(),
         periodeLabel: formatPeriode(respons.periode),
         stand: Number(standInput),
         fotoPreviewUrl,
@@ -349,8 +261,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   function reset() {
     setNomorLangganan("")
-    setEmpatDigitKontak("")
-    setPratinjau(null)
+    setNomorSiapLapor(null)
     setStandInput("")
     hapusFoto()
     setKirimError(null)
@@ -436,10 +347,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   const bisaLapor =
     (periodeOverride !== undefined || jendela.boleh) &&
-    !!pratinjau &&
-    pratinjau.bisaKirimUlang
-  const perluKirimUlang =
-    !!pratinjau?.sudahLaporBulanIni && pratinjau.bisaKirimUlang
+    !!nomorSiapLapor
 
   if (!jendela.boleh && periodeOverride === undefined) {
     return (
@@ -511,60 +419,29 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
       {/* STEP 1: IDENTIFIKASI SAMBUNGAN PELANGGAN */}
       <div className="space-y-3">
-        {!pratinjau ? (
-          <div className="space-y-3">
-            <InputNomorLangganan
-              id="nomorLangganan"
-              nomor={nomorLangganan}
-              onNomorChange={onNomorChange}
-              onCari={cari}
-              pending={cariPending}
-              tampilkanTersimpan
-            />
-            <div className="space-y-1.5">
-              <Label htmlFor="verifikasi-kontak-lapor">
-                4 digit terakhir nomor HP terdaftar
-              </Label>
-              <Input
-                id="verifikasi-kontak-lapor"
-                value={empatDigitKontak}
-                onChange={(event) =>
-                  onEmpatDigitKontakChange(event.target.value)
-                }
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={4}
-                disabled={cariPending}
-                placeholder="••••"
-                className="h-11 max-w-40 rounded-xl font-mono tracking-[0.3em]"
-              />
-            </div>
-          </div>
+        {!nomorSiapLapor ? (
+          <InputNomorLangganan
+            id="nomorLangganan"
+            nomor={nomorLangganan}
+            onNomorChange={onNomorChange}
+            onCari={cari}
+            pending={false}
+            tampilkanTersimpan
+          />
         ) : (
-          /* Kartu Identitas Sambungan Tunggal ("Verified Customer Pass") */
           <div className="relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-linear-to-br from-emerald-500/[0.07] via-card to-card p-3.5 shadow-2xs sm:p-4 dark:border-emerald-400/25 dark:from-emerald-500/[0.11] dark:via-zinc-900/90 dark:to-zinc-900/90">
-            <div className="flex items-start justify-between gap-2.5 border-b border-border/65 pb-3">
+            <div className="flex items-center justify-between gap-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/25 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="size-4.5" />
-                </div>
+                <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-sm font-bold tracking-tight text-foreground">
-                      {pratinjau.nama}
-                    </p>
-                  </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs font-semibold text-muted-foreground">
-                      {pratinjau.nomorLangganan}
-                    </span>
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.2 font-mono text-[9.5px] font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-300">
-                      Aktif
-                    </span>
-                  </div>
+                  <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    Nomor Langganan
+                  </p>
+                  <p className="font-mono text-sm font-bold text-foreground">
+                    {nomorSiapLapor}
+                  </p>
                 </div>
               </div>
-
               <button
                 type="button"
                 onClick={reset}
@@ -574,32 +451,10 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
                 <span>Ganti</span>
               </button>
             </div>
-
-            <div className="mt-3 grid grid-cols-1 gap-2.5 text-xs min-[420px]:grid-cols-2">
-              <div className="flex items-start gap-2 min-w-0">
-                <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Alamat Sambungan
-                  </p>
-                  <p className="mt-0.5 leading-snug font-medium text-foreground break-words">
-                    {pratinjau.alamat}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 min-w-0">
-                <Tag className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Golongan Tarif
-                  </p>
-                  <p className="mt-0.5 truncate font-mono font-medium text-foreground">
-                    {pratinjau.tarifGolongan?.kategori ?? "Tarif Standar"}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+              Data rekening tidak ditampilkan. Laporan akan diperiksa petugas
+              setelah dikirim.
+            </p>
           </div>
         )}
 
@@ -609,125 +464,10 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
             <p className="font-semibold">{cariError}</p>
           </div>
         )}
-
-        {/* Info Kirim Ulang bila Laporan Sebelumnya Ditolak */}
-        {pratinjau && perluKirimUlang && (
-          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs">
-            <p className="font-bold text-amber-800 dark:text-amber-200">
-              Laporan periode {formatPeriode(pratinjau.periodeBerjalan)} perlu
-              dikirim ulang
-              {pratinjau.alasanDitolak ? `: ${pratinjau.alasanDitolak}` : "."}
-            </p>
-            <p className="mt-1 leading-relaxed text-amber-800/90 dark:text-amber-300/90">
-              Silakan ambil foto ulang yang lebih jelas dan masukkan angka hitam
-              meteran di bawah.
-            </p>
-          </div>
-        )}
-
-        {/* Kondisi Sudah Lapor Bulan Ini (Terkunci 1x per Periode) */}
-        {pratinjau?.sudahLaporBulanIni &&
-          !perluKirimUlang &&
-          (() => {
-            const kode = kodeStatusLaporanMandiri(
-              pratinjau.statusLaporanBulanIni ?? "PENDING"
-            )
-            const statusInfo = statusLaporanMandiriWarga(
-              pratinjau.statusLaporanBulanIni ?? "PENDING"
-            )
-            return (
-              <div className="space-y-4 rounded-2xl border border-border/85 bg-muted/25 p-4 dark:border-white/10 dark:bg-zinc-900/50">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-3">
-                  <div>
-                    <p className="text-xs font-bold text-foreground sm:text-sm">
-                      Laporan {formatPeriode(pratinjau.periodeBerjalan)} Telah
-                      Tercatat
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {pratinjau.laporanBulanIni?.createdAt
-                        ? `Dikirim ${formatWaktu(pratinjau.laporanBulanIni.createdAt)} WIB`
-                        : "Tersimpan dalam sistem verifikasi Cater"}
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-2xs",
-                      statusInfo.badgeClass
-                    )}
-                  >
-                    <span
-                      className={cn("size-1.5 rounded-full", statusInfo.dotClass)}
-                    />
-                    {statusInfo.label}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-xl border border-border/80 bg-card p-3">
-                    <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Stand Dilaporkan
-                    </p>
-                    <p className="mt-1 font-mono text-lg font-bold text-foreground">
-                      {pratinjau.laporanBulanIni?.standDilaporkan.toLocaleString(
-                        "id-ID"
-                      ) ?? "—"}{" "}
-                      <span className="text-xs font-normal text-muted-foreground">
-                        m³
-                      </span>
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl border border-border/80 bg-card p-3">
-                    <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      Tahap Rekening
-                    </p>
-                    <p className="mt-1.5 text-xs font-semibold text-foreground">
-                      {kode === "DIGUNAKAN"
-                        ? "Disahkan untuk tagihan"
-                        : "Dalam verifikasi petugas"}
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Pelaporan mandiri dibatasi{" "}
-                  <strong className="text-foreground">
-                    1 kali per periode
-                  </strong>{" "}
-                  demi akurasi penerbitan rekening.
-                </p>
-
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <TombolUtama
-                    asChild
-                    size="lg"
-                    className="h-11 w-full rounded-xl bg-[#0070f3] text-xs font-semibold text-white hover:bg-[#0060df] sm:flex-1 sm:text-sm"
-                  >
-                    <Link
-                      href={`/lapor-meter?tab=cek&nomor=${encodeURIComponent(pratinjau.nomorLangganan)}`}
-                    >
-                      <span>Lihat Detail &amp; Foto Bukti</span>
-                      <ArrowRight className="size-4" />
-                    </Link>
-                  </TombolUtama>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    className="h-11 w-full rounded-xl px-4 text-xs font-semibold sm:w-auto sm:text-sm"
-                    onClick={reset}
-                  >
-                    Lapor Nomor Lain
-                  </Button>
-                </div>
-              </div>
-            )
-          })()}
       </div>
 
       {/* STEP 2 & 3: INPUT ODOMETER, KAMERA FISIK & KONTAK PELAPOR */}
-      {pratinjau && (!pratinjau.sudahLaporBulanIni || perluKirimUlang) && (
+      {nomorSiapLapor && (
         <div className="space-y-4 pt-1">
           {/* Blok Pembacaan Angka Meter + Live Digital Odometer */}
           <div className="space-y-2.5 rounded-2xl border border-border/80 bg-muted/20 p-3.5 sm:p-4 dark:border-white/8 dark:bg-zinc-900/40">
@@ -850,7 +590,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
         </Alert>
       )}
 
-      {pratinjau && (!pratinjau.sudahLaporBulanIni || perluKirimUlang) && (
+      {nomorSiapLapor && (
         <div className="space-y-2.5 pt-1">
           <TombolUtama
             onClick={kirim}
@@ -866,9 +606,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
             <span>
               {kirimPending
                 ? "Mengirim Laporan…"
-                : perluKirimUlang
-                  ? "Kirim Ulang Laporan Meter"
-                  : "Kirim Laporan ke Verifikator"}
+                : "Kirim Laporan ke Verifikator"}
             </span>
           </TombolUtama>
 

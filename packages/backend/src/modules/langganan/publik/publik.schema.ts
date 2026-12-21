@@ -37,18 +37,15 @@ export const publicCreatePengaduanBodySchema = t.Object({
 });
 
 export const publicRatingPengaduanBodySchema = t.Object({
-  empatDigitKontak: t.String({ minLength: 4, maxLength: 4 }),
   rating: t.Number({ minimum: 1, maximum: 5 }),
   komentar: t.Optional(t.String()),
 });
 
 export const publicKonfirmasiPengaduanBodySchema = t.Object({
-  empatDigitKontak: t.String({ minLength: 4, maxLength: 4 }),
   catatan: t.Optional(t.String()),
 });
 
 export const publicBukaKembaliPengaduanBodySchema = t.Object({
-  empatDigitKontak: t.String({ minLength: 4, maxLength: 4 }),
   alasan: t.String({ minLength: 5 }),
 });
 

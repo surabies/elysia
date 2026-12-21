@@ -96,6 +96,29 @@ export function verifikasiEmpatDigitKontak(
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function normalisasiNomorTelepon(nomor: string): string {
+  const digits = nomor.replace(/\D/g, '');
+  return digits.startsWith('62') ? `0${digits.slice(2)}` : digits;
+}
+
+export function verifikasiNomorTelepon(
+  kontakAsli: string | null | undefined,
+  nomorInput: string
+): boolean {
+  if (!kontakAsli || typeof kontakAsli !== 'string') return false;
+
+  const expected = normalisasiNomorTelepon(kontakAsli);
+  const input = normalisasiNomorTelepon(nomorInput ?? '');
+  if (expected.length < 8 || input.length < 8 || expected.length !== input.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(
+    Buffer.from(expected, 'utf8'),
+    Buffer.from(input, 'utf8')
+  );
+}
+
 /**
  * Menyamarkan nama pelapor untuk respon publik (contoh: "Ahmad Dani" -> "Ahm*** Da**")
  */

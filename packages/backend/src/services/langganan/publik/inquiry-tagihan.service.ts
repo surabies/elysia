@@ -12,14 +12,14 @@ import {
   caterBacaMeter,
   pengaduan,
 } from '@cater/db';
-import { verifikasiEmpatDigitKontak, cekBatasPercobaan, catatKegagalanPercobaan, resetPercobaan, PublicLookupError } from '@cater/backend/lib/public-rate-limiter';
+import { verifikasiNomorTelepon, cekBatasPercobaan, catatKegagalanPercobaan, resetPercobaan, PublicLookupError } from '@cater/backend/lib/public-rate-limiter';
 
 export class InquiryTagihanService {
   /**
    * Inquiry Lengkap Rekening Air Publik (Form Cek Tagihan Warga)
    * Menyinkronkan Profil Pelanggan + Tagihan DRD + Bukti Catat Meter + Tiket Pengaduan Terbuka
    */
-  async inquiryTagihan(nolg: string, empatDigitKontak: string, ip: string) {
+  async inquiryTagihan(nolg: string, nomorTelepon: string, ip: string) {
     // 1. Profil Pelanggan
     const cleanNolg = nolg.trim().toUpperCase();
     const batas = cekBatasPercobaan(ip, cleanNolg);
@@ -47,10 +47,10 @@ export class InquiryTagihanService {
       .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
       .where(eq(pelanggan.nolg, cleanNolg));
 
-    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
+    if (!cust || !verifikasiNomorTelepon(cust.noTelp, nomorTelepon)) {
       catatKegagalanPercobaan(ip, cleanNolg);
       throw new PublicLookupError(
-        'Nomor langganan atau verifikasi kontak tidak valid.',
+        'Nomor langganan atau nomor HP terdaftar tidak valid.',
         403
       );
     }

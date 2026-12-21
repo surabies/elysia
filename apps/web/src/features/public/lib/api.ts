@@ -98,10 +98,10 @@ export interface HasilCekTagihan {
 
 export async function cekTagihan(input: {
   nomorLangganan: string
-  empatDigitKontak: string
+  nomorTeleponTerdaftar: string
 }): Promise<HasilCekTagihan> {
   const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(input.nomorLangganan)}`, {
-    headers: { "x-verifikasi-kontak": input.empatDigitKontak },
+    headers: { "x-telepon-terdaftar": input.nomorTeleponTerdaftar },
   })
   const json = await tangani<any>(res)
 
@@ -171,70 +171,50 @@ export async function cariPelanggan(
   const wib = new Date(sekarang.getTime() + 7 * 60 * 60 * 1000)
   const periodeDefault = wib.getUTCFullYear() * 100 + (wib.getUTCMonth() + 1)
   const periodeAktif = _periodeUji ?? periodeDefault
-  const res = await fetch(`/api/publik/tagihan/${encodeURIComponent(nomorLangganan)}`, {
-    headers: { "x-verifikasi-kontak": empatDigitKontak },
-  })
-  const json = await tangani<any>(res)
-
-  // Cek apakah sudah pernah lapor mandiri di periode target
-  let sudahLaporBulanIni = false
-  let statusLaporanBulanIni: string | null = null
-  let alasanDitolak: string | null = null
-  let laporanBulanIni: DetailLaporanBulanIni | null = null
-
-  try {
-    const statusRes = await fetch(
-      `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}`,
-      { headers: { "x-verifikasi-kontak": empatDigitKontak } }
-    )
-    if (statusRes.ok) {
-      const statusJson = await statusRes.json()
-      if (statusJson.success && statusJson.data) {
-        sudahLaporBulanIni = true
-        statusLaporanBulanIni = statusJson.data.statusVerifikasi // 'PENDING' | 'APPROVED' | 'REJECTED'
-        alasanDitolak = statusJson.data.alasanPenolakan ?? null
-        laporanBulanIni = {
-          periode: Number(statusJson.data.thbl),
-          standDilaporkan: Number(statusJson.data.stma ?? 0),
-          fotoUrl: statusJson.data.fotoMeterUrl,
-          status: statusJson.data.statusVerifikasi,
-          alasanDitolak: statusJson.data.alasanPenolakan ?? null,
-          createdAt: statusJson.data.createdAt,
-          verifiedAt: statusJson.data.verifiedAt ?? null,
-          standLalu: null,
-          standAkhir: null,
-          pemakaianM3:
-            statusJson.data.pakaiM3 != null
-              ? Number(statusJson.data.pakaiM3)
-              : null,
-        }
+  const res = await fetch(
+    `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}&includeCustomer=true`,
+    { headers: { "x-verifikasi-kontak": empatDigitKontak } }
+  )
+  const data = await tangani<any>(res)
+  const laporan = data.laporan
+  const statusLaporanBulanIni = laporan?.statusVerifikasi ?? null
+  const laporanBulanIni: DetailLaporanBulanIni | null = laporan
+    ? {
+        periode: Number(laporan.thbl),
+        standDilaporkan: Number(laporan.stma ?? 0),
+        fotoUrl: laporan.fotoMeterUrl,
+        status: laporan.statusVerifikasi,
+        alasanDitolak: laporan.alasanPenolakan ?? null,
+        createdAt: laporan.createdAt,
+        verifiedAt: laporan.verifiedAt ?? null,
+        standLalu: null,
+        standAkhir: null,
+        pemakaianM3:
+          laporan.pakaiM3 != null ? Number(laporan.pakaiM3) : null,
       }
-    }
-  } catch {
-    // fallback jika endpoint status belum terjangkau
-  }
+    : null
 
   return {
-    nomorLangganan: json.pelanggan.nolg,
-    nama: json.pelanggan.nama,
-    alamat: json.pelanggan.alamat,
+    nomorLangganan: data.pelanggan.nolg,
+    nama: data.pelanggan.nama,
+    alamat: data.pelanggan.alamat,
     rt: null,
     rw: null,
-    status: json.pelanggan.status ?? "AKTIF",
-    tarifGolongan: json.pelanggan.tarifKode
+    status: data.pelanggan.status ?? "AKTIF",
+    tarifGolongan: data.pelanggan.tarifKode
       ? {
-          kodeAsli: json.pelanggan.tarifKode,
-          kategori: json.pelanggan.tarifNama ?? json.pelanggan.tarifKode,
+          kodeAsli: data.pelanggan.tarifKode,
+          kategori: data.pelanggan.tarifNama ?? data.pelanggan.tarifKode,
         }
       : null,
-    periodeBerjalan: periodeAktif,
-    sudahLaporBulanIni,
+    periodeBerjalan: Number(data.thbl) || periodeAktif,
+    sudahLaporBulanIni: Boolean(laporan),
     statusLaporanBulanIni,
     bisaKirimUlang:
-      !sudahLaporBulanIni ||
+      !laporan ||
       statusLaporanBulanIni === "REJECTED" ||
       statusLaporanBulanIni === "DITOLAK",
-    alasanDitolak,
+    alasanDitolak: laporan?.alasanPenolakan ?? null,
     laporanBulanIni,
   }
 }
@@ -397,14 +377,22 @@ export async function konfirmasiTiket(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   })
-  return tangani<{ pesan: string }>(res)
+  return tangani<{ message: string }>(res)
 }
 
 export async function bukaKembaliTiket(
   nomorTiket: string,
   input: { alasan: string }
 ) {
-  return { pesan: "Permintaan buka kembali tiket diterima." }
+  const res = await fetch(
+    `/api/publik/pengaduan/${encodeURIComponent(nomorTiket)}/buka-kembali`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  )
+  return tangani<{ message: string }>(res)
 }
 
 export interface HasilLaporMeter {
@@ -461,10 +449,7 @@ export async function ambilPeriodeUjiLaporMandiri(): Promise<PeriodeUjiLaporMete
   }
 }
 
-export async function laporMeter(
-  form: FormData,
-  empatDigitKontak: string,
-): Promise<HasilLaporMeter> {
+export async function laporMeter(form: FormData): Promise<HasilLaporMeter> {
   const sekarang = new Date()
   const wib = new Date(sekarang.getTime() + 7 * 60 * 60 * 1000)
   const periodeDefault = `${wib.getUTCFullYear()}${String(wib.getUTCMonth() + 1).padStart(2, "0")}`
@@ -511,11 +496,10 @@ export async function laporMeter(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-verifikasi-kontak": empatDigitKontak,
     },
     body: JSON.stringify(payload),
   })
-  const data = await tangani<any>(res)
+  await tangani<any>(res)
 
   return {
     periode: Number(payload.thbl),

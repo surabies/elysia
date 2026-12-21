@@ -57,7 +57,8 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
           nolg,
           thbl,
           request.headers.get('x-verifikasi-kontak') ?? '',
-          ip
+          ip,
+          query.includeCustomer === 'true'
         );
         return { success: true, data };
       } catch (err: any) {
@@ -72,7 +73,10 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
     },
     {
       params: t.Object({ nolg: t.String() }),
-      query: t.Object({ thbl: t.Optional(t.String()) }),
+      query: t.Object({
+        thbl: t.Optional(t.String()),
+        includeCustomer: t.Optional(t.String()),
+      }),
     }
   )
 
@@ -90,7 +94,6 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
           ...body,
           ipAddress,
           userAgent,
-          empatDigitKontak: request.headers.get('x-verifikasi-kontak') ?? '',
         });
 
         set.status = 201;

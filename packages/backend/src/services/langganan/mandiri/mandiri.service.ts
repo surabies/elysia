@@ -16,6 +16,7 @@ import {
   caterBacaMeter,
   caterVerifikasiLog,
   pelanggan,
+  golonganTarif,
   rekeningDrd,
   waterMeterMutasi,
   periodePenagihan,
@@ -49,7 +50,6 @@ export interface SubmitLaporanMandiriInput {
   channel?: "WEB_PORTAL" | "MOBILE_APP";
   ipAddress?: string;
   userAgent?: string;
-  empatDigitKontak?: string;
 }
 
 export interface VerifikasiMandiriInput {
@@ -65,7 +65,8 @@ export class MandiriService {
     nolg: string,
     thbl: string,
     empatDigitKontak: string,
-    ip: string
+    ip: string,
+    includeCustomer = false
   ) {
     const cleanNolg = nolg.trim().toUpperCase();
     const batas = cekBatasPercobaan(ip, cleanNolg);
@@ -77,8 +78,17 @@ export class MandiriService {
     }
 
     const [cust] = await db
-      .select({ noTelp: pelanggan.noTelp })
+      .select({
+        nolg: pelanggan.nolg,
+        nama: pelanggan.nama,
+        alamat: pelanggan.alamat,
+        status: pelanggan.status,
+        tarifKode: pelanggan.tarifKode,
+        tarifNama: golonganTarif.nama,
+        noTelp: pelanggan.noTelp,
+      })
       .from(pelanggan)
+      .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
       .where(eq(pelanggan.nolg, cleanNolg))
       .limit(1);
     if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
@@ -111,7 +121,20 @@ export class MandiriService {
       .orderBy(desc(caterMandiriPelanggan.createdAt))
       .limit(1);
 
-    return laporan ?? null;
+    if (!includeCustomer) return laporan ?? null;
+
+    return {
+      pelanggan: {
+        nolg: cust.nolg,
+        nama: cust.nama,
+        alamat: cust.alamat,
+        status: cust.status,
+        tarifKode: cust.tarifKode,
+        tarifNama: cust.tarifNama,
+      },
+      thbl,
+      laporan: laporan ?? null,
+    };
   }
 
   /**
@@ -130,36 +153,21 @@ export class MandiriService {
       channel = "WEB_PORTAL",
       ipAddress,
       userAgent,
-      empatDigitKontak = "",
     } = input;
 
     const cleanNolg = nolg.trim().toUpperCase();
-    const batas = cekBatasPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
-    if (!batas.boleh) {
-      throw new PublicLookupError(
-        `Terlalu banyak percobaan verifikasi. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
-        429
-      );
-    }
-
     const [cust] = await db
       .select({
         nolg: pelanggan.nolg,
-        noTelp: pelanggan.noTelp,
         titikLokasi: pelanggan.titikLokasi,
         wilayahPelayananKode: pelanggan.wilayahPelayananKode,
       })
       .from(pelanggan)
       .where(eq(pelanggan.nolg, cleanNolg));
 
-    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
-      catatKegagalanPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
-      throw new PublicLookupError(
-        "Nomor langganan atau verifikasi kontak tidak valid.",
-        403
-      );
+    if (!cust) {
+      throw new Error("Nomor langganan tidak valid.");
     }
-    resetPercobaan(ipAddress ?? "127.0.0.1", cleanNolg);
 
     // 1. Validasi Jendela Waktu Pelaporan Mandiri (1-25 WIB)
     const jendela = periksaJendelaLaporMandiri(new Date());

@@ -22,10 +22,6 @@ import {
 } from './publik.schema';
 import {
   samarkanNama,
-  cekBatasPercobaan,
-  catatKegagalanPercobaan,
-  resetPercobaan,
-  verifikasiEmpatDigitKontak,
   PublicLookupError,
 } from "@cater/backend/lib/public-rate-limiter";
 
@@ -45,7 +41,7 @@ const publikRoutes = new Elysia()
           .trim();
         const data = await inquiryTagihanService.inquiryTagihan(
           nolg,
-          request.headers.get('x-verifikasi-kontak') ?? '',
+          request.headers.get('x-telepon-terdaftar') ?? '',
           ip
         );
         return { success: true, data };
@@ -226,48 +222,12 @@ const publikRoutes = new Elysia()
     }
   )
 
-  // 7. Rating Kepuasan Pelanggan (Wajib verifikasi 4 digit terakhir nomor telepon pelapor)
+  // 7. Rating Kepuasan Pelanggan oleh Pelapor
   .post(
     '/pengaduan/:nomorTiket/rating',
-    async ({ params: { nomorTiket }, body, set, request }) => {
-      const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1').split(',')[0].trim();
-
-      // Cek batas percobaan gagal
-      const batas = cekBatasPercobaan(ip, nomorTiket);
-      if (!batas.boleh) {
-        set.status = 429;
-        return {
-          success: false,
-          error: `Terlalu banyak percobaan verifikasi gagal. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
-        };
-      }
-
+    async ({ params: { nomorTiket }, body, set }) => {
       try {
-        const result = await pengaduanService.getDetailPengaduan(nomorTiket, false);
-
-        if (!result.pengaduan.kontakPelapor) {
-          set.status = 422;
-          return {
-            success: false,
-            error: 'Aksi rating mandiri tidak tersedia untuk laporan tanpa nomor kontak pelapor.',
-          };
-        }
-
-        const cocok = verifikasiEmpatDigitKontak(
-          result.pengaduan.kontakPelapor,
-          body.empatDigitKontak
-        );
-
-        if (!cocok) {
-          catatKegagalanPercobaan(ip, nomorTiket);
-          set.status = 403;
-          return {
-            success: false,
-            error: 'Verifikasi 4 digit terakhir nomor telepon pelapor tidak sesuai.',
-          };
-        }
-
-        resetPercobaan(ip, nomorTiket);
+        await pengaduanService.getDetailPengaduan(nomorTiket, false);
         const res = await pengaduanService.beriRating(
           nomorTiket,
           body.rating,
@@ -288,44 +248,9 @@ const publikRoutes = new Elysia()
   // 7b. Konfirmasi Penyelesaian Pengaduan oleh Pelapor (-> DITUTUP, aksi DIKONFIRMASI)
   .post(
     '/pengaduan/:nomorTiket/konfirmasi',
-    async ({ params: { nomorTiket }, body, set, request }) => {
-      const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1').split(',')[0].trim();
-
-      const batas = cekBatasPercobaan(ip, nomorTiket);
-      if (!batas.boleh) {
-        set.status = 429;
-        return {
-          success: false,
-          error: `Terlalu banyak percobaan verifikasi gagal. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
-        };
-      }
-
+    async ({ params: { nomorTiket }, body, set }) => {
       try {
         const result = await pengaduanService.getDetailPengaduan(nomorTiket, false);
-
-        if (!result.pengaduan.kontakPelapor) {
-          set.status = 422;
-          return {
-            success: false,
-            error: 'Aksi konfirmasi mandiri tidak tersedia untuk laporan tanpa nomor kontak pelapor.',
-          };
-        }
-
-        const cocok = verifikasiEmpatDigitKontak(
-          result.pengaduan.kontakPelapor,
-          body.empatDigitKontak
-        );
-
-        if (!cocok) {
-          catatKegagalanPercobaan(ip, nomorTiket);
-          set.status = 403;
-          return {
-            success: false,
-            error: 'Verifikasi 4 digit terakhir nomor telepon pelapor tidak sesuai.',
-          };
-        }
-
-        resetPercobaan(ip, nomorTiket);
         const updated = await pengaduanService.ubahStatusPengaduan({
           pengaduanId: result.pengaduan.id,
           statusKe: 'DITUTUP',
@@ -352,44 +277,9 @@ const publikRoutes = new Elysia()
   // 7c. Pembukaan Kembali Pengaduan oleh Pelapor (-> DIBUKA_KEMBALI)
   .post(
     '/pengaduan/:nomorTiket/buka-kembali',
-    async ({ params: { nomorTiket }, body, set, request }) => {
-      const ip = (request.headers.get('x-forwarded-for') ?? '127.0.0.1').split(',')[0].trim();
-
-      const batas = cekBatasPercobaan(ip, nomorTiket);
-      if (!batas.boleh) {
-        set.status = 429;
-        return {
-          success: false,
-          error: `Terlalu banyak percobaan verifikasi gagal. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
-        };
-      }
-
+    async ({ params: { nomorTiket }, body, set }) => {
       try {
         const result = await pengaduanService.getDetailPengaduan(nomorTiket, false);
-
-        if (!result.pengaduan.kontakPelapor) {
-          set.status = 422;
-          return {
-            success: false,
-            error: 'Aksi pembukaan kembali tidak tersedia untuk laporan tanpa nomor kontak pelapor.',
-          };
-        }
-
-        const cocok = verifikasiEmpatDigitKontak(
-          result.pengaduan.kontakPelapor,
-          body.empatDigitKontak
-        );
-
-        if (!cocok) {
-          catatKegagalanPercobaan(ip, nomorTiket);
-          set.status = 403;
-          return {
-            success: false,
-            error: 'Verifikasi 4 digit terakhir nomor telepon pelapor tidak sesuai.',
-          };
-        }
-
-        resetPercobaan(ip, nomorTiket);
         const updated = await pengaduanService.ubahStatusPengaduan({
           pengaduanId: result.pengaduan.id,
           statusKe: 'DIBUKA_KEMBALI',

@@ -12,91 +12,84 @@ import { HasilTagihan } from "./hasil-tagihan/index"
 
 export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
   const [nomorLangganan, setNomorLangganan] = React.useState(nomorAwal ?? "")
-  const [empatDigitKontak, setEmpatDigitKontak] = React.useState("")
+  const [nomorTeleponTerdaftar, setNomorTeleponTerdaftar] = React.useState("")
   const [pending, setPending] = React.useState(false)
   const [pesanError, setPesanError] = React.useState<string | null>(null)
   const [hasil, setHasil] = React.useState<HasilCekTagihan | null>(null)
   const pencarianTerbaru = React.useRef(0)
 
-  const cari = React.useCallback(async (
-    targetNomor: string,
-    kodeKontak = empatDigitKontak,
-  ) => {
-    const nomor = targetNomor.replace(/\D/g, "").slice(0, 11)
-    if (nomor.length !== 11) {
-      setPesanError("Nomor langganan harus 11 digit.")
-      return
-    }
-    if (kodeKontak.length !== 4) {
-      setPesanError("Masukkan 4 digit terakhir nomor HP yang terdaftar.")
-      return
-    }
+  const cari = React.useCallback(
+    async (
+      targetNomor: string,
+      nomorTelepon = nomorTeleponTerdaftar,
+    ) => {
+      const nomor = targetNomor.replace(/\D/g, "").slice(0, 11)
+      if (nomor.length !== 11) {
+        setPesanError("Nomor langganan harus 11 digit.")
+        return
+      }
+      if (nomorTelepon.replace(/\D/g, "").length < 8) {
+        setPesanError("Masukkan nomor HP lengkap yang terdaftar.")
+        return
+      }
 
-    const id = ++pencarianTerbaru.current
-    setPesanError(null)
-    setHasil(null)
-    setPending(true)
-    try {
-      const respons = await cekTagihan({
-        nomorLangganan: nomor,
-        empatDigitKontak: kodeKontak,
-      })
-      if (id === pencarianTerbaru.current) {
-        setHasil(respons)
-        simpanSambunganPerangkat({
-          nomorLangganan: respons.pelanggan.nomorLangganan,
-          nama: respons.pelanggan.nama,
-          alamat: respons.pelanggan.alamat,
-          kategoriTarif: respons.pelanggan.tarifGolongan?.kategori,
+      const id = ++pencarianTerbaru.current
+      setPesanError(null)
+      setHasil(null)
+      setPending(true)
+      try {
+        const respons = await cekTagihan({
+          nomorLangganan: nomor,
+          nomorTeleponTerdaftar: nomorTelepon,
         })
+        if (id === pencarianTerbaru.current) {
+          setHasil(respons)
+          simpanSambunganPerangkat({
+            nomorLangganan: respons.pelanggan.nomorLangganan,
+            nama: respons.pelanggan.nama,
+            alamat: respons.pelanggan.alamat,
+            kategoriTarif: respons.pelanggan.tarifGolongan?.kategori,
+          })
+        }
+      } catch (err) {
+        if (id === pencarianTerbaru.current) {
+          setPesanError(
+            err instanceof ApiError ? err.message : "Terjadi kesalahan. Coba lagi."
+          )
+        }
+      } finally {
+        if (id === pencarianTerbaru.current) setPending(false)
       }
-    } catch (err) {
-      if (id === pencarianTerbaru.current) {
-        setPesanError(
-          err instanceof ApiError ? err.message : "Terjadi kesalahan. Coba lagi."
-        )
-      }
-    } finally {
-      if (id === pencarianTerbaru.current) setPending(false)
-    }
-  }, [empatDigitKontak])
+    },
+    [nomorTeleponTerdaftar],
+  )
 
   React.useEffect(() => {
     const bersih = (nomorAwal ?? "").replace(/\D/g, "")
     if (bersih.length === 11) setNomorLangganan(bersih)
-  }, [nomorAwal, cari])
+  }, [nomorAwal])
 
   function onNomorChange(digitBaru: string) {
     const digits = digitBaru.replace(/\D/g, "").slice(0, 11)
     setNomorLangganan(digits)
-    if (digits.length === 11 && empatDigitKontak.length === 4) {
-      void cari(digits, empatDigitKontak)
-    } else {
-      pencarianTerbaru.current++
-      setHasil(null)
-      setPesanError(null)
-      setPending(false)
-      setEmpatDigitKontak("")
-    }
+    pencarianTerbaru.current++
+    setHasil(null)
+    setPesanError(null)
+    setPending(false)
   }
 
-  function onEmpatDigitKontakChange(value: string) {
-    const digits = value.replace(/\D/g, "").slice(0, 4)
-    setEmpatDigitKontak(digits)
-    if (digits.length === 4 && nomorLangganan.length === 11) {
-      void cari(nomorLangganan, digits)
-    } else {
-      pencarianTerbaru.current++
-      setHasil(null)
-      setPesanError(null)
-      setPending(false)
-    }
+  function onNomorTeleponChange(value: string) {
+    setNomorTeleponTerdaftar(value)
+    pencarianTerbaru.current++
+    setHasil(null)
+    setPesanError(null)
+    setPending(false)
   }
 
   function reset() {
     pencarianTerbaru.current++
     setNomorLangganan("")
-    setEmpatDigitKontak("")
+    setNomorTeleponTerdaftar("")
     setHasil(null)
     setPesanError(null)
     setPending(false)
@@ -133,21 +126,24 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
             tampilkanTersimpan
           />
           <div className="space-y-1.5">
-            <Label htmlFor="verifikasi-kontak-tagihan">
-              4 digit terakhir nomor HP terdaftar
+            <Label htmlFor="telepon-terdaftar-tagihan">
+              Nomor HP lengkap yang terdaftar
             </Label>
             <Input
-              id="verifikasi-kontak-tagihan"
-              value={empatDigitKontak}
-              onChange={(event) => onEmpatDigitKontakChange(event.target.value)}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={4}
+              id="telepon-terdaftar-tagihan"
+              value={nomorTeleponTerdaftar}
+              onChange={(event) => onNomorTeleponChange(event.target.value)}
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={20}
               disabled={pending}
-              placeholder="••••"
-              className="h-11 max-w-40 rounded-xl font-mono tracking-[0.3em]"
+              placeholder="08xxxxxxxxxx"
+              className="h-11 rounded-xl font-mono"
             />
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            Gunakan nomor lengkap yang sudah tercatat pada data pelanggan.
+          </p>
 
           {pesanError && (
             <Alert variant="destructive" className="rounded-2xl">
