@@ -50,20 +50,16 @@ export default async function EmailTerverifikasiPage({
 
       <CardContent className="flex flex-col gap-2">
         {gagal ? (
-          <Button render={<Link href="/login" />} nativeButton={false}>
-            Ke halaman masuk
+          <Button asChild>
+            <Link href="/login">Ke halaman masuk</Link>
           </Button>
         ) : (
           <>
-            <Button render={<Link href="/" />} nativeButton={false}>
-              Lanjutkan
+            <Button asChild>
+              <Link href="/">Lanjutkan</Link>
             </Button>
-            <Button
-              variant="outline"
-              render={<Link href="/login" />}
-              nativeButton={false}
-            >
-              Ke halaman masuk
+            <Button asChild variant="outline">
+              <Link href="/login">Ke halaman masuk</Link>
             </Button>
           </>
         )}

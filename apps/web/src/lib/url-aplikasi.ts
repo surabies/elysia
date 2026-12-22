@@ -26,7 +26,7 @@ export function urlAplikasi(): string {
     return v.replace(/\/+$/, "")
   }
 
-  if (produksi) {
+  if (produksi && process.env.NEXT_PHASE !== "phase-production-build") {
     throw new Error(
       "[ENV_ERROR] Set BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL to the public production domain."
     )

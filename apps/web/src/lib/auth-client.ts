@@ -22,7 +22,10 @@ function getAuthClientBaseUrl(): string {
     return `https://${process.env.VERCEL_URL}`;
   }
 
-  if (isProduction) {
+  if (
+    isProduction &&
+    process.env.NEXT_PHASE !== 'phase-production-build'
+  ) {
     throw new Error(
       '[ENV_ERROR] Set BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL to the public production domain.'
     );
