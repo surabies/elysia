@@ -1,5 +1,7 @@
 import "server-only"
 
+import nodemailer, { type Transporter } from "nodemailer"
+
 interface EmailInput {
   to: string
   subject: string
@@ -7,8 +9,29 @@ interface EmailInput {
   text: string
 }
 
-const FROM =
-  process.env.EMAIL_FROM ?? "PERUMDA Tirtawening <onboarding@resend.dev>"
+/**
+ * Pengirim email via SMTP Gmail (gratis, ±500 email/hari).
+ *
+ * Env yang dibutuhkan:
+ *   GMAIL_USER          = alamat gmail pengirim, mis. tirtawening.app@gmail.com
+ *   GMAIL_APP_PASSWORD  = App Password 16 karakter (BUKAN password Gmail biasa)
+ *   EMAIL_FROM          = (opsional) nama tampilan, mis. "PERUMDA Tirtawening <tirtawening.app@gmail.com>"
+ */
+let transporter: Transporter | null = null
+
+function ambilTransporter(): Transporter | null {
+  const user = process.env.GMAIL_USER
+  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "")
+  if (!user || !pass) return null
+
+  transporter ??= nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: { user, pass },
+  })
+  return transporter
+}
 
 export async function kirimEmail({
   to,
@@ -16,19 +39,19 @@ export async function kirimEmail({
   html,
   text,
 }: EmailInput): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY
+  const smtp = ambilTransporter()
 
-  if (!apiKey) {
+  if (!smtp) {
     if (process.env.NODE_ENV === "production") {
       throw new Error(
-        "RESEND_API_KEY belum diisi — email tidak bisa dikirim di produksi. Set env tersebut atau ganti implementasi kirimEmail()."
+        "GMAIL_USER / GMAIL_APP_PASSWORD belum diisi — email tidak bisa dikirim di produksi."
       )
     }
     console.warn(
       [
         "",
         "─".repeat(72),
-        "  EMAIL TIDAK DIKIRIM (RESEND_API_KEY belum diisi) — mode pengembangan.",
+        "  EMAIL TIDAK DIKIRIM (GMAIL_USER/GMAIL_APP_PASSWORD kosong) — mode pengembangan.",
         `  Kepada : ${to}`,
         `  Subjek : ${subject}`,
         "",
@@ -40,21 +63,13 @@ export async function kirimEmail({
     return
   }
 
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from: FROM, to, subject, html, text }),
-  })
+  const from =
+    process.env.EMAIL_FROM ?? `PERUMDA Tirtawening <${process.env.GMAIL_USER}>`
 
-  if (!res.ok) {
-    console.error(
-      "[mailer] Resend menolak:",
-      res.status,
-      await res.text().catch(() => "")
-    )
+  try {
+    await smtp.sendMail({ from, to, subject, html, text })
+  } catch (err) {
+    console.error("[mailer] SMTP Gmail gagal:", err)
     throw new Error("Gagal mengirim email")
   }
 }

@@ -1,12 +1,14 @@
 "use server"
 
 import { headers } from "next/headers"
-import { db, user } from "@cater/db"
+import { randomBytes } from "node:crypto"
+import { db, user, verification } from "@cater/db"
 import { eq } from "drizzle-orm"
 import { forgotPasswordSchema } from "../lib/auth-schema"
 import { buatTokenReset } from "../server/sandi-atur-ulang"
 import { kirimEmail } from "../server/pengirim-email"
 import { emailResetPassword } from "../server/templat-email"
+import { urlAplikasi } from "@/lib/url-aplikasi"
 
 export interface ForgotPasswordState {
   status: "idle" | "sukses" | "error"
@@ -14,19 +16,39 @@ export interface ForgotPasswordState {
   errors?: Record<string, string>
 }
 
-const percobaan = new Map<string, { jumlah: number; reset: number }>()
 const MAKS = 3
 const JENDELA_MS = 15 * 60 * 1000
 
-function lewatBatas(kunci: string): boolean {
+/**
+ * Rate limit berbasis database (tabel `verification`) agar konsisten di
+ * semua instance serverless Vercel — Map di memori tidak dibagi antar instance.
+ */
+async function lewatBatas(kunci: string, maks = MAKS): Promise<boolean> {
+  const identifier = `rl:lupa-sandi:${kunci}`
   const now = Date.now()
-  const catatan = percobaan.get(kunci)
-  if (!catatan || catatan.reset < now) {
-    percobaan.set(kunci, { jumlah: 1, reset: now + JENDELA_MS })
+  const [catatan] = await db
+    .select()
+    .from(verification)
+    .where(eq(verification.identifier, identifier))
+    .limit(1)
+
+  if (!catatan || catatan.expiresAt.getTime() < now) {
+    await db.delete(verification).where(eq(verification.identifier, identifier))
+    await db.insert(verification).values({
+      id: `rl-${randomBytes(16).toString("hex")}`,
+      identifier,
+      value: "1",
+      expiresAt: new Date(now + JENDELA_MS),
+    })
     return false
   }
-  catatan.jumlah += 1
-  return catatan.jumlah > MAKS
+
+  const jumlah = (Number.parseInt(catatan.value, 10) || 0) + 1
+  await db
+    .update(verification)
+    .set({ value: String(jumlah) })
+    .where(eq(verification.id, catatan.id))
+  return jumlah > maks
 }
 
 export async function forgotPasswordAction(
@@ -42,7 +64,7 @@ export async function forgotPasswordAction(
       errors: { email: parsed.error.issues[0]?.message ?? "Email tidak valid" },
     }
   }
-  const { email } = parsed.data
+  const email = parsed.data.email.trim().toLowerCase()
 
   const jawabanNetral: ForgotPasswordState = {
     status: "sukses",
@@ -53,7 +75,7 @@ export async function forgotPasswordAction(
   const headerList = await headers()
   const ip =
     headerList.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "lokal"
-  if (lewatBatas(`${email}|${ip}`)) {
+  if ((await lewatBatas(email)) || (await lewatBatas(`ip:${ip}`, 15))) {
     return {
       status: "error",
       pesan: "Terlalu banyak permintaan. Coba lagi dalam beberapa menit.",
@@ -71,14 +93,7 @@ export async function forgotPasswordAction(
 
   try {
     const { token } = await buatTokenReset(email)
-    const baseUrl =
-      process.env.BETTER_AUTH_URL ??
-      process.env.NEXT_PUBLIC_APP_URL ??
-      (process.env.VERCEL_PROJECT_PRODUCTION_URL
-        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-        : process.env.VERCEL_URL
-          ? `https://${process.env.VERCEL_URL}`
-          : "http://localhost:3000")
+    const baseUrl = urlAplikasi()
     const url = new URL(
       `/reset-password?token=${token}&email=${encodeURIComponent(email)}`,
       baseUrl

@@ -6,6 +6,8 @@ import { db } from '@cater/db';
 import * as schema from '@cater/db';
 import { eq } from 'drizzle-orm';
 import { env } from '@/lib/env';
+import { kirimEmail } from '@/features/auth/server/pengirim-email';
+import { emailVerifikasi } from '@/features/auth/server/templat-email';
 
 function resolveServerBaseUrl(): string {
   const rawBetterAuthUrl = process.env.BETTER_AUTH_URL;
@@ -88,6 +90,25 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     maxPasswordLength: 100,
   },
+  emailVerification: {
+    // Tidak memblokir login (requireEmailVerification=false) agar aman untuk launching;
+    // pelanggan tetap menerima email verifikasi saat mendaftar.
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    expiresIn: 60 * 60,
+    sendVerificationEmail: async ({ user, url }) => {
+      try {
+        await kirimEmail({
+          to: user.email,
+          subject: 'Verifikasi email akun Anda — PERUMDA Tirtawening',
+          ...emailVerifikasi({ nama: user.name || user.email, url }),
+        });
+      } catch (err) {
+        // Jangan gagalkan pendaftaran hanya karena email gagal terkirim
+        console.error('[AUTH_VERIFICATION_EMAIL_ERROR]', err);
+      }
+    },
+  },
   socialProviders: {
     ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
       ? {
@@ -110,6 +131,7 @@ export const auth = betterAuth({
       '/sign-in/email': { window: 60, max: 15 },
       '/sign-up/email': { window: 300, max: 10 },
       '/request-password-reset': { window: 300, max: 10 },
+      '/send-verification-email': { window: 300, max: 5 },
     },
   },
   databaseHooks: {

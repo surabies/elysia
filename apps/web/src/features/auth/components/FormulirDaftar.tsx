@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { signUp } from "@/lib/auth-client"
 import { startNavigationProgress } from "@/components/layout/NavigationProgress"
 import Link from "next/link"
@@ -55,7 +56,7 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
       name: parsed.data.name,
       email: parsed.data.email,
       password: parsed.data.password,
-      callbackURL: "/",
+      callbackURL: "/email-terverifikasi",
     })
 
     if (hasil?.error) {
@@ -65,6 +66,10 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
     }
 
     // Pelanggan selalu diarahkan ke beranda publik setelah mendaftar.
+    toast.success("Pendaftaran berhasil", {
+      description: `Kami telah mengirim tautan verifikasi ke ${parsed.data.email}. Periksa kotak masuk atau folder Spam.`,
+      duration: 8000,
+    })
     startNavigationProgress("/")
     router.push("/")
     router.refresh()

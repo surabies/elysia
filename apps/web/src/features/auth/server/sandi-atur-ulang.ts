@@ -1,7 +1,7 @@
 import "server-only"
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { db, verification, user, account } from "@cater/db"
+import { db, verification, user, account, session } from "@cater/db"
 import { eq, and } from "drizzle-orm"
 import { hashPassword } from "better-auth/crypto"
 
@@ -101,6 +101,9 @@ export async function pakaiTokenReset(
 
     // 1b. Password sudah diganti pengguna sendiri -> cabut kewajiban ganti password
     await tx.update(user).set({ wajibGantiPassword: false, updatedAt: new Date() }).where(eq(user.id, targetUser.id))
+
+    // 1c. Cabut semua sesi aktif agar perangkat lain (mis. penyusup) ter-logout
+    await tx.delete(session).where(eq(session.userId, targetUser.id))
 
     // 2. Hapus token dari tabel verification
     await tx.delete(verification).where(eq(verification.identifier, identifier))
