@@ -82,9 +82,11 @@ function hpValid(v: string): boolean {
 
 export function PengaduanForm({
   sudahLogin,
+  kontakAwal = "",
   peta: _peta = null,
 }: {
   sudahLogin: boolean
+  kontakAwal?: string
   peta?: PetaCakupan | null
 }) {
   const [clientRequestId] = React.useState(() => crypto.randomUUID())
@@ -99,7 +101,7 @@ export function PengaduanForm({
   const [koordinat, setKoordinat] = React.useState<Koordinat | null>(null)
   const [alamatKejadian, setAlamatKejadian] = React.useState("")
   const [pelapor, setPelapor] = React.useState("")
-  const [kontakPelapor, setKontakPelapor] = React.useState("")
+  const [kontakPelapor, setKontakPelapor] = React.useState(kontakAwal)
   const [nomorLangganan, setNomorLangganan] = React.useState("")
   const [kontakDiingat, setKontakDiingat] = React.useState(false)
   const [sambunganTersimpan, setSambunganTersimpan] = React.useState<
@@ -702,11 +704,20 @@ export function PengaduanForm({
               placeholder="0812xxxxxxxx (WhatsApp)"
               value={kontakPelapor}
               onChange={(e) => setKontakPelapor(e.target.value)}
+              readOnly={Boolean(kontakAwal)}
               disabled={pending}
               required
               className="h-11.5 rounded-xl border-border/85 bg-card pl-9 font-mono text-sm shadow-2xs dark:bg-zinc-900"
             />
           </div>
+          {kontakAwal ? (
+            <FieldDescription className="sm:col-span-2">
+              Nomor HP akun Anda terisi otomatis.{" "}
+              <Link href="/akun" className="font-medium text-primary underline">
+                Ubah di profil akun
+              </Link>
+            </FieldDescription>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">

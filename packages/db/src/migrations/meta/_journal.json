@@ -232,6 +232,13 @@
       "when": 1797768000000,
       "tag": "0032_dynamic_wilayah_pelayanan",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797915145302,
+      "tag": "0033_account_contact",
+      "breakpoints": true
     }
   ]
 }

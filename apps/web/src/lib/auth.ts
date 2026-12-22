@@ -81,6 +81,11 @@ export const auth = betterAuth({
         required: false,
         input: true,
       },
+      noTelp: {
+        type: 'string',
+        required: false,
+        input: true,
+      },
       wajibGantiPassword: {
         type: 'boolean',
         required: false,
@@ -156,6 +161,20 @@ export const auth = betterAuth({
               });
             }
 
+            const rawNoTelp =
+              typeof (incomingUser as Record<string, unknown>).noTelp === 'string'
+                ? ((incomingUser as Record<string, unknown>).noTelp as string).trim()
+                : '';
+            const normalizedNoTelp = rawNoTelp.replace(/[\s().-]/g, '');
+            if (
+              rawNoTelp.length > 30 ||
+              !/^(\+?62|0)\d{7,13}$/.test(normalizedNoTelp)
+            ) {
+              throw new APIError('BAD_REQUEST', {
+                message: 'Pendaftaran ditolak: Format nomor HP Indonesia tidak valid.',
+              });
+            }
+
             if (rawNolg.length > 20 || !/^[A-Za-z0-9._-]+$/.test(rawNolg)) {
               throw new APIError('BAD_REQUEST', {
                 message: 'Pendaftaran ditolak: Format Nomor Pelanggan tidak valid.',
@@ -192,6 +211,7 @@ export const auth = betterAuth({
               data: {
                 ...incomingUser,
                 nolg: foundPelanggan.nolg,
+                noTelp: rawNoTelp,
               },
             };
           }

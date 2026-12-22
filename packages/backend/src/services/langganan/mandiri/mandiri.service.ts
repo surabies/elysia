@@ -36,7 +36,6 @@ import {
   catatKegagalanPercobaan,
   PublicLookupError,
   resetPercobaan,
-  verifikasiEmpatDigitKontak,
 } from "@cater/backend/lib/public-rate-limiter";
 
 export interface SubmitLaporanMandiriInput {
@@ -64,7 +63,6 @@ export class MandiriService {
   async cekStatusLaporanPublic(
     nolg: string,
     thbl: string,
-    empatDigitKontak: string,
     ip: string,
     includeCustomer = false
   ) {
@@ -72,7 +70,7 @@ export class MandiriService {
     const batas = cekBatasPercobaan(ip, cleanNolg);
     if (!batas.boleh) {
       throw new PublicLookupError(
-        `Terlalu banyak percobaan verifikasi. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
+        `Terlalu banyak permintaan cek status. Silakan coba lagi dalam ${batas.sisaDetik} detik.`,
         429
       );
     }
@@ -85,16 +83,15 @@ export class MandiriService {
         status: pelanggan.status,
         tarifKode: pelanggan.tarifKode,
         tarifNama: golonganTarif.nama,
-        noTelp: pelanggan.noTelp,
       })
       .from(pelanggan)
       .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
       .where(eq(pelanggan.nolg, cleanNolg))
       .limit(1);
-    if (!cust || !verifikasiEmpatDigitKontak(cust.noTelp, empatDigitKontak)) {
+    if (!cust) {
       catatKegagalanPercobaan(ip, cleanNolg);
       throw new PublicLookupError(
-        'Nomor langganan atau verifikasi kontak tidak valid.',
+        'Nomor langganan tidak valid.',
         403
       );
     }

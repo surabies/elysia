@@ -61,7 +61,7 @@ export function sanitizeCallbackUrl(
 
 /**
  * Menentukan tujuan redirect pasca-login/daftar sesuai role:
- * - Pelanggan (`USER` murni) SELALU diarahkan ke Beranda Publik (`/`).
+ * - Pelanggan (`USER` murni) diarahkan ke Beranda Publik (`/`), kecuali profil akun.
  * - Staf internal diarahkan ke `callbackUrl` yang tervalidasi atau `/dashboard`.
  */
 export function getPostAuthRedirect(
@@ -69,7 +69,7 @@ export function getPostAuthRedirect(
   rawCallbackUrl?: string | null
 ): string {
   if (!isInternalUser(roles)) {
-    return "/";
+    return sanitizeCallbackUrl(rawCallbackUrl, "/") === "/akun" ? "/akun" : "/";
   }
 
   const safeTarget = sanitizeCallbackUrl(rawCallbackUrl, "/dashboard");

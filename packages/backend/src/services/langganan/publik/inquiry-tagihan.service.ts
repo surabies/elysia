@@ -11,6 +11,7 @@ import {
   rekeningDrd,
   caterBacaMeter,
   pengaduan,
+  user,
 } from '@cater/db';
 import { verifikasiNomorTelepon, cekBatasPercobaan, catatKegagalanPercobaan, resetPercobaan, PublicLookupError } from '@cater/backend/lib/public-rate-limiter';
 
@@ -41,16 +42,21 @@ export class InquiryTagihanService {
         tarifNama: golonganTarif.nama,
         status: pelanggan.status,
         noMeter: pelanggan.noMeter,
-        noTelp: pelanggan.noTelp,
       })
       .from(pelanggan)
       .leftJoin(golonganTarif, eq(pelanggan.tarifKode, golonganTarif.kode))
       .where(eq(pelanggan.nolg, cleanNolg));
 
-    if (!cust || !verifikasiNomorTelepon(cust.noTelp, nomorTelepon)) {
+    const [account] = await db
+      .select({ noTelp: user.noTelp })
+      .from(user)
+      .where(and(eq(user.nolg, cleanNolg), eq(user.emailVerified, true)))
+      .limit(1);
+
+    if (!cust || !account || !verifikasiNomorTelepon(account.noTelp, nomorTelepon)) {
       catatKegagalanPercobaan(ip, cleanNolg);
       throw new PublicLookupError(
-        'Nomor langganan atau nomor HP terdaftar tidak valid.',
+        'Nomor langganan atau nomor HP akun tidak valid. Pastikan akun sudah terdaftar dan email terverifikasi.',
         403
       );
     }

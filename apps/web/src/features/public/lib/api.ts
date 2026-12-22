@@ -164,16 +164,14 @@ export interface PelangganPratinjau extends PelangganPublik {
 
 export async function cariPelanggan(
   nomorLangganan: string,
-  _periodeUji: number | undefined,
-  empatDigitKontak: string
+  _periodeUji: number | undefined
 ): Promise<PelangganPratinjau> {
   const sekarang = new Date()
   const wib = new Date(sekarang.getTime() + 7 * 60 * 60 * 1000)
   const periodeDefault = wib.getUTCFullYear() * 100 + (wib.getUTCMonth() + 1)
   const periodeAktif = _periodeUji ?? periodeDefault
   const res = await fetch(
-    `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}&includeCustomer=true`,
-    { headers: { "x-verifikasi-kontak": empatDigitKontak } }
+    `/api/cater/mandiri/public/status/${encodeURIComponent(nomorLangganan)}?thbl=${periodeAktif}&includeCustomer=true`
   )
   const data = await tangani<any>(res)
   const laporan = data.laporan

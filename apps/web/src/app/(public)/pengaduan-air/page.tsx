@@ -154,7 +154,11 @@ export default async function PengaduanPage({
           </PillTabsList>
 
           <PillTabsContent value="lapor">
-            <PengaduanForm sudahLogin={!!session?.user} peta={peta} />
+            <PengaduanForm
+              sudahLogin={!!session?.user}
+              kontakAwal={session?.user.noTelp ?? ""}
+              peta={peta}
+            />
           </PillTabsContent>
 
           <PillTabsContent value="lacak">

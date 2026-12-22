@@ -35,6 +35,7 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
     const parsed = registerSchema.safeParse({
       nolg: fd.get("nolg"),
       name: fd.get("name"),
+      noTelp: fd.get("noTelp"),
       email: fd.get("email"),
       password: fd.get("password"),
       konfirmasi: fd.get("konfirmasi"),
@@ -54,6 +55,7 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
     const hasil = await signUp.email({
       nolg: parsed.data.nolg,
       name: parsed.data.name,
+      noTelp: parsed.data.noTelp,
       email: parsed.data.email,
       password: parsed.data.password,
       callbackURL: "/email-terverifikasi",
@@ -116,6 +118,27 @@ export function DaftarForm({ callbackUrl }: { callbackUrl: string }) {
             disabled={pending}
           />
           {errors.name && <FieldError>{errors.name}</FieldError>}
+        </Field>
+
+        <Field data-invalid={!!errors.noTelp}>
+          <FieldLabel htmlFor="noTelp">Nomor HP aktif</FieldLabel>
+          <Input
+            id="noTelp"
+            name="noTelp"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="081234567890"
+            aria-invalid={!!errors.noTelp}
+            disabled={pending}
+          />
+          {errors.noTelp ? (
+            <FieldError>{errors.noTelp}</FieldError>
+          ) : (
+            <FieldDescription>
+              Nomor ini ditautkan ke NOLG akun untuk Cek Tagihan dan pengaduan.
+            </FieldDescription>
+          )}
         </Field>
 
         <Field data-invalid={!!errors.email}>

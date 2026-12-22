@@ -15,6 +15,7 @@ import {
   MessageSquareWarning,
   Monitor,
   Moon,
+  Phone,
   ShieldCheck,
   Sun,
 } from "lucide-react"
@@ -433,6 +434,19 @@ export function PublicUserMenu({
             </DropdownMenuItem>
           ) : (
             <>
+              <DropdownMenuItem
+                asChild
+                onSelect={() => setOpen(false)}
+                className="h-8 cursor-pointer rounded-lg pl-2.5 pr-2"
+              >
+                <Link
+                  href="/akun"
+                  className="flex w-full items-center justify-between"
+                >
+                  <span className="text-xs text-foreground">Kontak Akun</span>
+                  <Phone className="size-3.5 text-muted-foreground" />
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 asChild
                 onSelect={() => setOpen(false)}

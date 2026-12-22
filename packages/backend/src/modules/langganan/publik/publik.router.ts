@@ -445,7 +445,6 @@ const publikRoutes = new Elysia()
         const data = await mandiriService.cekStatusLaporanPublic(
           nolg,
           thbl,
-          request.headers.get('x-verifikasi-kontak') ?? '',
           ip
         );
         return { success: true, data };

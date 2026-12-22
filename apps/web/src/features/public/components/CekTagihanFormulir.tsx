@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { AlertCircle, ReceiptText, ShieldCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Input } from "@/components/ui/input"
@@ -29,7 +30,7 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
         return
       }
       if (nomorTelepon.replace(/\D/g, "").length < 8) {
-        setPesanError("Masukkan nomor HP lengkap yang terdaftar.")
+        setPesanError("Masukkan nomor HP yang didaftarkan pada akun.")
         return
       }
 
@@ -127,7 +128,7 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
           />
           <div className="space-y-1.5">
             <Label htmlFor="telepon-terdaftar-tagihan">
-              Nomor HP lengkap yang terdaftar
+              Nomor HP yang terdaftar di akun
             </Label>
             <Input
               id="telepon-terdaftar-tagihan"
@@ -142,7 +143,18 @@ export function CekTagihanForm({ nomorAwal }: { nomorAwal?: string }) {
             />
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Gunakan nomor lengkap yang sudah tercatat pada data pelanggan.
+            Masukkan nomor yang didaftarkan bersama NOLG, bukan nomor dari data
+            pelanggan lama.{" "}
+            <Link href="/daftar" className="font-medium text-primary underline">
+              Daftar akun
+            </Link>
+            {" · "}
+            <Link href="/akun" className="font-medium text-primary underline">
+              Perbarui nomor akun
+            </Link>
+          </p>
+          <p className="text-[11px] text-muted-foreground">
+            Cek Tagihan tersedia setelah akun dibuat dan emailnya diverifikasi.
           </p>
 
           {pesanError && (

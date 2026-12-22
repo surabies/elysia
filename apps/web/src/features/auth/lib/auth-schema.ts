@@ -12,6 +12,16 @@ export const forgotPasswordSchema = z.object({
   email: z.string().email("Format email tidak valid").trim().toLowerCase(),
 })
 
+export const nomorHpSchema = z
+  .string()
+  .trim()
+  .min(8, "Nomor HP minimal 8 digit")
+  .max(30, "Nomor HP maksimal 30 karakter")
+  .refine((value) => {
+    const normalized = value.replace(/[\s().-]/g, "")
+    return /^(\+?62|0)\d{7,13}$/.test(normalized)
+  }, "Gunakan nomor HP Indonesia yang valid")
+
 export const registerSchema = z
   .object({
     nolg: z
@@ -21,6 +31,7 @@ export const registerSchema = z
       .max(20, "Nomor pelanggan maksimal 20 karakter")
       .regex(/^[A-Za-z0-9._-]+$/, "Format nomor pelanggan tidak valid"),
     name: z.string().trim().min(2, "Nama minimal 2 karakter"),
+    noTelp: nomorHpSchema,
     email: z.string().email("Format email tidak valid").trim().toLowerCase(),
     password: z
       .string()

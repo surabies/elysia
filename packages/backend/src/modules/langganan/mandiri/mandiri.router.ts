@@ -56,7 +56,6 @@ export const mandiriRouter = new Elysia({ prefix: '/cater/mandiri' })
         const data = await mandiriService.cekStatusLaporanPublic(
           nolg,
           thbl,
-          request.headers.get('x-verifikasi-kontak') ?? '',
           ip,
           query.includeCustomer === 'true'
         );
