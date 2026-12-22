@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { cariPelanggan } from "./api"
+import { cariPelanggan, kirimPengaduan } from "./api"
 
 const originalFetch = globalThis.fetch
 
@@ -41,5 +41,41 @@ describe("cariPelanggan", () => {
       "/api/cater/mandiri/public/status/00401700010?thbl=202612&includeCustomer=true"
     )
     expect(requestInit).toBeUndefined()
+  })
+})
+
+describe("kirimPengaduan", () => {
+  it("sends the required idempotency key and coordinates using the public API schema", async () => {
+    let requestBody = ""
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: async (_input: RequestInfo | URL, init?: RequestInit) => {
+        requestBody = String(init?.body)
+        return Response.json({
+          success: true,
+          data: {
+            nomorTiket: "TKT-20261222-0001",
+            targetSelesaiAt: null,
+          },
+        })
+      },
+    })
+
+    await kirimPengaduan({
+      clientRequestId: "test-request-123",
+      klasifikasi: "BUKAN_NILAI_TAGIHAN_REKENING",
+      jenis: "BOCOR_PIPA_DINAS",
+      deskripsi: "Terjadi kebocoran pipa di depan rumah.",
+      pelapor: "Pelanggan Uji",
+      kontakPelapor: "081234567890",
+      koordinat: { lat: -6.9, lng: 107.6 },
+    })
+
+    expect(JSON.parse(requestBody)).toMatchObject({
+      clientRequestId: "test-request-123",
+      klasifikasi: "BUKAN_NILAI_TAGIHAN_REKENING",
+      koordinat: { x: 107.6, y: -6.9 },
+    })
+    expect(JSON.parse(requestBody)).not.toHaveProperty("lokasiGps")
   })
 })

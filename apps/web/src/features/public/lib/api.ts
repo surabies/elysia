@@ -235,11 +235,13 @@ export interface InputPengaduan {
   koordinat?: { lat: number; lng: number }
   foto?: File | null
   video?: File | null
-  clientRequestId?: string
+  clientRequestId: string
 }
 
 export async function kirimPengaduan(input: InputPengaduan): Promise<HasilPengaduan> {
-  const payload: any = {
+  const payload = {
+    clientRequestId: input.clientRequestId,
+    klasifikasi: input.klasifikasi,
     nomorLangganan: input.nomorLangganan || undefined,
     pelapor: input.pelapor,
     kontakPelapor: input.kontakPelapor,
@@ -247,12 +249,12 @@ export async function kirimPengaduan(input: InputPengaduan): Promise<HasilPengad
     judul: input.judul || undefined,
     deskripsi: input.deskripsi,
     alamatKejadian: input.alamatKejadian || "Kota Bandung",
-  }
-  if (input.koordinat) {
-    payload.lokasiGps = {
-      x: input.koordinat.lng,
-      y: input.koordinat.lat,
-    }
+    koordinat: input.koordinat
+      ? {
+          x: input.koordinat.lng,
+          y: input.koordinat.lat,
+        }
+      : undefined,
   }
 
   const res = await fetch("/api/publik/pengaduan", {
