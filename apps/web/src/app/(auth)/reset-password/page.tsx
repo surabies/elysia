@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
-import { auth } from "@/lib/auth/index"
 import { tokenResetValid, ResetPasswordCard } from "@/features/auth"
 
 export const metadata: Metadata = {
@@ -13,9 +12,6 @@ export default async function ResetPasswordPage({
 }: {
   searchParams: Promise<{ token?: string; email?: string }>
 }) {
-  const session = await auth()
-  if (session?.user) redirect("/")
-
   const { token, email } = await searchParams
 
   if (!token || !email) redirect("/forgot-password")

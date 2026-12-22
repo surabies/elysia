@@ -5,12 +5,8 @@ import "server-only"
  * (verifikasi, reset password, logo). Mengikuti env, jadi saat ganti domain
  * cukup ubah env tanpa menyentuh kode.
  *
- * Prioritas:
- *   1. BETTER_AUTH_URL          (diset manual)
- *   2. NEXT_PUBLIC_APP_URL      (diset manual)
- *   3. VERCEL_PROJECT_PRODUCTION_URL (otomatis dari Vercel = domain produksi utama, termasuk custom domain)
- *   4. VERCEL_URL               (otomatis, URL deployment preview)
- *   5. http://localhost:3000
+ * URL manual didahulukan agar tautan selalu mengikuti domain produksi yang dikonfigurasi.
+ * URL deployment Vercel hanya menjadi fallback.
  * Nilai yang mengandung "localhost" dilewati saat produksi.
  */
 export function urlAplikasi(): string {
@@ -29,5 +25,12 @@ export function urlAplikasi(): string {
     if (produksi && v.includes("localhost")) continue
     return v.replace(/\/+$/, "")
   }
+
+  if (produksi) {
+    throw new Error(
+      "[ENV_ERROR] Set BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL to the public production domain."
+    )
+  }
+
   return "http://localhost:3000"
 }

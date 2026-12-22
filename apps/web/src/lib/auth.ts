@@ -10,9 +10,14 @@ import { kirimEmail } from '@/features/auth/server/pengirim-email';
 import { emailVerifikasi } from '@/features/auth/server/templat-email';
 
 function resolveServerBaseUrl(): string {
+  const isProduction = process.env.NODE_ENV === 'production';
   const rawBetterAuthUrl = process.env.BETTER_AUTH_URL;
-  if (rawBetterAuthUrl && !rawBetterAuthUrl.includes('localhost')) {
-    return rawBetterAuthUrl.replace(/\/$/, '');
+  const rawPublicUrl = process.env.NEXT_PUBLIC_APP_URL;
+  for (const candidate of [rawBetterAuthUrl, rawPublicUrl]) {
+    const value = candidate?.trim();
+    if (value && (!isProduction || !value.includes('localhost'))) {
+      return value.replace(/\/+$/, '');
+    }
   }
 
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
@@ -22,13 +27,10 @@ function resolveServerBaseUrl(): string {
     return `https://${process.env.VERCEL_URL}`;
   }
 
-  const rawPublicUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (rawPublicUrl && !rawPublicUrl.includes('localhost')) {
-    return rawPublicUrl.replace(/\/$/, '');
-  }
-
-  if (process.env.NODE_ENV === 'production') {
-    return 'https://surabiedev.vercel.app';
+  if (isProduction) {
+    throw new Error(
+      '[ENV_ERROR] Set BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL to the public production domain.'
+    );
   }
 
   return rawBetterAuthUrl ? rawBetterAuthUrl.replace(/\/$/, '') : 'http://localhost:3000';
@@ -46,7 +48,6 @@ const trustedOrigins = Array.from(
   new Set(
     [
       ...(!isProduction ? ['http://localhost:3000', 'http://localhost:3001'] : []),
-      'https://surabiedev.vercel.app',
       serverBaseUrl.replace(/\/$/, ''),
       ...(env.NEXT_PUBLIC_APP_URL ? [env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')] : []),
       ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),

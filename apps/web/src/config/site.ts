@@ -31,7 +31,10 @@ export const RUTE = {
 export const siteConfig = {
   name: "PERUMDA Tirtawening Kota Bandung",
   shortName: "Tirtawening",
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  url:
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "http://localhost:3000",
   title: "PERUMDA Tirtawening Kota Bandung | Layanan Air Bersih Modern",
   description:
     "Portal resmi pelayanan air minum Kota Bandung. Cek tagihan rekening air, laporkan angka meter mandiri, dan sampaikan pengaduan secara transparan, mudah, dan terpercaya.",
