@@ -28,11 +28,17 @@ import { Spinner } from "@/components/ui/spinner"
 import {
   ambilJendelaLaporMandiri,
   ambilPeriodeUjiLaporMandiri,
+  cariPelanggan,
   laporMeter,
   ApiError,
   type PeriodeUjiLaporMeter,
+  type PelangganPratinjau,
 } from "../lib/api"
-import { formatPeriode } from "../lib/format"
+import {
+  formatPeriode,
+  samarkanNamaPublik,
+  samarkanNomorLangganan,
+} from "../lib/format"
 import {
   ambilKontakPelaporTersimpan,
   simpanKontakPelaporPerangkat,
@@ -64,7 +70,11 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   const [pilihanPeriode, setPilihanPeriode] = React.useState(getPeriodeDefault)
   const [nomorLangganan, setNomorLangganan] = React.useState(nomorAwal ?? "")
   const [nomorSiapLapor, setNomorSiapLapor] = React.useState<string | null>(null)
+  const [pelangganDiverifikasi, setPelangganDiverifikasi] =
+    React.useState<PelangganPratinjau | null>(null)
+  const [cariPending, setCariPending] = React.useState(false)
   const [cariError, setCariError] = React.useState<string | null>(null)
+  const pencarianTerbaru = React.useRef(0)
 
   const [standInput, setStandInput] = React.useState("")
   const [fotoFile, setFotoFile] = React.useState<File | null>(null)
@@ -156,19 +166,41 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
     ? Number(pilihanPeriode) || Number(getPeriodeDefault())
     : undefined
 
-  function cari(nomor: string) {
+  async function cari(nomor: string) {
     const digits = nomor.replace(/\D/g, "").slice(0, 11)
+    const id = ++pencarianTerbaru.current
+    setCariError(null)
+    setNomorSiapLapor(null)
+    setPelangganDiverifikasi(null)
     if (digits.length !== 11) {
+      setCariPending(false)
       setCariError("Nomor langganan harus 11 digit.")
-      setNomorSiapLapor(null)
       return
     }
 
-    setCariError(null)
-    setNomorSiapLapor(digits)
+    setCariPending(true)
+    try {
+      const hasilPencarian = await cariPelanggan(digits, periodeOverride)
+      if (id === pencarianTerbaru.current) {
+        setNomorSiapLapor(hasilPencarian.nomorLangganan)
+        setPelangganDiverifikasi(hasilPencarian)
+      }
+    } catch (err) {
+      if (id === pencarianTerbaru.current) {
+        setCariError(
+          err instanceof ApiError
+            ? err.message
+            : "Gagal mencari nomor pelanggan."
+        )
+      }
+    } finally {
+      if (id === pencarianTerbaru.current) setCariPending(false)
+    }
   }
 
-  const cariNomorAwal = React.useEffectEvent((nomor: string) => cari(nomor))
+  const cariNomorAwal = React.useEffectEvent((nomor: string) => {
+    void cari(nomor)
+  })
   React.useEffect(() => {
     const clean = (nomorAwal ?? "").replace(/\D/g, "")
     if (clean.length === 11) {
@@ -182,8 +214,11 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
 
   function onNomorChange(value: string) {
     const digits = value.replace(/\D/g, "").slice(0, 11)
+    pencarianTerbaru.current++
     setNomorLangganan(digits)
     setNomorSiapLapor(null)
+    setPelangganDiverifikasi(null)
+    setCariPending(false)
     setCariError(null)
     setKirimError(null)
   }
@@ -260,8 +295,12 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
   }
 
   function reset() {
+    pencarianTerbaru.current++
     setNomorLangganan("")
     setNomorSiapLapor(null)
+    setPelangganDiverifikasi(null)
+    setCariPending(false)
+    setCariError(null)
     setStandInput("")
     hapusFoto()
     setKirimError(null)
@@ -425,7 +464,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
             nomor={nomorLangganan}
             onNomorChange={onNomorChange}
             onCari={cari}
-            pending={false}
+            pending={cariPending}
             tampilkanTersimpan
           />
         ) : (
@@ -438,7 +477,7 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
                     Nomor Langganan
                   </p>
                   <p className="font-mono text-sm font-bold text-foreground">
-                    {nomorSiapLapor}
+                    {samarkanNomorLangganan(nomorSiapLapor)}
                   </p>
                 </div>
               </div>
@@ -451,9 +490,44 @@ export function LaporMeterForm({ nomorAwal }: { nomorAwal?: string } = {}) {
                 <span>Ganti</span>
               </button>
             </div>
+            {pelangganDiverifikasi && (
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-emerald-500/15 pt-3 text-xs dark:border-emerald-400/15">
+                <div className="col-span-2">
+                  <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Nama Pelanggan
+                  </p>
+                  <p className="mt-0.5 font-semibold text-foreground">
+                    {samarkanNamaPublik(pelangganDiverifikasi.nama)}
+                  </p>
+                </div>
+                <div className="col-span-2">
+                  <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Alamat Sambungan
+                  </p>
+                  <p className="mt-0.5 text-foreground">
+                    {pelangganDiverifikasi.alamat || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Golongan Tarif
+                  </p>
+                  <p className="mt-0.5 font-semibold text-foreground">
+                    {pelangganDiverifikasi.tarifGolongan?.kategori ?? "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    Status Sambungan
+                  </p>
+                  <p className="mt-0.5 font-semibold text-foreground">
+                    {pelangganDiverifikasi.status}
+                  </p>
+                </div>
+              </div>
+            )}
             <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              Data rekening tidak ditampilkan. Laporan akan diperiksa petugas
-              setelah dikirim.
+              Laporan akan diperiksa petugas setelah dikirim.
             </p>
           </div>
         )}

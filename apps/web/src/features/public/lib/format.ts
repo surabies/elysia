@@ -39,6 +39,25 @@ export function formatRupiah(nilai: number): string {
   return `Rp ${nilai.toLocaleString("id-ID")}`
 }
 
+/** Sensor identitas untuk tampilan halaman publik. */
+export function samarkanNamaPublik(nama: string | null | undefined): string {
+  if (!nama?.trim()) return "XXXXX"
+  return nama
+    .trim()
+    .split(/\s+/)
+    .map((bagian) => {
+      if (bagian.length <= 2) return "XXXXX"
+      return `${bagian.slice(0, 1)}XXXXX`
+    })
+    .join(" ")
+}
+
+export function samarkanNomorLangganan(nomor: string | null | undefined): string {
+  const digits = (nomor ?? "").replace(/\D/g, "")
+  if (digits.length !== 11) return "XXXXX"
+  return `${digits.slice(0, 3)}XXXXX${digits.slice(8)}`
+}
+
 /** ISO string -> "1 Juni 2026". Dibaca sebagai UTC karena backend menyimpan
  *  tanggal jatuh tempo sebagai tanggal murni (tengah malam UTC) — memakai
  *  getDate() lokal akan menggeser tanggalnya sehari di zona WIB. */

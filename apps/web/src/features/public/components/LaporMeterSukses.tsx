@@ -15,7 +15,11 @@ import { toast } from "sonner"
 import { BingkaiFoto } from "@/components/BingkaiFoto"
 import { Button } from "@/components/ui/button"
 import { TombolUtama } from "./TombolUtama"
-import { statusLaporanMandiriWarga, formatWaktu } from "../lib/format"
+import {
+  statusLaporanMandiriWarga,
+  formatWaktu,
+  samarkanNomorLangganan,
+} from "../lib/format"
 import { cn } from "@/lib/utils"
 
 export interface HasilLaporanTampilan {
@@ -43,7 +47,7 @@ export function LaporMeterSukses({
     const teks = [
       "BUKTI LAPOR METER MANDIRI — PERUMDA TIRTAWENING",
       `Nama Pelapor: ${hasil.nama}`,
-      `No. Langganan: ${hasil.nomorLangganan}`,
+      `No. Langganan: ${samarkanNomorLangganan(hasil.nomorLangganan)}`,
       `Periode: ${hasil.periodeLabel}`,
       `Stand Dilaporkan: ${hasil.stand.toLocaleString("id-ID")} m³`,
       `Waktu: ${formatWaktu(hasil.createdAt)} WIB`,
@@ -145,7 +149,11 @@ export function LaporMeterSukses({
         <div className="space-y-2.5 p-4 text-xs">
           {[
             { label: "Nama Pelapor", value: hasil.nama, mono: false },
-            { label: "No. Langganan", value: hasil.nomorLangganan, mono: true },
+            {
+              label: "No. Langganan",
+              value: samarkanNomorLangganan(hasil.nomorLangganan),
+              mono: true,
+            },
             {
               label: "Periode Tagihan",
               value: hasil.periodeLabel,

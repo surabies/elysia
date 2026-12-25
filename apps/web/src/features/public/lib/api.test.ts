@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { cariPelanggan, kirimPengaduan } from "./api"
+import { samarkanNamaPublik, samarkanNomorLangganan } from "./format"
 
 const originalFetch = globalThis.fetch
 
@@ -7,6 +8,14 @@ afterEach(() => {
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     value: originalFetch,
+  })
+})
+
+describe("sensor identitas publik", () => {
+  it("menyamarkan nama dan nomor pelanggan tanpa membuka seluruh identitas", () => {
+    expect(samarkanNamaPublik("Ahmad Dani")).toBe("AXXXXX DXXXXX")
+    expect(samarkanNomorLangganan("00401700010")).toBe("004XXXXX010")
+    expect(samarkanNomorLangganan("00904620080")).toBe("009XXXXX080")
   })
 })
 
@@ -35,12 +44,18 @@ describe("cariPelanggan", () => {
       },
     })
 
-    await cariPelanggan("00401700010", 202612)
+    const hasil = await cariPelanggan("00401700010", 202612)
 
     expect(requestUrl).toBe(
       "/api/cater/mandiri/public/status/00401700010?thbl=202612&includeCustomer=true"
     )
     expect(requestInit).toBeUndefined()
+    expect(hasil).toMatchObject({
+      nomorLangganan: "00401700010",
+      nama: "Pelanggan Uji",
+      alamat: "Bandung",
+      status: "AKTIF",
+    })
   })
 })
 

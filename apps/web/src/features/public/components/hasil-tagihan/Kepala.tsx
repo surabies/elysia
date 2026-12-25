@@ -1,5 +1,6 @@
 import { CheckCircle2, RefreshCw, Tag } from "lucide-react"
 import type { HasilCekTagihan } from "../../lib/api"
+import { samarkanNamaPublik, samarkanNomorLangganan } from "../../lib/format"
 
 export function HasilTagihanHeader({
   hasil,
@@ -20,11 +21,11 @@ export function HasilTagihanHeader({
 
           <div className="min-w-0">
             <p className="truncate text-sm font-bold tracking-tight text-foreground sm:text-base">
-              {pelanggan.nama}
+              {samarkanNamaPublik(pelanggan.nama)}
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-xs font-semibold text-muted-foreground">
-                {pelanggan.nomorLangganan}
+                {samarkanNomorLangganan(pelanggan.nomorLangganan)}
               </span>
               {pelanggan.tarifGolongan ? (
                 <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card/85 px-2 py-0.2 font-mono text-[10px] font-semibold text-foreground/85 dark:bg-zinc-800/90">

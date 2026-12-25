@@ -445,7 +445,8 @@ const publikRoutes = new Elysia()
         const data = await mandiriService.cekStatusLaporanPublic(
           nolg,
           thbl,
-          ip
+          ip,
+          query.includeCustomer === 'true'
         );
         return { success: true, data };
       } catch (err: any) {
@@ -461,7 +462,10 @@ const publikRoutes = new Elysia()
     },
     {
       params: t.Object({ nolg: t.String() }),
-      query: t.Object({ thbl: t.Optional(t.String()) }),
+      query: t.Object({
+        thbl: t.Optional(t.String()),
+        includeCustomer: t.Optional(t.String()),
+      }),
     }
   )
 

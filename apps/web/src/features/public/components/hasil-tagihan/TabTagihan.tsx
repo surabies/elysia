@@ -12,7 +12,13 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { BiayaRow, FieldLabel, FieldValue, SectionLabel } from "./Atoms"
-import { formatPeriode, formatRupiah, formatTanggal } from "../../lib/format"
+import {
+  formatPeriode,
+  formatRupiah,
+  formatTanggal,
+  samarkanNamaPublik,
+  samarkanNomorLangganan,
+} from "../../lib/format"
 import type { HasilCekTagihan, TagihanPublik } from "../../lib/api"
 
 function biayaItems(t: TagihanPublik) {
@@ -57,7 +63,7 @@ export function TabTagihan({ hasil }: { hasil: HasilCekTagihan }) {
   const t = tagihan[0]!
 
   async function salinRincian() {
-    const teks = `${pelanggan.nomorLangganan} - ${pelanggan.nama}\nPeriode ${formatPeriode(t.periode)}: ${formatRupiah(t.totalTagihan)} (${t.pemakaianM3} m³)`
+    const teks = `${samarkanNomorLangganan(pelanggan.nomorLangganan)} - ${samarkanNamaPublik(pelanggan.nama)}\nPeriode ${formatPeriode(t.periode)}: ${formatRupiah(t.totalTagihan)} (${t.pemakaianM3} m³)`
     try {
       await navigator.clipboard.writeText(teks)
       setDisalin(true)

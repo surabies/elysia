@@ -1,5 +1,6 @@
 import { FieldLabel, FieldValue, StatusDot } from "./Atoms"
 import type { HasilCekTagihan } from "../../lib/api"
+import { samarkanNamaPublik } from "../../lib/format"
 
 function InfoField({
   label,
@@ -41,7 +42,7 @@ export function TabInfo({ hasil }: { hasil: HasilCekTagihan }) {
       <InfoField
         label="Nama Pelanggan"
         colSpan
-        value={<FieldValue className="font-semibold">{pelanggan.nama}</FieldValue>}
+        value={<FieldValue className="font-semibold">{samarkanNamaPublik(pelanggan.nama)}</FieldValue>}
       />
       <InfoField
         label="Alamat Sambungan"

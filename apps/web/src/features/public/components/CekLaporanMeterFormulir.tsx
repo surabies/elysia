@@ -26,7 +26,11 @@ import {
   ApiError,
   type PelangganPratinjau,
 } from "../lib/api"
-import { formatPeriode } from "../lib/format"
+import {
+  formatPeriode,
+  samarkanNamaPublik,
+  samarkanNomorLangganan,
+} from "../lib/format"
 import { simpanSambunganPerangkat } from "../lib/perangkat-pelanggan"
 import { InputNomorLangganan } from "./MasukanNomorLangganan"
 import { KartuLaporanMeter } from "./KartuLaporanMeter"
@@ -199,10 +203,10 @@ export function CekLaporanMeterForm({
             </span>
             <div className="min-w-0">
               <p className="truncate text-xs font-bold text-foreground sm:text-sm">
-                {pratinjau.nama}
+                {samarkanNamaPublik(pratinjau.nama)}
               </p>
               <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {pratinjau.nomorLangganan}
+                {samarkanNomorLangganan(pratinjau.nomorLangganan)}
               </p>
             </div>
           </div>
